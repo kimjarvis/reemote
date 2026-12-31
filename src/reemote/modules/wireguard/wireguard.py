@@ -34,41 +34,82 @@ _PRIVATE_KEY_MISMATCH = "PrivateKey = @REEMOTE_PRIVATE_KEY_MISMATCH@"
 
 
 def _validate_interface(interface: str) -> None:
+    """Run the ``wireguard._validate_interface`` helper.
+
+    Args:
+        interface (str): The ``interface`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not _INTERFACE_RE.fullmatch(interface):
         raise ValueError("interface must be a Linux interface name of at most 15 characters")
 
 
 def _config_path(interface: str, key_dir: str) -> str:
+    """Run the ``wireguard._config_path`` helper.
+
+    Args:
+        interface (str): The ``interface`` parameter.
+        key_dir (str): The ``key_dir`` parameter.
+    """
     _validate_interface(interface)
     return f"{key_dir.rstrip('/')}/{interface}.conf"
 
 
 def _key_path(interface: str, key_dir: str) -> str:
+    """Run the ``wireguard._key_path`` helper.
+
+    Args:
+        interface (str): The ``interface`` parameter.
+        key_dir (str): The ``key_dir`` parameter.
+    """
     _validate_interface(interface)
     return f"{key_dir.rstrip('/')}/{interface}.key"
 
 
 def _spool_path(dest: str) -> str:
+    """Run the ``wireguard._spool_path`` helper.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-wireguard-{digest}/interface.conf"
 
 
 def _unit(interface: str) -> str:
+    """Run the ``wireguard._unit`` helper.
+
+    Args:
+        interface (str): The ``interface`` parameter.
+    """
     _validate_interface(interface)
     return f"wg-quick@{interface}.service"
 
 
 class WireguardPeerInfo(TypedDict):
-    """
+    """``WireguardPeerInfo`` response fields.
+
+    Returned by [`WireguardPeers`][reemote.modules.wireguard.wireguard.WireguardPeers].
+
     Attributes:
-        allowed_ips: The peer's allowed IP networks, in dump order; empty when
-            the peer has none.
-        endpoint: The peer's ``host:port`` endpoint, or None for ``(none)``.
-        persistent_keepalive: The keepalive interval in seconds; 0 when disabled.
-        latest_handshake: The latest handshake as a Unix timestamp, or None when
-            no handshake has completed.
-        transfer_rx: Bytes received from the peer; 0 when unavailable.
-        transfer_tx: Bytes sent to the peer; 0 when unavailable.
+        allowed_ips (list[str]): The peer's allowed IP networks, in dump order;
+            empty when the peer has none.
+        endpoint (str | None): The peer's ``host:port`` endpoint, or None for ``(none)``.
+        persistent_keepalive (int): The keepalive interval in seconds; 0 when
+            disabled.
+        latest_handshake (int | None): The latest handshake as a Unix timestamp, or
+            None when no handshake has completed.
+        transfer_rx (int): Bytes received from the peer; 0 when unavailable.
+        transfer_tx (int): Bytes sent to the peer; 0 when unavailable.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     allowed_ips: list[str]
@@ -81,7 +122,9 @@ class WireguardPeerInfo(TypedDict):
 
 @dataclass(frozen=True)
 class WireguardPeerConfig:
-    """One desired peer, using hashable fields suitable for an operation request."""
+    """One desired peer, using hashable fields suitable for an operation request.
+
+    """
 
     public_key: str
     allowed_ips: tuple[str, ...] = ()
@@ -99,6 +142,8 @@ class WireguardPeerConfig:
 class WireguardInterfaces:
     """The active WireGuard interface names.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -107,18 +152,18 @@ class WireguardInterfaces:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        No interface means empty output and therefore []. Missing ``wg`` is guarded
+          so an uninstalled host reads [].
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_interfaces.py``.
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # A reemote original based on the WireGuard proposal: ``wg show interfaces``
@@ -128,7 +173,9 @@ class WireguardInterfaces:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Parse the interface listing. Pure and testable."""
+        """Parse the interface listing. Pure and testable.
+
+        """
         return " ".join(output).split()
 
     @classmethod
@@ -154,6 +201,11 @@ class WireguardInterfaces:
 class WireguardPublicKey:
     """The local public key for an interface, or None when unavailable.
 
+    Pass ``interface`` (``str``), default ``'wg0'`` and ``key_dir`` (``str``), default ``'/etc/wireguard'`` to
+      ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -162,18 +214,19 @@ class WireguardPublicKey:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Deriving with ``wg pubkey`` never changes an existing keypair. The live interface
+          fallback covers an interface whose private key is not at the conventional
+          path. No private key is returned or logged.
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_public_key.py``.
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # Deriving with ``wg pubkey`` never changes an existing keypair. The live
@@ -192,7 +245,9 @@ class WireguardPublicKey:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
-        """Return the first non-empty public-key line. Pure and testable."""
+        """Return the first non-empty public-key line. Pure and testable.
+
+        """
         return next((line.strip() for line in output if line.strip()), None)
 
     @classmethod
@@ -221,6 +276,10 @@ class WireguardPublicKey:
 class WireguardPeers:
     """The live peers of an interface, keyed by public key.
 
+    Pass ``interface`` to ``process`` (``ctx.facts.get(WireguardPeers, <interface>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -229,18 +288,22 @@ class WireguardPeers:
 
     **Returns:**
 
-    ```python
-    dict[str, WireguardPeerInfo]
-    ```
+    `dict[str, `[`WireguardPeerInfo`][reemote.modules.wireguard.wireguard.WireguardPeerInfo]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The first dump row describes the interface; subsequent eight-column rows
+          describe peers, in wireguard-tools' column order: public key, preshared key,
+          endpoint, allowed ips, latest handshake, transfer rx, transfer tx, persistent
+          keepalive. The redacted preshared-key column is deliberately ignored; no
+          malformed/short row raises. ``(none)`` endpoints and zero handshakes are
+          normalized to None; empty allowed-ips becomes [].
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_peers.py``.
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # The first dump row describes the interface; subsequent eight-column rows
@@ -257,7 +320,9 @@ class WireguardPeers:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, WireguardPeerInfo]:
-        """Parse ``wg show dump`` rows, skipping the interface row. Pure."""
+        """Parse ``wg show dump`` rows, skipping the interface row. Pure.
+
+        """
         peers: dict[str, WireguardPeerInfo] = {}
         for index, line in enumerate(output):
             fields = line.split("\t")
@@ -318,6 +383,8 @@ class WireguardPeers:
 class WireguardServiceState:
     """The runtime and boot state of ``wg-quick@<interface>.service``.
 
+    Pass ``interface`` to ``process`` (``ctx.facts.get(WireguardServiceState, <interface>)``).
+
     **Commands:**
 
     ```bash
@@ -327,18 +394,13 @@ class WireguardServiceState:
 
     **Returns:**
 
-    ```python
-    dict[str, bool | str]
-    ```
+    ``dict[str, bool | str]``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_service_state.py``.
+    Note: Implementation details
+        Transport uses ``run_shell`` transport.
     """
 
     active: bool
@@ -355,7 +417,9 @@ class WireguardServiceState:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, bool | str]:
-        """Parse active/enabled rows. Pure and testable."""
+        """Parse active/enabled rows. Pure and testable.
+
+        """
         lines = [line.strip() for line in output]
         enablement = lines[1] if len(lines) > 1 else ""
         return {
@@ -389,8 +453,13 @@ class WireguardServiceState:
 class WireguardConfig:
     """The raw WireGuard interface configuration, or None when absent.
 
-    The returned text includes the private key. Treat it as a secret: do not
-    print it, serialize it into reports, or write it to an unprotected file.
+    The returned text includes the private key. Treat it as a secret: do not print it,
+      serialize it into reports, or write it to an unprotected file.
+
+    Pass ``interface`` (``str``), default ``'wg0'`` and ``key_dir`` (``str``), default ``'/etc/wireguard'`` to
+      ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
 
     **Commands:**
 
@@ -401,18 +470,20 @@ class WireguardConfig:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The marker distinguishes an existing empty file from a missing one. The read
+          follows the request's privilege because the managed file is 0600.
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_config.py``.
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # The marker distinguishes an existing empty file from a missing one. The
@@ -427,7 +498,9 @@ class WireguardConfig:
 
     @classmethod
     def parse(cls, output: str) -> str | None:
-        """Remove the existence marker. Pure and testable."""
+        """Remove the existence marker. Pure and testable.
+
+        """
         prefix = f"{cls.MARKER}\n"
         return output[len(prefix) :] if output.startswith(prefix) else None
 
@@ -458,9 +531,25 @@ class WireguardConfig:
 class _WireguardConfigTemplate(WireguardConfig):
     """Read config with the private key masked, checking it against the key file.
 
-    Only a matching key becomes the template placeholder. Missing or changed
-    keys produce a different marker so configuration reconciliation sees drift.
-    The real transport performs this comparison on the target, not the controller.
+    Only a matching key becomes the template placeholder. Missing or changed keys
+      produce a different marker so configuration reconciliation sees drift. The real
+      transport performs this comparison on the target, not the controller.
+
+    Pass ``interface`` (``str``), default ``'wg0'`` and ``key_dir`` (``str``), default ``'/etc/wireguard'`` to
+      ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
     """
 
     @classmethod
@@ -513,6 +602,11 @@ class _WireguardConfigTemplate(WireguardConfig):
 
 
 def _has_numeric_endpoint(endpoint: str | None) -> bool:
+    """Run the ``wireguard._has_numeric_endpoint`` helper.
+
+    Args:
+        endpoint (str | None): The ``endpoint`` parameter.
+    """
     if endpoint is None:
         return True
     host = endpoint.rsplit(":", 1)[0].strip("[]")
@@ -524,6 +618,11 @@ def _has_numeric_endpoint(endpoint: str | None) -> bool:
 
 
 def _metadata_matches(metadata: dict[str, Any]) -> bool:
+    """Run the ``wireguard._metadata_matches`` helper.
+
+    Args:
+        metadata (dict[str, Any]): The ``metadata`` parameter.
+    """
     return (
         metadata.get("owner") == 0
         and metadata.get("group") == 0
@@ -532,7 +631,21 @@ def _metadata_matches(metadata: dict[str, Any]) -> bool:
 
 
 class _WireguardInstalled:
-    """Whether both WireGuard userspace tools are available."""
+    """Whether both WireGuard userspace tools are available.
+
+    **Commands:**
+
+    ```bash
+    command -v wg >/dev/null 2>&1 && command -v wg-quick >/dev/null 2>&1 && printf yes || true
+    ```
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
 
     COMMAND = "command -v wg >/dev/null 2>&1 && command -v wg-quick >/dev/null 2>&1 && printf yes || true"
 
@@ -550,7 +663,21 @@ class _WireguardInstalled:
 
 
 class _WireguardForwarding:
-    """Whether IPv4 forwarding is enabled in the running kernel."""
+    """Whether IPv4 forwarding is enabled in the running kernel.
+
+    **Commands:**
+
+    ```bash
+    sysctl -n net.ipv4.ip_forward 2>/dev/null || true
+    ```
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
 
     COMMAND = "sysctl -n net.ipv4.ip_forward 2>/dev/null || true"
 
@@ -568,7 +695,21 @@ class _WireguardForwarding:
 
 
 class _WireguardFileMetadata:
-    """Existence, numeric ownership and mode of one managed file."""
+    """Existence, numeric ownership and mode of one managed file.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_WireguardFileMetadata, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    `dict[str, ```Any```]`
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     @classmethod
     def command(cls, path: str) -> str:
@@ -619,7 +760,21 @@ class _WireguardFileMetadata:
 
 
 class _WireguardKeyFile:
-    """Whether a private key file exists, is valid and has secure metadata."""
+    """Whether a private key file exists, is valid and has secure metadata.
+
+    Pass ``interface`` (``str``) and ``key_dir`` (``str``) to ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    `dict[str, ```Any```]`
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     @classmethod
     def command(cls, interface: str, key_dir: str) -> str:
@@ -673,7 +828,23 @@ class _WireguardKeyFile:
 
 
 class _WireguardPeerConfigChecksum:
-    """Checksum recorded after successfully applying hostname-bearing peers."""
+    """Checksum recorded after successfully applying hostname-bearing peers.
+
+    Pass ``interface`` to ``process`` (``ctx.facts.get(_WireguardPeerConfigChecksum, <interface>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     @classmethod
     def command(cls, interface: str) -> str:
@@ -699,7 +870,14 @@ class _WireguardPeerConfigChecksum:
 
 
 def _parse_config_peers(text: str | None) -> dict[str, WireguardPeerConfig]:
-    """Parse the configurable peer fields from wg-quick configuration text."""
+    """Parse the configurable peer fields from wg-quick configuration text.
+
+    Args:
+        text (str | None): The ``text`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     peers: dict[str, WireguardPeerConfig] = {}
     fields: dict[str, str] = {}
 
@@ -745,6 +923,19 @@ def _render_config(
     peers: tuple[WireguardPeerConfig, ...],
     key_dir: str,
 ) -> str:
+    """Run the ``wireguard._render_config`` helper.
+
+    Args:
+        interface (str): The ``interface`` parameter.
+        address (str | tuple[str, ...] | None): The ``address`` parameter.
+        listen_port (int | None): The ``listen_port`` parameter.
+        mtu (int | None): The ``mtu`` parameter.
+        peers (tuple[WireguardPeerConfig, ...]): The ``peers`` parameter.
+        key_dir (str): The ``key_dir`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     addresses = (address,) if isinstance(address, str) else tuple(address or ())
     values = [*addresses, *(peer.public_key for peer in peers)]
     values.extend(
@@ -782,7 +973,12 @@ def _render_config(
 
 @dataclass(frozen=True)
 class WireguardInstallCommand(Command):
-    """Install WireGuard tools with apt-get, dnf, or apk."""
+    """Install WireGuard tools with apt-get, dnf, or apk.
+
+    Yielded by [`install_wireguard`][reemote.modules.wireguard.wireguard.install_wireguard] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+    """
 
     def shell(self) -> str:
         return (
@@ -796,7 +992,12 @@ class WireguardInstallCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardForwardingCommand(Command):
-    """Enable IPv4 forwarding in the running kernel."""
+    """Enable IPv4 forwarding in the running kernel.
+
+    Yielded by [`install_wireguard`][reemote.modules.wireguard.wireguard.install_wireguard] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+    """
 
     def shell(self) -> str:
         return "sysctl -w net.ipv4.ip_forward=1"
@@ -804,7 +1005,14 @@ class WireguardForwardingCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardKeypairCommand(Command):
-    """Generate an absent private key without replacing an existing keypair."""
+    """Generate an absent private key without replacing an existing keypair.
+
+    Yielded by [`ensure_keypair`][reemote.modules.wireguard.wireguard.ensure_keypair] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``interface``, ``key_dir``.
+    """
 
     interface: str
     key_dir: str = "/etc/wireguard"
@@ -831,7 +1039,14 @@ class WireguardKeypairCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardMetadataCommand(Command):
-    """Reconcile root ownership and mode without changing file contents."""
+    """Reconcile root ownership and mode without changing file contents.
+
+    Yielded by [`ensure_keypair`][reemote.modules.wireguard.wireguard.ensure_keypair] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -842,7 +1057,12 @@ class WireguardMetadataCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardConfigUploadCommand(TransferCommand):
-    """Spool a WireGuard configuration template containing no private key."""
+    """Spool a WireGuard configuration template containing no private key.
+
+    Yielded by [`configure_interface`][reemote.modules.wireguard.wireguard.configure_interface] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
+    """
 
     content: str
     dest: str
@@ -868,9 +1088,15 @@ class WireguardConfigUploadCommand(TransferCommand):
 class WireguardConfigInstallCommand(Command):
     """Insert the target's private key and atomically install mode ``0600``.
 
-    The spool contains only a placeholder. The secret is read and validated on
-    the target, then written into a private temporary file beside the destination.
-    A failed read, validation or install leaves the previous configuration intact.
+    The spool contains only a placeholder. The secret is read and validated on the
+      target, then written into a private temporary file beside the destination. A
+      failed read, validation or install leaves the previous configuration intact.
+
+    Yielded by [`configure_interface`][reemote.modules.wireguard.wireguard.configure_interface] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str
@@ -905,7 +1131,14 @@ class WireguardConfigInstallCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardConfigRemoveCommand(Command):
-    """Remove an interface configuration, preserving its private key."""
+    """Remove an interface configuration, preserving its private key.
+
+    Yielded by [`configure_interface`][reemote.modules.wireguard.wireguard.configure_interface] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -915,7 +1148,14 @@ class WireguardConfigRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardSyncPeersCommand(Command):
-    """Apply peer changes with ``wg syncconf`` without restarting the tunnel."""
+    """Apply peer changes with ``wg syncconf`` without restarting the tunnel.
+
+    Yielded by [`sync_peers`][reemote.modules.wireguard.wireguard.sync_peers] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``interface``, ``key_dir``.
+    """
 
     interface: str
     key_dir: str = "/etc/wireguard"
@@ -953,7 +1193,14 @@ class WireguardSyncPeersCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardServiceCommand(Command):
-    """One systemd action for a wg-quick interface unit."""
+    """One systemd action for a wg-quick interface unit.
+
+    Yielded by [`manage_service`][reemote.modules.wireguard.wireguard.manage_service] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``interface``, ``action``.
+    """
 
     interface: str
     action: str
@@ -973,21 +1220,32 @@ async def install_wireguard(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        ip_forward (bool, optional): Enable IPv4 forwarding for routing or hub
-            use. Defaults to False.
+        ip_forward (bool, optional): Enable IPv4 forwarding for routing or hub use.
+            Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Package installation and forwarding commands when needed.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
+    ```bash
+    sysctl -w net.ipv4.ip_forward=1
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_install.py``.
+    Package installation and forwarding commands when needed.
+
+    Descriptor types yielded on changes: ``WireguardInstallCommand``, ``WireguardForwardingCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_WireguardInstalled``, ``_WireguardForwarding``.
+        Descriptors are constructed in code order (``WireguardInstallCommand`` then ``WireguardForwardingCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # A reemote original: package managers are selected on the target because
@@ -1020,22 +1278,32 @@ async def ensure_keypair(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        interface (str, optional): WireGuard interface name. Defaults to "wg0".
+        interface (str, optional): WireGuard interface name. Defaults to 'wg0'.
         key_dir (str, optional): Directory holding interface keys and config.
-            Defaults to "/etc/wireguard".
+            Defaults to '/etc/wireguard'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A root-owned key-generation command when the key is absent.
+    **Commands yielded:**
 
-    **Raises:**
+    A root-owned key-generation command when the key is absent.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``WireguardKeypairCommand``, ``WireguardMetadataCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_keypair.py``.
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_WireguardKeyFile``, [`WireguardPublicKey`][reemote.modules.wireguard.wireguard.WireguardPublicKey].
+        Early-return gates skip yielding when ``key['exists']`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``WireguardKeypairCommand`` then ``WireguardMetadataCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # The private-key file is authoritative: a live public key can exist while
@@ -1092,43 +1360,55 @@ async def configure_interface(
 ) -> AsyncGenerator[Command]:
     """Manage one WireGuard interface's root-owned wg-quick configuration.
 
-    Run ``ensure_keypair`` first. ``PrivateKey`` in a wg-quick configuration
-    requires the base64 key itself, not its filename. Only a secret-free template
-    is uploaded; the elevated installer reads ``<key_dir>/<interface>.key`` on
-    the target, validates it with ``wg pubkey``, and atomically publishes the
-    complete configuration as ``root:root`` mode ``0600``. Failures preserve the
-    previous configuration. Reconciliation masks the key on the target while
-    checking it against the authoritative key file, so key drift is repaired
-    without returning private material to the controller. Existing filename-based
-    configurations are repaired automatically. Plans and logs contain no key.
+    Run ``ensure_keypair`` first. ``PrivateKey`` in a wg-quick configuration requires the base64 key
+      itself, not its filename. Only a secret-free template is uploaded; the elevated
+      installer reads ``<key_dir>/<interface>.key`` on the target, validates it with ``wg pubkey``, and atomically
+      publishes the complete configuration as ``root:root`` mode ``0600``. Failures preserve
+      the previous configuration. Reconciliation masks the key on the target while
+      checking it against the authoritative key file, so key drift is repaired without
+      returning private material to the controller. Existing filename-based
+      configurations are repaired automatically. Plans and logs contain no key.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        interface (str, optional): WireGuard interface name. Defaults to "wg0".
+        interface (str, optional): WireGuard interface name. Defaults to 'wg0'.
         address (str | tuple[str, ...] | None, optional): Interface address or
             addresses. Defaults to None.
         listen_port (int | None, optional): UDP listen port. Defaults to None.
         mtu (int | None, optional): Interface MTU. Defaults to None.
-        peers (tuple[WireguardPeerConfig, ...], optional): Desired peers.
-            Defaults to ().
-        key_dir (str, optional): Directory holding keys and configuration.
-            Defaults to "/etc/wireguard".
-        present (bool, optional): Install the configuration or remove it.
-            Defaults to True.
+        peers (tuple[WireguardPeerConfig, ...], optional): Desired peers. Defaults
+            to ().
+        key_dir (str, optional): Directory holding keys and configuration. Defaults
+            to '/etc/wireguard'.
+        present (bool, optional): Install the configuration or remove it. Defaults
+            to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: An unprivileged spool upload followed by an elevated install,
-            or a removal command when absent.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    wg pubkey
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_configure.py``.
+    An unprivileged spool upload followed by an elevated install, or a removal command
+      when absent.
+
+    Descriptor types yielded on changes: ``WireguardConfigUploadCommand``, ``WireguardConfigInstallCommand``, ``WireguardConfigRemoveCommand``, ``WireguardMetadataCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_WireguardConfigTemplate``, ``_WireguardFileMetadata``.
+        Early-return gates skip yielding when ``not present`` or ``current == content`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``WireguardConfigUploadCommand`` then ``WireguardConfigInstallCommand`` then ``WireguardConfigRemoveCommand``
+          then ``WireguardMetadataCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # Reemote original: deterministic rendering and byte comparison make this
@@ -1181,22 +1461,30 @@ async def sync_peers(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        interface (str, optional): Active WireGuard interface. Defaults to "wg0".
-        key_dir (str, optional): Directory holding interface configuration.
-            Defaults to "/etc/wireguard".
+        interface (str, optional): Active WireGuard interface. Defaults to 'wg0'.
+        key_dir (str, optional): Directory holding interface configuration. Defaults
+            to '/etc/wireguard'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One live peer synchronization command when peer state differs.
+    **Commands yielded:**
 
-    **Raises:**
+    One live peer synchronization command when peer state differs.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``WireguardSyncPeersCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_sync_peers.py``.
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`WireguardInterfaces`][reemote.modules.wireguard.wireguard.WireguardInterfaces], [`WireguardConfig`][reemote.modules.wireguard.wireguard.WireguardConfig], [`WireguardPeers`][reemote.modules.wireguard.wireguard.WireguardPeers], ``_WireguardPeerConfigChecksum``.
+        Early-return gates skip yielding when ``interface not in interfaces`` or ``text is None`` or ``live_state == desired`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``WireguardSyncPeersCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Interface-level changes (address, MTU, listen port) still require a
@@ -1262,6 +1550,11 @@ async def sync_peers(
 def _peer_state(
     live: dict[str, WireguardPeerInfo],
 ) -> dict[str, WireguardPeerConfig]:
+    """Run the ``wireguard._peer_state`` helper.
+
+    Args:
+        live (dict[str, WireguardPeerInfo]): The ``live`` parameter.
+    """
     return {
         key: WireguardPeerConfig(
             public_key=key,
@@ -1285,25 +1578,32 @@ async def manage_service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        interface (str, optional): WireGuard interface name. Defaults to "wg0".
+        interface (str, optional): WireGuard interface name. Defaults to 'wg0'.
         enabled (bool, optional): Enable the unit at boot. Defaults to True.
         running (bool, optional): Start or stop the interface. Defaults to True.
-        restarted (bool, optional): Restart an already running interface.
-            Defaults to False.
+        restarted (bool, optional): Restart an already running interface. Defaults
+            to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Only the start/stop, enable/disable, or restart commands
-            required to reach the requested state.
+    **Commands yielded:**
 
-    **Raises:**
+    Only the start/stop, enable/disable, or restart commands required to reach the
+      requested state.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``WireguardServiceCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/wireguard/wireguard_manage_service.py``.
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`WireguardServiceState`][reemote.modules.wireguard.wireguard.WireguardServiceState].
+        Descriptors are constructed in code order (``WireguardServiceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Start precedes enable, matching systemd.service's established ordering.

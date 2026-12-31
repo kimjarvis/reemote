@@ -3,35 +3,25 @@
 
 # The ``uv`` module: facts (and later operations) in one source.
 #
-# Fact side: ``Packages`` reports the Python packages of the environment
-# ``uv pip list`` resolves as ``PackageInfo`` entries (name plus the version
-# uv reports), parsed from the JSON array ``uv pip list --format json``
-# prints. ``Info`` condenses the installation itself -- uv's version, the
-# executable on the PATH and the resolved tool, tool-bin, python and cache
-# directories -- into one ``InstallInfo`` record gathered in a single
-# chained shell. ``Tools`` reads ``uv tool list`` into sorted ``ToolInfo``
-# entries (name, version, exposed entrypoints), ``Pythons`` lists the
-# interpreters present on the host as ``PythonInfo`` entries, flagging each
-# one uv-managed or system-discovered, and ``AvailablePythons`` lists uv's
-# downloadable CPython/PyPy catalogue as ``AvailablePythonInfo`` entries.
-# Which environment ``Packages"
-# reports -- an active or discovered ``.venv``, or the interpreter uv falls
-# back to -- is uv's own resolution, exactly as pyinfra leaves it to the
-# tool, unless the fact's optional ``venv`` argument names one (uv's
-# ``--python``). Like every fact it is phase-unaware: its ``process``
-# coroutine just gathers the raw value.
+# Fact side: ``Packages`` reports the Python packages of the environment ``uv pip list``
+# resolves as ``PackageInfo`` entries (name plus the version uv reports), parsed from
+# the JSON array ``uv pip list --format json`` prints. ``Info`` condenses the
+# installation itself -- uv's version, the executable on the PATH and the resolved tool,
+# tool-bin, python and cache directories -- into one ``InstallInfo`` record gathered in
+# a single chained shell. ``Tools`` reads ``uv tool list`` into sorted ``ToolInfo``
+# entries (name, version, exposed entrypoints), ``Pythons`` lists the interpreters
+# present on the host as ``PythonInfo`` entries, flagging each one uv-managed or
+# system-discovered, and ``AvailablePythons`` lists uv's downloadable CPython/PyPy
+# catalogue as ``AvailablePythonInfo`` entries. Which environment ``Packages" reports --
+# an active or discovered ``.venv``, or the interpreter uv falls back to -- is uv's own
+# resolution, exactly as the host tool leaves it to the tool, unless the fact's optional
+# ``venv`` argument names one (uv's ``--python``). Like every fact it is phase-unaware:
+# its ``process`` coroutine just gathers the raw value.
 #
-# Operation side: the six pyinfra ``uv`` operations -- ``packages`` (uv pip),
-# ``pythons``, ``tools``, ``tools_upgrade_all``, ``tools_update_shell`` and
-# ``venv`` -- are async generators that receive an ``OpContext``, await the
-# facts above (and ``server.Env`` for the PATH and the login shell), set
-# ``ctx.changed`` / ``ctx.reason``, and yield one typed command descriptor per
-# mutation; they never touch the host directly. The idempotent three (``packages``,
-# ``pythons``, ``tools``) compare against ``Packages``/``Pythons``/``Tools``
-# exactly as ``pip.packages`` compares against ``PipPackages``, and ``venv``
-# reconciles through a private existence probe like ``pip.venv``. Operations
-# and their descriptors live in this source below the facts.
-
+# The idempotent three (``packages``, ``pythons``, ``tools``) compare against
+# ``Packages``/``Pythons``/``Tools`` exactly as ``pip.packages`` compares against
+# ``PipPackages``, and ``venv`` reconciles through a private existence probe like
+# ``pip.venv``. Operations and their descriptors live in this source below the facts.
 
 import json
 import posixpath
@@ -53,12 +43,28 @@ from ..server.server import Env
 
 
 class PackageInfo(TypedDict):
-    """
+    """``PackageInfo`` response fields.
+
+    Returned by [`Packages`][reemote.modules.uv.uv.Packages].
+
     Attributes:
-        name: The package name exactly as uv spells it (``"pydantic"``,
-            ``"typing-extensions"``, ``"zope.interface"``).
-        version: The installed version as uv reports it (``"2.11.4"``,
-            ``"1.1.0b4"``, ``"2024.2-1"``).
+        name (str): The package name exactly as uv spells it (``"pydantic"``, ``"typing-extensions"``,
+            ``"zope.interface"``).
+        version (str): The installed version as uv reports it (``"2.11.4"``, ``"1.1.0b4"``,
+            ``"2024.2-1"``).
+
+    Note: Implementation details
+        One uv-listed package at one version -- the entry of the [`Packages`][reemote.modules.uv.uv.Packages] fact. A
+          TypedDict rather than a class instance: the answer is an ordinary name/version
+          pair, so equality against a literal dict works and ``json.dumps`` serializes it
+          directly -- the ``PipPackageInfo``/``NpmPackageInfo`` convention of every package-list fact in this
+          codebase.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One uv-listed package at one version -- the entry of the ``Packages``
@@ -76,7 +82,9 @@ class PackageInfo(TypedDict):
 
 
 class Packages:
-    """The Python packages in uv's environment, as ``PackageInfo`` entries.
+    """The Python packages in uv's environment, as [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] entries.
+
+    Pass ``venv`` to ``process`` (``ctx.facts.get(Packages, <venv>)``).
 
     **Commands:**
 
@@ -87,15 +95,26 @@ class Packages:
 
     **Returns:**
 
-    ```python
-    list[PackageInfo]
-    ```
+    `list[`[`PackageInfo`][reemote.modules.uv.uv.PackageInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        environment at:.." notice goes to stderr and never reaches the parse), and
+          which environment is listed -- ``VIRTUAL_ENV``, a discovered ``.venv``, or a fallback
+          interpreter.
+        [`uv.packages`][reemote.modules.uv.uv.packages] threads its own ``venv`` option here so the listing always reports the
+          environment the commands mutate -- the [`pip.packages`][reemote.modules.pip.pip.packages]/``PipPackages`` mechanism, spelled
+          ``--python`` because uv has no separate executable to name.
+        Names are kept verbatim (uv prints canonical names), so -- unlike the pip fact
+          -- simulated state keys the seam store by the printed name.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``, returning ``[]`` when input is empty or unmatched, sorting results,
+          deduplicating entries.
     """
 
     # The reemote shape of pyinfra's ``uv.UvPipPackages`` fact. The command
@@ -139,12 +158,11 @@ class Packages:
     def command(cls, venv: str | None = None) -> str:
         """Shell listing one Python environment over SSH.
 
-        ``uv pip list --format json`` with no ``venv`` -- byte-identical to
-        :attr:`COMMAND`, leaving the environment to uv's own resolution -- or
-        the same listing scoped by ``--python <venv>``, where ``venv`` is a
-        virtual environment's root directory, an interpreter path or a version
-        request. The value is ``shlex``-quoted, so a path carrying a
-        metacharacter cannot break out of the argument.
+        ``uv pip list --format json`` with no ``venv`` -- byte-identical to ``COMMAND``, leaving the environment to
+          uv's own resolution -- or the same listing scoped by ``--python <venv>``, where ``venv`` is a
+          virtual environment's root directory, an interpreter path or a version request.
+          The value is ``shlex``-quoted, so a path carrying a metacharacter cannot break out
+          of the argument.
         """
         if venv is None:
             return cls.COMMAND
@@ -154,15 +172,13 @@ class Packages:
     def parse(cls, output: Iterable[str]) -> list[PackageInfo]:
         """Parse ``uv pip list --format json`` rows into sorted, unique entries.
 
-        The JSON document is the text from the first ``[`` onwards, so any
-        leading noise is discarded, and unparsable output -- or a document
-        that is not a list -- reads as ``[]``. Each mapping row contributes a
-        ``PackageInfo`` of its string ``name`` and ``version`` verbatim; any
-        other row contributes nothing. A repeated name collapses into the
-        entry seen last, and the result is sorted by name. Empty output -- a
-        bare environment, or uv failing to resolve one (the error text is
-        stderr, so stdout stays empty) -- reads as ``[]``, the counterpart of
-        pyinfra's ``default = dict``. Pure and testable.
+        The JSON document is the text from the first ``[`` onwards, so any leading noise
+          is discarded, and unparsable output -- or a document that is not a list -- reads
+          as ``[]``. Each mapping row contributes a [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] of its string ``name`` and
+          ``version`` verbatim; any other row contributes nothing. A repeated name collapses
+          into the entry seen last, and the result is sorted by name. Empty output -- a bare
+          environment, or uv failing to resolve one (the error text is stderr, so stdout
+          stays empty). Pure and testable.
         """
         text = "\n".join(output)
         start = text.find("[")
@@ -205,22 +221,36 @@ class Packages:
 
 
 class InstallInfo(TypedDict):
-    """
+    """``InstallInfo`` response fields.
+
+    Returned by [`Info`][reemote.modules.uv.uv.Info].
+
     Attributes:
-        version: The clean uv version number -- the leading ``uv `` token and
-            any trailing build parenthetical dropped (``"0.9.22"`` from
-            ``uv 0.9.22``, ``"0.12.21"`` from ``uv 0.12.21 (7af826859
-            2026-09-29 x86_64-unknown-linux-gnu)``).
-        executable: The absolute path ``command -v`` resolves ``uv`` to on
+        version (str | None): The clean uv version number -- the leading ``uv``
+            token and any trailing build parenthetical dropped (``"0.9.22"`` from ``uv 0.9.22``,
+            ``"0.12.21"`` from ``uv 0.12.21 (7af826859 2026-09-29 x86_64-unknown-linux-gnu)``).
+        executable (str | None): The absolute path ``command -v`` resolves ``uv`` to on
             the target shell's PATH (``"/snap/bin/uv"``).
-        tool_dir: Where uv installs isolated tool environments, the
+        tool_dir (str | None): Where uv installs isolated tool environments, the
             ``uv tool dir`` answer (``"~/.local/share/uv/tools"``).
-        tool_bin_dir: Where uv links the tools' executables, the
+        tool_bin_dir (str | None): Where uv links the tools' executables, the
             ``uv tool dir --bin`` answer (``"~/.local/bin"``).
-        python_dir: Where uv stores its managed Python installs, the
+        python_dir (str | None): Where uv stores its managed Python installs, the
             ``uv python dir`` answer (``"~/.local/share/uv/python"``).
-        cache_dir: uv's cache directory, the ``uv cache dir`` answer
-            (``"~/.cache/uv"``).
+        cache_dir (str | None): uv's cache directory, the ``uv cache dir`` answer (``"~/.cache/uv"``).
+
+    Note: Implementation details
+        The one record [`Info`][reemote.modules.uv.uv.Info] returns -- six resolved strings, each ``None`` when the
+          chained shell did not print its line (no uv, or an older uv without one of the
+          dir subcommands). A TypedDict rather than a class instance: the answer is an
+          ordinary mapping of strings, so equality against a literal dict works and
+          ``json.dumps`` serializes it directly -- the entry-type convention of this module.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The one record ``Info`` returns -- six resolved strings, each ``None``
@@ -249,15 +279,21 @@ class Info:
 
     **Returns:**
 
-    ```python
-    InstallInfo
-    ```
+    [`InstallInfo`][reemote.modules.uv.uv.InstallInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Every directory comes from uv itself, so the answer reflects the *effective*
+          paths after the target shell's ``UV_*`` and ``XDG_*`` overrides -- the same
+          environment a later uv operation runs in -- and ``command -v uv`` names the executable
+          the chain just ran.
+        The version is normalized to a bare version string: uv's leading ``uv `` token and any trailing build parenthetical are dropped, so a release banner such as ``uv 0.12.21 (7af826859 2026-09-29 x86_64-unknown-linux-gnu)`` reads ``"0.12.21"``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The design's consolidation of pyinfra's scattered uv scalars --
@@ -310,12 +346,11 @@ class Info:
     def parse(cls, output: Iterable[str]) -> InstallInfo:
         """Map the chained shell's lines onto the install fields, positionally.
 
-        Blank lines are skipped (a successful uv command prints none, but a
-        wrapper shell might), the first remaining line is the version --
-        reduced to its leading token, so uv's ``uv `` prefix and any trailing
-        build parenthetical are dropped -- and each later line fills the next
-        ``FIELDS`` entry. A chain that short-circuited (or printed no lines at
-        all) leaves the missing fields ``None``. Pure and testable.
+        Blank lines are skipped (a successful uv command prints none, but a wrapper shell
+          might), the first remaining line is the version -- reduced to its leading token,
+          so uv's ``uv`` prefix and any trailing build parenthetical are dropped -- and
+          each later line fills the next ``FIELDS`` entry. A chain that short-circuited (or
+          printed no lines at all) leaves the missing fields ``None``. Pure and testable.
         """
         lines = [line.strip() for line in output if line.strip()]
         values = dict(zip(cls.FIELDS, lines, strict=False))
@@ -362,15 +397,30 @@ class Info:
 
 
 class ToolInfo(TypedDict):
-    """
+    """``ToolInfo`` response fields.
+
+    Returned by [`Tools`][reemote.modules.uv.uv.Tools].
+
     Attributes:
-        name: The tool package name exactly as uv spells it (``"ruff"``,
+        name (str): The tool package name exactly as uv spells it (``"ruff"``,
             ``"black"``).
-        version: The installed version with uv's leading ``v`` stripped
-            (``"0.8.4"``); ``None`` when the header names no version -- a tool
+        version (str | None): The installed version with uv's leading ``v``
+            stripped (``"0.8.4"``); ``None`` when the header names no version -- a tool
             installed from a local path or a git URL.
-        entrypoints: The executables the tool placed on the PATH, sorted
+        entrypoints (list[str]): The executables the tool placed on the PATH, sorted
             (``["black", "blackd"]``); empty when uv printed no bullets.
+
+    Note: Implementation details
+        One uv-installed tool -- the entry of the [`Tools`][reemote.modules.uv.uv.Tools] fact. A TypedDict rather
+          than a class instance: the answer is an ordinary record of strings, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly --
+          the [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] convention of this module.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One uv-installed tool -- the entry of the ``Tools`` fact. A TypedDict
@@ -384,7 +434,7 @@ class ToolInfo(TypedDict):
 
 
 class Tools:
-    """The isolated CLI tools uv has installed, as ``ToolInfo`` entries.
+    """The isolated CLI tools uv has installed, as [`ToolInfo`][reemote.modules.uv.uv.ToolInfo] entries.
 
     **Commands:**
 
@@ -394,15 +444,21 @@ class Tools:
 
     **Returns:**
 
-    ```python
-    list[ToolInfo]
-    ```
+    `list[`[`ToolInfo`][reemote.modules.uv.uv.ToolInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``uv tool list`` has no JSON output, so the plain-text grammar is parsed: one header line per tool, each followed by a bullet per entrypoint.
+        And the ``requires_command`` gate plus the ``2>/dev/null`` guard are dropped, as in [`Packages`][reemote.modules.uv.uv.Packages]: a
+          missing uv exits 127 and raises ``CommandNotFoundError``. No tools installed -- uv answering
+          with the hint line alone.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results,
+          deduplicating entries.
     """
 
     # Mirrors pyinfra's ``uv.UvTools``: uv prints one two-token header per tool
@@ -432,14 +488,13 @@ class Tools:
     def parse(cls, output: Iterable[str]) -> list[ToolInfo]:
         """Parse ``uv tool list`` rows into sorted, unique entries.
 
-        A row of at most two tokens is a tool header: the second token, with
-        uv's leading ``v`` stripped, is its version, and a header carrying no
-        second token reports ``None`` instead of being dropped. A ``-`` bullet
-        names an entrypoint of the tool most recently headed, and bullets
-        before any header are noise. Any other row -- uv's hints, wrapper
-        chatter -- is skipped. A repeated name restarts that tool's record, so
-        the last header wins, and the result is sorted by name with each tool's
-        entrypoints deduped and sorted. Pure and testable.
+        A row of at most two tokens is a tool header: the second token, with uv's leading
+          ``v`` stripped, is its version, and a header carrying no second token reports
+          ``None`` instead of being dropped. A ``-`` bullet names an entrypoint of the tool
+          most recently headed, and bullets before any header are noise. Any other row --
+          uv's hints, wrapper chatter -- is skipped. A repeated name restarts that tool's
+          record, so the last header wins, and the result is sorted by name with each tool's
+          entrypoints deduped and sorted. Pure and testable.
         """
         tools: dict[str, tuple[str | None, set[str]]] = {}
         current: str | None = None
@@ -486,20 +541,34 @@ class Tools:
 
 
 class PythonInfo(TypedDict):
-    """
+    """``PythonInfo`` response fields.
+
+    Returned by [`AvailablePythons`][reemote.modules.uv.uv.AvailablePythons] and [`Pythons`][reemote.modules.uv.uv.Pythons].
+
     Attributes:
-        key: uv's own interpreter key (``"cpython-3.12.8-linux-x86_64-gnu"``);
-            repeats when one interpreter is discovered at two paths.
-        implementation: The implementation named by the key (``"cpython"``,
+        key (str): uv's own interpreter key (``"cpython-3.12.8-linux-x86_64-gnu"``); repeats when one interpreter
+            is discovered at two paths.
+        implementation (str): The implementation named by the key (``"cpython"``,
             ``"pypy"``).
-        version: The interpreter version uv reports (``"3.12.8"``).
-        path: The executable path uv resolved, anchored on the shell's working
-            directory and normalized to absolute (``"/usr/bin/python3.12"``,
-            ``"/root/.local/share/uv/python/.../bin/python3.14"``); the unique
-            half of an entry's identity.
-        managed: ``True`` when the resolved path lives under ``uv python dir``
-            -- a uv-downloaded install -- and ``False`` for a system or
-            otherwise discovered interpreter.
+        version (str): The interpreter version uv reports (``"3.12.8"``).
+        path (str): The executable path uv resolved, anchored on the shell's working
+            directory and normalized to absolute (``"/usr/bin/python3.12"``, ``"/root/.local/share/uv/python/.../bin/python3.14"``); the unique half of
+            an entry's identity.
+        managed (bool): ``True`` when the resolved path lives under ``uv python dir`` -- a
+            uv-downloaded install -- and ``False`` for a system or otherwise discovered
+            interpreter.
+
+    Note: Implementation details
+        One interpreter present on the host -- the entry of the [`Pythons`][reemote.modules.uv.uv.Pythons] fact. A
+          TypedDict rather than a class instance: the answer is an ordinary record of
+          strings and a flag, so equality against a literal dict works and ``json.dumps``
+          serializes it directly -- the [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] convention of this module.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One interpreter present on the host -- the entry of the ``Pythons``
@@ -516,7 +585,7 @@ class PythonInfo(TypedDict):
 
 
 class Pythons:
-    """The Python interpreters present on the host, as ``PythonInfo`` entries.
+    """The Python interpreters present on the host, as [`PythonInfo`][reemote.modules.uv.uv.PythonInfo] entries.
 
     **Commands:**
 
@@ -526,15 +595,25 @@ class Pythons:
 
     **Returns:**
 
-    ```python
-    list[PythonInfo]
-    ```
+    `list[`[`PythonInfo`][reemote.modules.uv.uv.PythonInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        uv prints a managed download's path relative to the shell's working directory
+          whenever that directory is an ancestor (the SSH chain runs from the login
+          home, so ``.local/share/uv/python/...`` instead of the absolute form ``uv python dir`` itself prints), which is
+          why the chain also captures ``pwd`` and the parse anchors every relative path
+          on it -- without that anchoring a uv-managed interpreter reads as a system
+          one. The flag is dropped here while ``--only-installed`` is kept, so a bare host reports
+          what is present rather than the whole download catalogue. No interpreters, or
+          uv failing to list, reads as ``[]``. The first stdout line is ``uv python dir``, the second ``pwd``, and the rest is the JSON array.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``, returning ``[]`` when input is empty or unmatched, sorting results.
     """
 
     # The reemote shape of pyinfra's ``uv.UvInstalledPythonsByImplementation``
@@ -581,17 +660,15 @@ class Pythons:
     def parse(cls, output: Iterable[str]) -> list[PythonInfo]:
         """Split the chained shell and parse its interpreter rows.
 
-        The first non-blank line is the ``uv python dir`` answer, the second
-        the ``pwd`` the JSON paths hang off, and the text from the first ``[``
-        onwards the JSON array -- leading noise is discarded, and unparsable
-        output or a document that is not a list reads as ``[]``. Each mapping
-        row holding string ``key``, ``implementation``, ``version`` and ``path``
-        becomes a ``PythonInfo``: a relative path -- how uv prints a managed
-        download found under the working directory -- is anchored on that
-        ``pwd`` and normalized to absolute, and ``managed`` then asks whether
-        the resolved path sits under the printed directory; any other row
-        contributes nothing. Entries are unique on ``(key, path)`` -- uv repeats
-        a key across paths -- and sorted by that pair. Pure and testable.
+        The first non-blank line is the ``uv python dir`` answer, the second the ``pwd`` the JSON
+          paths hang off, and the text from the first ``[`` onwards the JSON array --
+          leading noise is discarded, and unparsable output or a document that is not a list
+          reads as ``[]``. Each mapping row holding string ``key``, ``implementation``, ``version`` and
+          ``path`` becomes a [`PythonInfo`][reemote.modules.uv.uv.PythonInfo]: a relative path -- how uv prints a managed download
+          found under the working directory -- is anchored on that ``pwd`` and normalized to
+          absolute, and ``managed`` then asks whether the resolved path sits under the printed
+          directory; any other row contributes nothing. Entries are unique on ``(key, path)`` -- uv
+          repeats a key across paths -- and sorted by that pair. Pure and testable.
         """
         lines = [line.strip() for line in output if line.strip()]
         if len(lines) < 2:
@@ -666,14 +743,27 @@ class Pythons:
 
 
 class AvailablePythonInfo(TypedDict):
-    """
+    """``AvailablePythonInfo`` response fields.
+
+    Returned by [`AvailablePythons`][reemote.modules.uv.uv.AvailablePythons].
+
     Attributes:
-        key: uv's interpreter key, including implementation, version, platform
+        key (str): uv's interpreter key, including implementation, version, platform
             and architecture (``"cpython-3.13.5-linux-x86_64-gnu"``).
-        implementation: The implementation named by the key (``"cpython"``,
+        implementation (str): The implementation named by the key (``"cpython"``,
             ``"pypy"``).
-        version: The available interpreter version (``"3.13.5"``,
-            ``"3.15.0a5"``).
+        version (str): The available interpreter version (``"3.13.5"``, ``"3.15.0a5"``).
+
+    Note: Implementation details
+        One downloadable interpreter in uv's catalogue. Unlike [`PythonInfo`][reemote.modules.uv.uv.PythonInfo], this record
+          has no path or managed flag: an available release need not be installed
+          anywhere on the host.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One downloadable interpreter in uv's catalogue. Unlike ``PythonInfo``,
@@ -686,7 +776,7 @@ class AvailablePythonInfo(TypedDict):
 
 
 class AvailablePythons:
-    """The Python interpreters uv can download, as ``AvailablePythonInfo`` entries.
+    """The Python interpreters uv can download, as [`AvailablePythonInfo`][reemote.modules.uv.uv.AvailablePythonInfo] entries.
 
     **Commands:**
 
@@ -696,15 +786,25 @@ class AvailablePythons:
 
     **Returns:**
 
-    ```python
-    list[AvailablePythonInfo]
-    ```
+    `list[`[`AvailablePythonInfo`][reemote.modules.uv.uv.AvailablePythonInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The companion to [`Pythons`][reemote.modules.uv.uv.Pythons]: the JSON listing filtered to downloadable releases
+          answers what can be installed rather than what is already present. ``--only-downloads`` is
+          essential -- the unrestricted listing also includes installed-only system
+          interpreters with no download URL. uv defaults to the current platform and
+          architecture; its ``--all-platforms``/``--all-arches`` expansions are deliberately not requested
+          because ``uv.pythons(latest=True)`` must choose a build this host can install. Parsing follows
+          [`Pythons`][reemote.modules.uv.uv.Pythons]: total, deterministic and unique on uv's key, which already includes
+          version/platform/architecture.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``, returning ``[]`` when input is empty or unmatched, sorting results.
     """
 
     # The companion to ``Pythons``: the JSON listing filtered to downloadable
@@ -723,11 +823,10 @@ class AvailablePythons:
     def parse(cls, output: Iterable[str]) -> list[AvailablePythonInfo]:
         """Parse uv's downloadable catalogue into sorted, unique entries.
 
-        Leading noise is discarded by locating the first JSON array. Invalid
-        output, a non-list document, or rows without string ``key``,
-        ``implementation`` and ``version`` values contribute nothing. A repeated
-        key keeps its last row, and the result is sorted by key. Pure and
-        testable.
+        Leading noise is discarded by locating the first JSON array. Invalid output, a
+          non-list document, or rows without string ``key``, ``implementation`` and ``version`` values
+          contribute nothing. A repeated key keeps its last row, and the result is sorted by
+          key. Pure and testable.
         """
         text = "\n".join(output)
         start = text.find("[")
@@ -782,17 +881,19 @@ _NAME_TOKEN_REGEX = re.compile(r"^[A-Za-z0-9._+\-]+")
 
 
 def _split_pin(spec: str) -> tuple[str, str | None]:
-    """Split a uv requirement spec into ``(name, version)``; version is None
-    unless pinned with ``==``.
+    """Split a uv requirement spec into ``(name, version)``; version is None unless pinned with
+      ``==``.
 
-    An ``==`` pin splits at its first occurrence -- the ``<pkg>==<version>``
-    spelling uv and pip both document -- and both halves return verbatim so the
-    caller can quote the pin through to the shell. Any other PEP 508 specifier
-    (``>=``, ``~=``, ``!=``, ``<``) is not interpreted: reemote carries no
-    ``packaging`` dependency, so the leading name token is returned with
-    version ``None`` and presence degrades to the name-only check -- the same
-    treatment ``pip.packages`` gives an unsupported multi-specifier
-    requirement.
+    An ``==`` pin splits at its first occurrence -- the ``<pkg>==<version>`` spelling uv and pip
+      both document -- and both halves return verbatim so the caller can quote the pin
+      through to the shell. Any other PEP 508 specifier (``>=``, ``~=``, ``!=``,
+      ``<``) is not interpreted: reemote carries no ``packaging`` dependency, so the leading
+      name token is returned with version ``None`` and presence degrades to the name-only
+      check -- the same treatment [`pip.packages`][reemote.modules.pip.pip.packages] gives an unsupported multi-specifier
+      requirement.
+
+    Args:
+        spec (str): The ``spec`` parameter.
     """
     name, sep, version = spec.partition("==")
     if sep:
@@ -804,9 +905,10 @@ def _split_pin(spec: str) -> tuple[str, str | None]:
 def _as_tuple(value: str | list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
     """Normalize an operation's package/version/tool argument to a tuple.
 
-    pyinfra accepts a bare string or a list; ``op()`` requires hashable
-    kwargs, so a sequence arrives as a tuple. ``None`` reads as the empty
-    tuple (nothing requested).
+    ``None`` reads as the empty tuple (nothing requested).
+
+    Args:
+        value (str | list[str] | tuple[str, ...] | None): The ``value`` parameter.
     """
     if value is None:
         return ()
@@ -828,11 +930,14 @@ _VERSION_GLOB_CHARS = "*?["
 
 
 def _is_version_glob(pin: str) -> bool:
-    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a
-    literal version.
+    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a literal
+      version.
 
-    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern
-    it spells; a version uv printed carries none of the three characters.
+    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern it spells; a
+      version uv printed carries none of the three characters.
+
+    Args:
+        pin (str): The ``pin`` parameter.
     """
     return any(char in pin for char in _VERSION_GLOB_CHARS)
 
@@ -840,18 +945,21 @@ def _is_version_glob(pin: str) -> bool:
 def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether one installed ``version`` satisfies a pinned ``pin``.
 
-    A literal pin must appear verbatim (uv's original exact-match rule, the
-    ``apt.packages`` one before issue #41); a glob pin is matched with
-    :func:`fnmatch.fnmatchcase`, so ``1.16.*`` is satisfied by ``1.16.0``.
-    Case-sensitive on purpose, so the comparison never inherits the
-    controller's path-case conventions.
+    A literal pin must appear verbatim (uv's original exact-match rule, the [`apt.packages`][reemote.modules.apt.apt.packages]
+      one before); a glob pin is matched with ``fnmatch.fnmatchcase``, so ``1.16.*`` is satisfied by
+      ``1.16.0``. Case-sensitive on purpose, so the comparison never inherits the
+      controller's path-case conventions.
 
     Two mismatches with PEP 440's own prefix semantics are accepted on purpose,
-    because the gate only has to be *sufficiently* conservative -- uv resolves
-    the very same token in the shell. fnmatch's ``1.16.*`` requires the dot and
-    at least one character after it, where PEP 440's ``==1.16.*`` also matches a
-    bare ``1.16``; and the wildcard is only meaningful with ``==``, so
-    ``_split_pin`` still ignores ``~=``/``>=``/``!=`` as name-only specs.
+      because the gate only has to be *sufficiently* conservative -- uv resolves the
+      very same token in the shell. fnmatch's ``1.16.*`` requires the dot and at least one
+      character after it, where PEP 440's ``==1.16.*`` also matches a bare ``1.16``; and the
+      wildcard is only meaningful with ``==``, so ``_split_pin`` still ignores
+      ``~=``/``>=``/``!=`` as name-only specs.
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        version (str): The ``version`` parameter.
     """
     if _is_version_glob(pin):
         return fnmatchcase(version, pin)
@@ -861,13 +969,16 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 def _version_requested_matches(requested: str, installed: str) -> bool:
     """Whether an installed interpreter version satisfies a request.
 
-    uv resolves a request like ``"3.13"`` to a full ``"3.13.4"``, so a request
-    matches an installed version when the request's dotted components are a
-    prefix of the installed one: ``"3.13"`` matches ``"3.13.4"`` and
-    ``"3.13"``, ``"3"`` matches every ``3.*``, and ``"3.13.4"`` matches only
-    itself. A request that is *longer* than the installed version (an exact
-    micro the host does not carry) never matches. Pure, so ``pythons`` and the
-    simulated ``install_uv_python`` mutator share one rule.
+    uv resolves a request like ``"3.13"`` to a full ``"3.13.4"``, so a request matches an
+      installed version when the request's dotted components are a prefix of the
+      installed one: ``"3.13"`` matches ``"3.13.4"`` and ``"3.13"``, ``"3"`` matches every ``3.*``,
+      and ``"3.13.4"`` matches only itself. A request that is *longer* than the installed
+      version (an exact micro the host does not carry) never matches. Pure, so ``pythons``
+      and the simulated ``install_uv_python`` mutator share one rule.
+
+    Args:
+        requested (str): The ``requested`` parameter.
+        installed (str): The ``installed`` parameter.
     """
     parts = requested.split(".")
     return installed.split(".")[: len(parts)] == parts
@@ -878,11 +989,18 @@ def _latest_available_python(
 ) -> str:
     """Return the newest downloadable CPython satisfying ``requested``.
 
-    Version-only requests select CPython, matching ``uv python install``'s
-    default implementation. ``packaging.version.Version`` supplies numeric and
-    prerelease ordering (``3.13.10`` after ``3.13.9``, a final release after its
-    release candidates); malformed catalogue versions cannot become a target.
-    A request with no downloadable match raises before any command is yielded.
+    Version-only requests select CPython, matching ``uv python install``'s default implementation.
+      ``packaging.version.Version`` supplies numeric and prerelease ordering (``3.13.10`` after ``3.13.9``, a final
+      release after its release candidates); malformed catalogue versions cannot become
+      a target. A request with no downloadable match raises before any command is
+      yielded.
+
+    Args:
+        requested (str): The ``requested`` parameter.
+        available (Iterable[AvailablePythonInfo]): The ``available`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     candidates: list[tuple[Version, str]] = []
     for entry in available:
@@ -905,14 +1023,13 @@ def _latest_available_python(
 class UvPipInstallCommand(Command):
     """``uv pip install --no-progress [--python <venv>] [extra_args] <packages>``: install packages.
 
-    The ``present=True`` direction of ``uv.packages`` (pyinfra's
-    ``install_command``). The ``uv`` verb is a literal; every package token --
-    bare name or ``<pkg>==<version>`` pin -- is shell-quoted, ``venv`` is the
-    optional environment named with ``--python`` (shell-quoted), and
-    ``extra_args`` is pyinfra's free-form argument appended *unquoted* after it
-    (the ``dnf``/``pip`` convention, which makes an ``--index-url <url>``
-    fragment expressible at the cost of treating the value as a raw shell
-    fragment the caller keeps safe).
+    The ``present=True`` direction of [`uv.packages`][reemote.modules.uv.uv.packages].
+
+    Yielded by [`packages`][reemote.modules.uv.uv.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``extra_args``, ``venv``.
     """
 
     packages: tuple[str, ...]
@@ -933,11 +1050,15 @@ class UvPipInstallCommand(Command):
 class UvPipUpgradeCommand(Command):
     """``uv pip install --upgrade --no-progress [--python <venv>] [extra_args] <packages>``: upgrade packages.
 
-    The ``latest`` upgrade path of ``uv.packages`` -- pyinfra's
-    ``upgrade_command``, built as the install command plus ``--upgrade`` so the
-    extra arguments apply here too. Token order is uv's own: the flag sits
-    between ``install`` and ``--no-progress``, and the environment selector and
-    extra arguments ride exactly as they do on the install command.
+    The ``latest`` upgrade path of [`uv.packages`][reemote.modules.uv.uv.packages]. Token order is uv's own: the flag sits
+      between ``install`` and ``--no-progress``, and the environment selector and extra arguments ride
+      exactly as they do on the install command.
+
+    Yielded by [`packages`][reemote.modules.uv.uv.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``extra_args``, ``venv``.
     """
 
     packages: tuple[str, ...]
@@ -958,13 +1079,16 @@ class UvPipUpgradeCommand(Command):
 class UvPipRemoveCommand(Command):
     """``uv pip uninstall --no-progress [--python <venv>] [extra_args] <packages>``: remove packages.
 
-    The ``present=False`` direction of ``uv.packages`` (pyinfra's
-    ``uninstall_command``). Unlike ``pip uninstall``, ``uv pip uninstall``
-    needs no ``--yes`` -- uv is non-interactive by default -- so none is
-    emitted. ``packages`` holds bare names, never ``==`` pins, and each is
-    shell-quoted; the environment is named with ``--python`` (uv's uninstall
-    accepts it) and the extra arguments ride here too (pyinfra builds the
-    uninstall command with the same ``extras``).
+    The ``present=False`` direction of [`uv.packages`][reemote.modules.uv.uv.packages]. Unlike ``pip uninstall``, ``uv pip uninstall`` needs no ``--yes`` -- uv
+      is non-interactive by default -- so none is emitted. ``packages`` holds bare names,
+      never ``==`` pins, and each is shell-quoted; the environment is named with
+      ``--python`` (uv's uninstall accepts it) and the extra arguments ride here too.
+
+    Yielded by [`packages`][reemote.modules.uv.uv.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``extra_args``, ``venv``.
     """
 
     packages: tuple[str, ...]
@@ -985,13 +1109,16 @@ class UvPipRemoveCommand(Command):
 class UvPipRequirementsCommand(Command):
     """``uv pip install [--upgrade] --no-progress [--python <venv>] [extra_args] -r <path>`` / ``uv pip uninstall --no-progress [--python <venv>] [extra_args] -r <path>``.
 
-    The ``requirements`` direction of ``uv.packages``, one descriptor for both
-    directions (the ``PipRequirementsCommand`` precedent). ``present=True``
-    installs the file -- with ``--upgrade`` when ``latest`` asks for it,
-    pyinfra's ``upgrade_command ... -r`` form; ``present=False`` removes every
-    package the file names. The file path and the optional ``venv`` environment
-    are shell-quoted and the extra arguments appended unquoted, as on the other
-    uv pip descriptors.
+    The ``requirements`` direction of [`uv.packages`][reemote.modules.uv.uv.packages], one descriptor for both directions (the ``PipRequirementsCommand``
+      precedent). ``present=True`` installs the file. The file path and the optional ``venv``
+      environment are shell-quoted and the extra arguments appended unquoted, as on the
+      other uv pip descriptors.
+
+    Yielded by [`packages`][reemote.modules.uv.uv.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``present``, ``latest``, ``extra_args``, ``venv``.
     """
 
     path: str
@@ -1030,37 +1157,51 @@ async def packages(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional): Packages
-            to ensure. Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. Versions can be
-            pinned as ``<pkg>==<version>``. Defaults to None.
-        present (bool, optional): Whether the packages should be installed.
-            Defaults to True.
-        latest (bool, optional): Whether to upgrade installed packages without
-            a pinned version. Defaults to False.
-        requirements (str | None, optional): Path of a requirements file on the
-            host to install (or remove when ``present=False``); the file is
-            applied on every run, the operation is stateless for it. Defaults
-            to None.
+        packages (str | list[str] | tuple[str, ...] | None, optional): Packages to
+            ensure. Prefer tuples when building requests via ``op()``, since ``OperationRequest``
+            kwargs must stay hashable. Versions can be pinned as ``<pkg>==<version>``. Defaults to
+            None.
+        present (bool, optional): Whether the packages should be installed. Defaults
+            to True.
+        latest (bool, optional): Whether to upgrade installed packages without a
+            pinned version. Defaults to False.
+        requirements (str | None, optional): Path of a requirements file on the host
+            to install (or remove when ``present=False``); the file is applied on every run, the
+            operation is stateless for it. Defaults to None.
         venv (str | None, optional): The environment to manage -- a virtual
-            environment's root directory, an interpreter path or a version
-            request -- named on the ``Packages`` fact read and on every command
-            with ``--python``. Defaults to None, which leaves the environment to
-            uv's own resolution; an empty value raises ``ValueError`` instead of
-            silently retargeting.
-        extra_args (str | None, optional): Free-form arguments appended
-            (unquoted) to the install, upgrade and uninstall commands.
-            Defaults to None.
+            environment's root directory, an interpreter path or a version request --
+            named on the [`Packages`][reemote.modules.uv.uv.Packages] fact read and on every command with ``--python``. Defaults
+            to None, which leaves the environment to uv's own resolution; an empty value
+            raises ``ValueError`` instead of silently retargeting. Defaults to None.
+        extra_args (str | None, optional): Free-form arguments appended (unquoted)
+            to the install, upgrade and uninstall commands. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated uv pip package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    uv pip
     ```
+
+    Generated uv pip package commands.
+
+    Descriptor types yielded on changes: ``UvPipRequirementsCommand``, ``UvPipInstallCommand``, ``UvPipUpgradeCommand``, ``UvPipRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Packages`][reemote.modules.uv.uv.Packages].
+        Early-return gates skip yielding when ``got is None`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``UvPipRequirementsCommand`` then ``UvPipInstallCommand`` then ``UvPipUpgradeCommand``
+          then ``UvPipRemoveCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # pyinfra ``uv.packages`` parity.
@@ -1216,10 +1357,15 @@ async def packages(
 class UvPythonInstallCommand(Command):
     """``uv python install --no-progress [extra_args] <version>``: install an interpreter.
 
-    The ``present=True`` direction of ``uv.pythons`` (pyinfra's
-    ``install_command``). uv installs one requested version per call, so the
-    descriptor carries a single ``version`` token (``"3.13"``, ``"3.13.4"``),
-    shell-quoted; ``extra_args`` is appended unquoted.
+    The ``present=True`` direction of [`uv.pythons`][reemote.modules.uv.uv.pythons]. uv installs one requested version per call, so
+      the descriptor carries a single ``version`` token (``"3.13"``, ``"3.13.4"``), shell-quoted;
+      ``extra_args`` is appended unquoted.
+
+    Yielded by [`pythons`][reemote.modules.uv.uv.pythons] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``version``, ``extra_args``.
     """
 
     version: str
@@ -1237,10 +1383,15 @@ class UvPythonInstallCommand(Command):
 class UvPythonRemoveCommand(Command):
     """``uv python uninstall --no-progress [extra_args] <version>``: remove an interpreter.
 
-    The ``present=False`` direction of ``uv.pythons`` (pyinfra's
-    ``uninstall_command``). uv uninstalls one requested version per call, and
-    the request token (which may be a partial ``"3.13"``) rides through
-    shell-quoted exactly as it was given.
+    The ``present=False`` direction of [`uv.pythons`][reemote.modules.uv.uv.pythons]. uv uninstalls one requested version per call,
+      and the request token (which may be a partial ``"3.13"``) rides through shell-quoted
+      exactly as it was given.
+
+    Yielded by [`pythons`][reemote.modules.uv.uv.pythons] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``version``, ``extra_args``.
     """
 
     version: str
@@ -1268,30 +1419,38 @@ async def pythons(
     Args:
         ctx (OpContext): Execution context for the operation.
         versions (str | list[str] | tuple[str, ...] | None, optional): Python
-            version requests to ensure -- a major, ``major.minor`` or full
-            ``major.minor.micro`` (``"3.13"``, ``"3.13.4"``), optionally with a
-            prerelease suffix. Prefer tuples via ``op()``. Defaults to None.
-        present (bool, optional): Whether the versions should be installed.
-            Defaults to True.
-        managed (bool, optional): Whether only uv-managed interpreters (the
-            default) or every interpreter uv knows about count as installed.
-            Defaults to True.
-        latest (bool, optional): With ``present=True``, install the newest
-            downloadable CPython satisfying each request when it is not already
-            installed. Reads ``AvailablePythons`` and is ignored for removal.
-            Defaults to False.
-        extra_args (str | None, optional): Free-form arguments appended
-            (unquoted) to the install/uninstall command. Defaults to None.
+            version requests to ensure -- a major, ``major.minor`` or full ``major.minor.micro`` (``"3.13"``,
+            ``"3.13.4"``), optionally with a prerelease suffix. Prefer tuples via ``op()``.
+            Defaults to None.
+        present (bool, optional): Whether the versions should be installed. Defaults
+            to True.
+        managed (bool, optional): Whether only uv-managed interpreters (the default)
+            or every interpreter uv knows about count as installed. Defaults to True.
+        extra_args (str | None, optional): Free-form arguments appended (unquoted)
+            to the install/uninstall command. Defaults to None.
+        latest (bool, optional): With ``present=True``, install the newest downloadable
+            CPython satisfying each request when it is not already installed. Reads
+            [`AvailablePythons`][reemote.modules.uv.uv.AvailablePythons] and is ignored for removal. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated uv python interpreter commands, one per version.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated uv python interpreter commands, one per version.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``UvPythonRemoveCommand``, ``UvPythonInstallCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Pythons`][reemote.modules.uv.uv.Pythons], [`AvailablePythons`][reemote.modules.uv.uv.AvailablePythons].
+        Descriptors are constructed in code order (``UvPythonRemoveCommand`` then ``UvPythonInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # pyinfra ``uv.pythons`` parity.
@@ -1380,13 +1539,18 @@ async def pythons(
 class UvToolInstallCommand(Command):
     """``uv tool install --no-progress [--python <python>] [--with <pkg>]... [extra_args] <tool>``: install a tool.
 
-    The ``present=True`` direction of ``uv.tools`` (pyinfra's
-    ``install_command``). uv installs one tool per call, so the descriptor
-    carries a single ``tool`` token -- a bare name or a ``<pkg>==<version>``
-    pin -- shell-quoted. ``python`` names the interpreter the isolated tool
-    environment is built from (``--python``) and ``with_packages`` its extra
-    runtime requirements (one ``--with`` per entry, uv's repeatable flag);
-    both are shell-quoted, and ``extra_args`` is appended unquoted after them.
+    The ``present=True`` direction of [`uv.tools`][reemote.modules.uv.uv.tools]. uv installs one tool per call, so the descriptor
+      carries a single ``tool`` token -- a bare name or a ``<pkg>==<version>`` pin -- shell-quoted.
+      ``python`` names the interpreter the isolated tool environment is built from
+      (``--python``) and ``with_packages`` its extra runtime requirements (one ``--with`` per entry, uv's
+      repeatable flag); both are shell-quoted, and ``extra_args`` is appended unquoted after
+      them.
+
+    Yielded by [`tools`][reemote.modules.uv.uv.tools] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``tool``, ``extra_args``, ``python``, ``with_packages``.
     """
 
     tool: str
@@ -1410,11 +1574,15 @@ class UvToolInstallCommand(Command):
 class UvToolUpgradeCommand(Command):
     """``uv tool install --upgrade --no-progress [--python <python>] [--with <pkg>]... [extra_args] <tool>``: upgrade a tool.
 
-    The ``latest`` upgrade path of ``uv.tools`` -- pyinfra's
-    ``upgrade_command``, the install command plus ``--upgrade`` (uv upgrades a
-    tool by reinstalling it with the flag). Because the upgrade *re-creates*
-    the tool environment, the requested interpreter and ``--with`` requirements
-    ride here exactly as they do on the install command.
+    The ``latest`` upgrade path of [`uv.tools`][reemote.modules.uv.uv.tools]. Because the upgrade *re-creates* the tool
+      environment, the requested interpreter and ``--with`` requirements ride here exactly
+      as they do on the install command.
+
+    Yielded by [`tools`][reemote.modules.uv.uv.tools] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``tool``, ``extra_args``, ``python``, ``with_packages``.
     """
 
     tool: str
@@ -1438,11 +1606,16 @@ class UvToolUpgradeCommand(Command):
 class UvToolRemoveCommand(Command):
     """``uv tool uninstall --no-progress [extra_args] <name>``: remove a tool.
 
-    The ``present=False`` direction of ``uv.tools`` (pyinfra's
-    ``uninstall_command``). ``name`` is the bare tool name (uv's uninstall
-    takes a name, not a pinned requirement), shell-quoted; ``extra_args``
-    rides here too. No ``--python``/``--with`` option exists on this verb, so
-    the install-side environment options deliberately do not appear here.
+    The ``present=False`` direction of [`uv.tools`][reemote.modules.uv.uv.tools]. ``name`` is the bare tool name (uv's uninstall
+      takes a name, not a pinned requirement), shell-quoted; ``extra_args`` rides here too. No
+      ``--python``/``--with`` option exists on this verb, so the install-side environment
+      options deliberately do not appear here.
+
+    Yielded by [`tools`][reemote.modules.uv.uv.tools] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``name``, ``extra_args``.
     """
 
     name: str
@@ -1470,33 +1643,47 @@ async def tools(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        tools (str | list[str] | tuple[str, ...] | None, optional): Tools to
-            ensure. Prefer tuples via ``op()``. Versions can be pinned as
-            ``<pkg>==<version>``. Defaults to None.
-        present (bool, optional): Whether the tools should be installed.
-            Defaults to True.
-        latest (bool, optional): Whether to upgrade installed tools without a
-            pinned version. Defaults to False.
-        python (str | None, optional): Interpreter the tool's isolated
-            environment is built from (``--python``) -- a version request or an
-            interpreter path. Defaults to None, letting uv pick.
-        with_packages (str | list[str] | tuple[str, ...] | None, optional): Extra
-            runtime requirements for the tool environment, one ``--with`` each
-            (``"sqlalchemy"``, ``"psycopg2-binary==2.9.9"``). Prefer tuples via
-            ``op()``. Defaults to None.
-        extra_args (str | None, optional): Free-form arguments appended
-            (unquoted) to the install/upgrade/uninstall command. Defaults to
+        tools (str | list[str] | tuple[str, ...] | None, optional): Tools to ensure.
+            Prefer tuples via ``op()``. Versions can be pinned as ``<pkg>==<version>``. Defaults to
             None.
+        present (bool, optional): Whether the tools should be installed. Defaults to
+            True.
+        latest (bool, optional): Whether to upgrade installed tools without a pinned
+            version. Defaults to False.
+        python (str | None, optional): Interpreter the tool's isolated environment
+            is built from (``--python``) -- a version request or an interpreter path.
+            Defaults to None.
+        with_packages (str | list[str] | tuple[str, ...] | None, optional): Extra
+            runtime requirements for the tool environment, one ``--with`` each (``"sqlalchemy"``,
+            ``"psycopg2-binary==2.9.9"``). Prefer tuples via ``op()``. Defaults to None.
+        extra_args (str | None, optional): Free-form arguments appended (unquoted)
+            to the install/upgrade/uninstall command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated uv tool commands, one per tool.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    uv tool
     ```
+
+    Generated uv tool commands, one per tool.
+
+    Descriptor types yielded on changes: ``UvToolInstallCommand``, ``UvToolRemoveCommand``, ``UvToolUpgradeCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Tools`][reemote.modules.uv.uv.Tools].
+        Early-return gates skip yielding when ``key not in versions_by_name`` or ``version is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``UvToolInstallCommand`` then ``UvToolRemoveCommand`` then ``UvToolUpgradeCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # pyinfra ``uv.tools`` parity.
@@ -1602,9 +1789,14 @@ async def tools(
 class UvToolUpgradeAllCommand(Command):
     """``uv tool upgrade --all [extra_args]``: upgrade every installed tool.
 
-    pyinfra's ``tools_upgrade_all`` command verbatim (less its ``requires_command``
-    gate). Stateless -- uv decides per tool whether an upgrade exists -- so
-    ``extra_args`` rides unquoted at the end.
+    Stateless -- uv decides per tool whether an upgrade exists -- so ``extra_args`` rides
+      unquoted at the end.
+
+    Yielded by [`tools_upgrade_all`][reemote.modules.uv.uv.tools_upgrade_all] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``extra_args``.
     """
 
     extra_args: str | None = None
@@ -1625,18 +1817,23 @@ async def tools_upgrade_all(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        extra_args (str | None, optional): Free-form arguments appended
-            (unquoted) to the command. Defaults to None.
+        extra_args (str | None, optional): Free-form arguments appended (unquoted)
+            to the command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The upgrade command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The upgrade command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``UvToolUpgradeAllCommand``.
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``upgrade all uv tools``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``UvToolUpgradeAllCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``uv.tools_upgrade_all`` parity: a non-idempotent, fact-free
@@ -1664,11 +1861,13 @@ _CONFIGURABLE_SHELLS = ("bash", "csh", "fish", "ksh", "zsh")
 def _shell_is_configurable(shell: str) -> bool:
     """Whether uv edits the configuration files of the ``$SHELL`` *shell*.
 
-    The basename is compared against :data:`_CONFIGURABLE_SHELLS`, uv's own
-    rule. An empty value answers True: uv falls back to its own detection (the
-    parent process on Unix) when ``$SHELL`` is unset, which reemote has not
-    read, so the operation leaves that call to uv rather than skipping on a
-    missing signal.
+    The basename is compared against ``_CONFIGURABLE_SHELLS``, uv's own rule. An empty value answers
+      True: uv falls back to its own detection (the parent process on Unix) when ``$SHELL``
+      is unset, which reemote has not read, so the operation leaves that call to uv
+      rather than skipping on a missing signal.
+
+    Args:
+        shell (str): The ``shell`` parameter.
     """
     if not shell:
         return True
@@ -1692,16 +1891,26 @@ class _ToolDirConfigured:
     # grep failure (an absent file, a no-match, a host without grep), so an
     # unconfigured shell reads False instead of raising.
 
+    """Read the ``_ToolDirConfigured`` host fact.
+
+    Pass ``tool_bin_dir`` to ``process`` (``ctx.facts.get(_ToolDirConfigured, <tool_bin_dir>)``).
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     @classmethod
     def command(cls, tool_bin_dir: str) -> str:
         """Guarded shell asking whether both rc files name ``tool_bin_dir``.
 
-        Two ``grep -Fqs`` checks chained with ``&&`` inside one ``|| true``
-        group, so the command always exits 0 and prints ``yes`` only when both
-        ``$HOME/.profile`` and ``$HOME/.bashrc`` carry the directory. The files
-        are named through a double-quoted ``$HOME`` so the host shell resolves
-        them at the connecting user's home; the directory is a ``shlex``-quoted
-        fixed string.
+        Two ``grep -Fqs`` checks chained with ``&&`` inside one ``|| true`` group, so the command
+          always exits 0 and prints ``yes`` only when both ``$HOME/.profile`` and ``$HOME/.bashrc`` carry the
+          directory. The files are named through a double-quoted ``$HOME`` so the host shell
+          resolves them at the connecting user's home; the directory is a ``shlex``-quoted
+          fixed string.
         """
         target = shlex.quote(tool_bin_dir)
         return (
@@ -1712,7 +1921,9 @@ class _ToolDirConfigured:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """Whether the probe printed its ``yes`` token. Pure and testable."""
+        """Whether the probe printed its ``yes`` token. Pure and testable.
+
+        """
         return any(line.strip() == "yes" for line in output)
 
     @classmethod
@@ -1731,9 +1942,12 @@ class _ToolDirConfigured:
 class UvToolUpdateShellCommand(Command):
     """``uv tool update-shell``: add the uv tool bin directory to the PATH.
 
-    pyinfra's ``tools_update_shell`` command verbatim. It takes no path (uv
-    infers its own bin directory), so the descriptor is a fixed shell; uv edits
-    the user's shell configuration, an unprivileged change.
+    It takes no path (uv infers its own bin directory), so the descriptor is a fixed
+      shell; uv edits the user's shell configuration, an unprivileged change.
+
+    Yielded by [`tools_update_shell`][reemote.modules.uv.uv.tools_update_shell] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
     """
 
     def shell(self) -> str:
@@ -1750,17 +1964,29 @@ async def tools_update_shell(
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The update-shell command, only when the bin dir is missing
-            both from the session ``PATH`` and from the shell configuration
-            files, and uv can configure the login shell (the operation is
-            idempotent on the facts).
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    uv tool update-shell
     ```
+
+    The update-shell command, only when the bin dir is missing both from the session
+      ``PATH`` and from the shell configuration files, and uv can configure the login
+      shell (the operation is idempotent on the facts).
+
+    Descriptor types yielded on changes: ``UvToolUpdateShellCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Info`][reemote.modules.uv.uv.Info], ``Env``, ``_ToolDirConfigured``.
+        Descriptors are constructed in code order (``UvToolUpdateShellCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``uv.tools_update_shell`` parity: it compares its ``UvToolDir``
@@ -1841,20 +2067,32 @@ class _VenvExists:
     # failed ``test``, so an absent venv (the normal first run) reads False
     # instead of raising ``CommandNotFoundError``.
 
+    """Read the ``_VenvExists`` host fact.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_VenvExists, <path>)``).
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     @classmethod
     def command(cls, path: str) -> str:
         """Guarded shell asking whether ``<path>/bin/activate`` exists.
 
-        ``test -e`` and the ``echo yes`` run inside one ``|| true`` group, so
-        the command always exits 0 and prints ``yes`` only when the venv is
-        there. The path is ``shlex``-quoted.
+        ``test -e`` and the ``echo yes`` run inside one ``|| true`` group, so the command always exits
+          0 and prints ``yes`` only when the venv is there. The path is ``shlex``-quoted.
         """
         activate = f"{shlex.quote(path)}/bin/activate"
         return f"test -e {activate} && echo yes || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """Whether the probe printed its ``yes`` token. Pure and testable."""
+        """Whether the probe printed its ``yes`` token. Pure and testable.
+
+        """
         return any(line.strip() == "yes" for line in output)
 
     @classmethod
@@ -1873,13 +2111,15 @@ class _VenvExists:
 class UvVenvCreateCommand(Command):
     """``uv venv [flags] [extra_args] <path>``: create a virtualenv.
 
-    pyinfra's uv venv builder. Flags render in pyinfra's own order --
-    ``--allow-existing``/``--clear`` (mutually exclusive, validated by the
-    operation), ``--seed``, ``--link-mode <mode>``,
-    ``--system-site-packages``, ``--python <interpreter>`` -- then the unquoted
-    ``extra_args``, then the path. Every user string (interpreter, link mode,
-    path) is ``shlex``-quoted
-    so a metacharacter cannot break out of the argument.
+    Every user string (interpreter, link mode, path) is ``shlex``-quoted so a
+      metacharacter cannot break out of the argument.
+
+    Yielded by [`venv`][reemote.modules.uv.uv.venv] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``python``, ``seed``, ``allow_existing``, ``clear_existing``, ``link_mode``, ``site_packages``,
+      ``extra_args``.
     """
 
     path: str
@@ -1915,11 +2155,13 @@ class UvVenvCreateCommand(Command):
 class UvVenvRemoveCommand(Command):
     """``rm -rf <path>``: remove a virtualenv tree.
 
-    The ``present=False`` direction of ``uv.venv`` -- the whole-tree removal
-    pyinfra performs by delegating to ``files.directory(present=False)``,
-    restated as a uv-owned descriptor because operations do not cross into
-    another namespace (the ``PipVenvRemoveCommand`` precedent). The path is
-    ``shlex``-quoted.
+    The path is ``shlex``-quoted.
+
+    Yielded by [`venv`][reemote.modules.uv.uv.venv] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -1946,36 +2188,48 @@ async def venv(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): Filesystem location of the virtualenv.
-        present (bool, optional): Whether the venv should exist. Defaults to
-            True.
+        present (bool, optional): Whether the venv should exist. Defaults to True.
         python (str | None, optional): Base interpreter to build the venv from
             (``--python``). None lets uv pick its default. Defaults to None.
-        allow_existing (bool, optional): Allow and retain existing files in the
-            venv directory (``--allow-existing``). Mutually exclusive with
-            ``clear_existing``. Defaults to False.
+        allow_existing (bool, optional): Allow and retain existing files in the venv
+            directory (``--allow-existing``). Mutually exclusive with ``clear_existing``. Defaults to False.
         clear_existing (bool, optional): Remove all existing files in the venv
-            directory before creating (``--clear``). Mutually exclusive with
-            ``allow_existing``. Defaults to False.
+            directory before creating (``--clear``). Mutually exclusive with ``allow_existing``.
+            Defaults to False.
         link_mode (str | None, optional): How uv places files into the venv --
-            ``"clone"``, ``"copy"``, ``"hardlink"`` or ``"symlink"``
-            (``--link-mode``). None uses uv's platform default. Defaults to
-            None.
+            ``"clone"``, ``"copy"``, ``"hardlink"`` or ``"symlink"`` (``--link-mode``). None uses uv's platform
+            default. Defaults to None.
         seed (bool, optional): Seed the venv with ``pip`` (and, pre-3.12,
             ``setuptools``/``wheel``) (``--seed``). Defaults to False.
         site_packages (bool, optional): Give the venv access to the global
             site-packages (``--system-site-packages``). Defaults to False.
-        extra_args (str | None, optional): Free-form arguments appended
-            (unquoted) to the command. Defaults to None.
+        extra_args (str | None, optional): Free-form arguments appended (unquoted)
+            to the command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated uv venv commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError, ValueError
+    ```bash
+    uv venv
     ```
+
+    Generated uv venv commands.
+
+    Descriptor types yielded on changes: ``UvVenvCreateCommand``, ``UvVenvRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_VenvExists``.
+        Descriptors are constructed in code order (``UvVenvCreateCommand`` then ``UvVenvRemoveCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # pyinfra ``uv.venv`` parity.

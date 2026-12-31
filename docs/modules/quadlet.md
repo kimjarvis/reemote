@@ -59,7 +59,9 @@ through the same escalated identity it writes with), `validate` dry-runs the gen
 diagnostic under `strict=True`; the request carries `sudo=True`, because the same
 root-only runtime root makes an unprivileged strict gate fail a clean tree),
 `service` derives the generated unit name from a
-source name (`web.container` -> `web.service`, `db.pod` -> `db-pod.service`) and
+source name (`web.container` and `app.kube` -> `<base>.service`, `db.pod` ->
+`db-pod.service`, `data.volume` -> `data-volume.service`, the generic
+`.image`/`.network`/`.build` -> `<base>-<type>.service`) and
 issues only the differing `systemctl` verbs, and `prune` removes the source files
 not named in `keep_units` in sorted order then reloads once.
 
@@ -77,23 +79,16 @@ generated-unit seam so an offline deploy converges.
     options:
       show_root_heading: false
       members:
-        - QuadletGeneratorPath
-        - QuadletUnits
-        - QuadletUnit
-        - QuadletGeneratedUnits
         - QuadletGeneratedUnit
+        - QuadletGeneratedUnits
+        - QuadletGeneratorPath
         - QuadletLint
         - QuadletLintEntry
+        - QuadletUnit
+        - QuadletUnits
         - UserLingerEnabled
-
-## Operations
-
-::: reemote.modules.quadlet.quadlet
-    options:
-      show_root_heading: false
-      members:
-        - unit
         - directory
-        - validate
-        - service
         - prune
+        - service
+        - unit
+        - validate

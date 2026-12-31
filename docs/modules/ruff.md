@@ -14,16 +14,17 @@ supported installer (`uv`, `pipx`, or `pip`) for `ruff.installed`.
     options:
       show_root_heading: false
       members:
-        - RuffIssue
-        - RuffVersion
-        - RuffPath
         - RuffCheckIssues
         - RuffFormatDiff
-        - installed
+        - RuffIssue
+        - RuffPath
+        - RuffVersion
+        - check
         - config
         - fix
         - format
-        - check
+        - installed
+
 
 ## Installation and configuration
 

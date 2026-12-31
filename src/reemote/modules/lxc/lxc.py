@@ -1,10 +1,9 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# Classic LXC management through the liblxc command-line tools. This is a
-# reemote-original module: pyinfra has no classic-LXC namespace. The four facts
-# and five operations implement the supplied proposal, adapted to reemote's
-# async-generator/descriptor model and hashable request arguments.
+# Classic LXC management through the liblxc command-line tools. The four facts and five
+# operations use reemote's async-generator/descriptor model and hashable request
+# arguments.
 
 import hashlib
 import io
@@ -26,11 +25,27 @@ _RAISES = "CommandNotFoundError, HostConnectionError, PrivilegeError"
 
 
 def _validate_container_name(container_name: str) -> None:
+    """Run the ``lxc._validate_container_name`` helper.
+
+    Args:
+        container_name (str): The ``container_name`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not _CONTAINER_NAME.fullmatch(container_name):
         raise ValueError(f"invalid LXC container name {container_name!r}")
 
 
 def _config_pairs(config: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """Run the ``lxc._config_pairs`` helper.
+
+    Args:
+        config (tuple[str, ...]): The ``config`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     pairs = []
     for entry in config:
         key, separator, value = entry.partition("=")
@@ -41,6 +56,11 @@ def _config_pairs(config: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
 
 
 def _parse_config(content: str | None) -> dict[str, str]:
+    """Run the ``lxc._parse_config`` helper.
+
+    Args:
+        content (str | None): The ``content`` parameter.
+    """
     options: dict[str, str] = {}
     for line in (content or "").splitlines():
         stripped = line.strip()
@@ -55,7 +75,13 @@ def _parse_config(content: str | None) -> dict[str, str]:
 def _transform_config(
     content: str | None, pairs: tuple[tuple[str, str], ...], present: bool
 ) -> str:
-    """Reconcile whole ``key = value`` lines, preserving every other line."""
+    """Reconcile whole ``key = value`` lines, preserving every other line.
+
+    Args:
+        content (str | None): The ``content`` parameter.
+        pairs (tuple[tuple[str, str], ...]): The ``pairs`` parameter.
+        present (bool): The ``present`` parameter.
+    """
     requested = dict(pairs)
     managed = set(requested)
     output: list[str] = []
@@ -85,6 +111,11 @@ def _transform_config(
 
 
 def _config_spool_path(dest: str) -> str:
+    """Run the ``lxc._config_spool_path`` helper.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-lxc-config-{digest}/config"
 
@@ -137,12 +168,30 @@ async def _fact_shell(
     su: bool,
     doas: bool,
 ) -> str:
+    """Run the ``lxc._fact_shell`` helper.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        shell (str): The ``shell`` parameter.
+        sudo (bool): The ``sudo`` parameter.
+        su (bool): The ``su`` parameter.
+        doas (bool): The ``doas`` parameter.
+    """
     if sudo or su or doas:
         return await host.run_shell_privileged(shell, sudo=sudo, su=su, doas=doas)
     return await host.run_shell(shell)
 
 
 def _fact_seam(host: Host, name: str, sudo: bool, su: bool, doas: bool) -> Any:
+    """Run the ``lxc._fact_seam`` helper.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        name (str): The ``name`` parameter.
+        sudo (bool): The ``sudo`` parameter.
+        su (bool): The ``su`` parameter.
+        doas (bool): The ``doas`` parameter.
+    """
     seam = f"elevated_{name}" if sudo or su or doas else name
     return getattr(host, seam, None)
 
@@ -150,11 +199,14 @@ def _fact_seam(host: Host, name: str, sudo: bool, su: bool, doas: bool) -> Any:
 def _tools_missing_at_plan_time(ctx: OpContext, exc: CommandError) -> bool:
     """True when a planning read failed only because the LXC tools are absent.
 
-    A deploy that installs LXC before calling ``lxc.container`` has not run its
-    install yet during a ``dry=True`` preview, so ``lxc-ls`` or ``lxc-config``
-    is not on the host yet. A bare missing binary exits 127
-    (``CommandNotFoundError``); ``sudo`` exits 1 with ``command not found`` on
-    stderr. Any other failure is unrelated to a pending install and re-raises.
+    A deploy that installs LXC before calling [`lxc.container`][reemote.modules.lxc.lxc.container] has not run its install yet
+      during a ``dry=True`` preview, so ``lxc-ls`` or ``lxc-config`` is not on the host yet. A bare
+      missing binary exits 127 (``CommandNotFoundError``); ``sudo`` exits 1 with ``command not found`` on stderr. Any
+      other failure is unrelated to a pending install and re-raises.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        exc (CommandError): The ``exc`` parameter.
     """
     if not ctx.planning:
         return False
@@ -169,10 +221,19 @@ def _tools_missing_at_plan_time(ctx: OpContext, exc: CommandError) -> bool:
 class LxcContainer(TypedDict):
     """One row from the classic LXC container listing.
 
+    Returned by [`LxcContainers`][reemote.modules.lxc.lxc.LxcContainers].
+
     Attributes:
-        state: The container state, such as ``RUNNING`` or ``STOPPED``.
-        ipv4: The IPv4 address, or ``-`` when none is assigned.
-        autostart: The autostart flag, ``0`` or ``1``.
+        state (str): The container state, such as ``RUNNING`` or ``STOPPED``.
+        ipv4 (str): The IPv4 address, or ``-`` when none is assigned.
+        autostart (str): The autostart flag, ``0`` or ``1``.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     state: str
@@ -183,6 +244,8 @@ class LxcContainer(TypedDict):
 class LxcContainers:
     """All defined classic LXC containers.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -191,16 +254,21 @@ class LxcContainers:
 
     **Returns:**
 
-    ```python
-    dict[str, LxcContainer]
-    ```
+    `dict[str, `[`LxcContainer`][reemote.modules.lxc.lxc.LxcContainer]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``--line-break`` is not a supported liblxc option; ``-1`` is the
+          verified one-column-per-line spelling on LXC 6.0.4.
 
+        Transport uses fact composition over sibling reads. ``parse`` works by returning
+          ``deepcopy`` results so callers never mutate simulated state.
     """
 
     # The proposal's ``--line-break`` is not a supported liblxc option; ``-1``
@@ -240,6 +308,10 @@ class LxcContainers:
 class LxcContainerInfo:
     """Detailed runtime and network information about one classic LXC container.
 
+    Pass ``container_name`` to ``process`` (``ctx.facts.get(LxcContainerInfo, <container_name>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -248,16 +320,18 @@ class LxcContainerInfo:
 
     **Returns:**
 
-    ```python
-    dict[str, str] | None
-    ```
+    `dict[str, ```str```]` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by returning
+          ``deepcopy`` results so callers never mutate simulated state.
     """
 
     @classmethod
@@ -295,6 +369,8 @@ class LxcContainerInfo:
 class LxcTemplates:
     """Locally installed classic LXC creation templates.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -303,16 +379,16 @@ class LxcTemplates:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by sorting
+          results.
     """
 
     COMMAND = "ls -1 /usr/share/lxc/templates 2>/dev/null || true"
@@ -339,6 +415,8 @@ class LxcTemplates:
 class LxcConfigPath:
     """The host's configured classic LXC container directory.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -347,16 +425,17 @@ class LxcConfigPath:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     COMMAND = "lxc-config lxc.lxcpath"
@@ -382,6 +461,12 @@ class LxcConfigPath:
 
 
 def _config_file_command(container_name: str, lxc_path: str) -> str:
+    """Run the ``lxc._config_file_command`` helper.
+
+    Args:
+        container_name (str): The ``container_name`` parameter.
+        lxc_path (str): The ``lxc_path`` parameter.
+    """
     _validate_container_name(container_name)
     base = lxc_path or "/var/lib/lxc"
     dest = shlex.quote(str(PurePosixPath(base) / container_name / "config"))
@@ -404,6 +489,10 @@ def _config_file_command(container_name: str, lxc_path: str) -> str:
 class LxcConfig:
     """The ``lxc.*`` configuration options of one classic LXC container.
 
+    Pass ``container_name`` to ``process`` (``ctx.facts.get(LxcConfig, <container_name>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -412,16 +501,23 @@ class LxcConfig:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``lxc-info -c`` accepts only literal key names (liblxc get_config_item has no glob
+          expansion), so ``-c 'lxc.*'`` exited 0 with empty stdout and an ``lxc.* invalid`` stderr
+          warning on both liblxc 5.0.3 and 6.0.6. Read the container's config file
+          instead, resolving lxc.lxcpath dynamically so a custom lxc.lxcpath is
+          honoured, and self-wrap in ``sh -c`` so sudo/doas elevate the ``cat`` rather
+          than only the leading ``lxc-config``.
 
+        Transport uses fact composition over sibling reads. ``parse`` works by returning
+          ``deepcopy`` results so callers never mutate simulated state.
     """
 
     # ``lxc-info -c`` accepts only literal key names (liblxc get_config_item has
@@ -466,28 +562,28 @@ class LxcConfig:
 class LxcConfigFile:
     """The raw text of one classic LXC container's config file, or ``None``.
 
+    Pass ``container_name`` (``str``) and ``lxc_path`` (``str``), default ``''`` to ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
-    sh -c 'test -e <lxc_path>/<container_name>/config && { printf "#reemote-lxc-config\n"; cat -- <lxc_path>/<container_name>/config; } || true'
+        sh -c 'test -e <lxc_path>/<container_name>/config && { printf "#reemote-lxc-config
+    "; cat -- <lxc_path>/<container_name>/config; } || true'
     ```
-
-    The whole read sits inside one ``sh -c`` so an elevated read runs its ``cat``
-    as the run-as user, and ends in ``|| true`` so a config that is not there
-    reads as ``None`` rather than as a failed command.
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     @classmethod
@@ -522,29 +618,29 @@ class LxcConfigFile:
 class LxcSnapshots:
     """The snapshots of one classic LXC container.
 
+    Pass ``container_name`` to ``process`` (``ctx.facts.get(LxcSnapshots, <container_name>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
     lxc-snapshot -n <container_name> -L
     ```
 
-    A container with nothing to list answers the sentinel line ``No snapshots`` on
-    stdout with exit status 0, so the parse skips it: the fact is an empty list,
-    not a snapshot named ``No``. The command exits 1 when the *container* does not
-    exist, so the read needs a container, not merely no snapshots.
-
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     @classmethod
@@ -591,7 +687,15 @@ class LxcSnapshots:
 
 @dataclass(frozen=True)
 class LxcCommand(Command):
-    """One liblxc lifecycle, attach or snapshot command."""
+    """One liblxc lifecycle, attach or snapshot command.
+
+    Yielded by [`container`][reemote.modules.lxc.lxc.container] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``container_name``, ``template``, ``template_args``, ``command``, ``as_user``, ``snapshot_name``,
+      ``present``.
+    """
 
     action: Literal["create", "start", "stop", "destroy", "restart", "attach", "snapshot"]
     container_name: str
@@ -627,7 +731,12 @@ class LxcCommand(Command):
 
 @dataclass(frozen=True)
 class LxcConfigUploadCommand(TransferCommand):
-    """Upload transformed config text to the deterministic spool path."""
+    """Upload transformed config text to the deterministic spool path.
+
+    Yielded by [`container`][reemote.modules.lxc.lxc.container] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
+    """
 
     content: str
     dest: str
@@ -645,9 +754,14 @@ class LxcConfigUploadCommand(TransferCommand):
 class LxcConfigInstallCommand(Command):
     """Install the spooled config file and remove its private directory.
 
-    With ``merge=True``, merge the spool's ``key = value`` lines into ``dest``
-    on the host instead of replacing the file, so lines written by the LXC
-    creation template are preserved.
+    With ``merge=True``, merge the spool's ``key = value`` lines into ``dest`` on the host instead of
+      replacing the file, so lines written by the LXC creation template are preserved.
+
+    Yielded by [`container`][reemote.modules.lxc.lxc.container] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``merge``.
     """
 
     spool: str
@@ -687,25 +801,35 @@ async def container(
         ctx (OpContext): Execution context for the operation.
         container_name (str): Name of the container.
         present (bool, optional): Ensure the container exists. Defaults to True.
-        template (str, optional): Creation template. Defaults to ``download``.
-        template_args (tuple[str, ...], optional): Template arguments. Defaults to ().
-        config (tuple[str, ...], optional): ``lxc.key=value`` entries. On a
-            newly created container they are merged into the template's config
-            file, preserving template settings such as ``lxc.rootfs.path``.
-            Defaults to ().
+        template (str, optional): Creation template. Defaults to 'download'.
+        template_args (tuple[str, ...], optional): Template arguments. Defaults to
+            ().
+        config (tuple[str, ...], optional): ``lxc.key=value`` entries. On a newly created
+            container they are merged into the template's config file, preserving
+            template settings such as ``lxc.rootfs.path``. Defaults to ().
         running (bool, optional): Ensure the container is running when present.
             Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXC lifecycle and configuration commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXC lifecycle and configuration commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxcCommand``, ``LxcConfigUploadCommand``, ``LxcConfigInstallCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxcContainers`][reemote.modules.lxc.lxc.LxcContainers], [`LxcConfigPath`][reemote.modules.lxc.lxc.LxcConfigPath], [`LxcConfigFile`][reemote.modules.lxc.lxc.LxcConfigFile].
+        Descriptors are constructed in code order (``LxcCommand`` then ``LxcConfigUploadCommand`` then ``LxcConfigInstallCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # Reemote-original adaptation of the proposal. ``name`` becomes
@@ -807,15 +931,24 @@ async def state(
             stopped one. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXC start/stop commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXC start/stop commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxcCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxcContainers`][reemote.modules.lxc.lxc.LxcContainers].
+        Descriptors are constructed in code order (``LxcCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The proposal's imperative ``lxc.restart`` is expressed as stop then start;
@@ -858,15 +991,25 @@ async def config(
             Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated config upload/install and optional restart commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated config upload/install and optional restart commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxcConfigUploadCommand``, ``LxcConfigInstallCommand``, ``LxcCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxcConfigPath`][reemote.modules.lxc.lxc.LxcConfigPath], [`LxcConfigFile`][reemote.modules.lxc.lxc.LxcConfigFile], [`LxcContainers`][reemote.modules.lxc.lxc.LxcContainers].
+        Descriptors are constructed in code order (``LxcConfigUploadCommand`` then ``LxcConfigInstallCommand`` then ``LxcCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # Reemote-original adaptation. Raw content is preserved through a pure
@@ -918,19 +1061,24 @@ async def attach(
         ctx (OpContext): Execution context for the operation.
         container_name (str): Name of the container.
         command (str): Command passed to the container's shell.
-        as_user (str | None, optional): Numeric UID inside the container.
-            Defaults to None (the default root identity).
+        as_user (str | None, optional): Numeric UID inside the container. Defaults
+            to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The attach command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The attach command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``LxcCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``LxcCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The proposal's ``as_user`` is explicitly a container UID, not reemote's
@@ -957,20 +1105,31 @@ async def snapshot(
     Args:
         ctx (OpContext): Execution context for the operation.
         container_name (str): Name of the container.
-        snapshot_name (str | None, optional): Snapshot to remove, or a name for
-            the create command's identity. Defaults to None (automatic name).
+        snapshot_name (str | None, optional): Snapshot to remove, or a name for the
+            create command's identity. Defaults to None.
         present (bool, optional): Create rather than destroy. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated snapshot command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated snapshot command.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxcCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxcSnapshots`][reemote.modules.lxc.lxc.LxcSnapshots].
+        Early-return gates skip yielding when ``present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``LxcCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # lxc-snapshot has no explicit-name create option. With snapshot_name set,

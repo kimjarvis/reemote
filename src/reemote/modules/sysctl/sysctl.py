@@ -12,18 +12,15 @@
 # (every ``/etc/sysctl.conf`` + ``/etc/sysctl.d/*.conf`` file parsed into
 # key -> value dicts), so runtime-vs-config drift is observable.
 #
-# Operation side: ``setting`` manages one kernel parameter end to end --
-# the runtime apply (``sysctl -w``, gated by the ``Sysctl`` fact) and the
-# persistence edit (a keyed line replacement in the config file, gated by
-# ``SysctlFile``) are independent halves, each switchable; ``conf`` manages a
-# whole drop-in file from a tuple of settings pairs. Both write root-owned
-# ``/etc`` paths through the spool-transfer + elevated-install pattern
-# (``systemd.dropin`` / ``dnf.repo``): an unprivileged scp spools the content
-# to a fixed ``/tmp`` path, then an elevated ``sh -c`` installs it ``0644``
-# and removes the spool. A scoped ``sysctl -p <file>`` reload follows a
-# changed write, or repairs runtime drift when the managed file is already
-# current and ``reload`` is set. These operations are reemote
-# originals superseding the baseline's ``server.sysctl`` recipe.
+# Operation side: ``setting`` manages one kernel parameter end to end -- the runtime
+# apply (``sysctl -w``, gated by the ``Sysctl`` fact) and the persistence edit (a keyed
+# line replacement in the config file, gated by ``SysctlFile``) are independent halves,
+# each switchable; ``conf`` manages a whole drop-in file from a tuple of settings pairs.
+# Both write root-owned ``/etc`` paths through the spool-transfer + elevated-install
+# pattern (``systemd.dropin`` / ``dnf.repo``): an unprivileged scp spools the content to
+# a fixed ``/tmp`` path, then an elevated ``sh -c`` installs it ``0644`` and removes the
+# spool. A scoped ``sysctl -p <file>`` reload follows a changed write, or repairs
+# runtime drift when the managed file is already current and ``reload`` is set.
 #
 # Like every namespace this one imports nothing from its siblings: the
 # content facts read the same ``remote_files`` SimulatedHost seam
@@ -45,7 +42,11 @@ from ...hosts import Host
 
 
 def _try_int(value: str | int) -> int | str:
-    """``int()`` that returns its input unchanged on failure."""
+    """``int()`` that returns its input unchanged on failure.
+
+    Args:
+        value (str | int): The ``value`` parameter.
+    """
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -56,7 +57,11 @@ _RUNTIME_SIMPLE_VALUE_RE = re.compile(r"^[a-zA-Z0-9_\-\.\s]+$")
 
 
 def _parse_runtime_value(value: str) -> Any:
-    """Parse one runtime value using the ``Sysctl`` fact's comparison rules."""
+    """Parse one runtime value using the [`Sysctl`][reemote.modules.sysctl.sysctl.Sysctl] fact's comparison rules.
+
+    Args:
+        value (str): The ``value`` parameter.
+    """
     value = value.strip()
     if _RUNTIME_SIMPLE_VALUE_RE.match(value):
         tokens = [_try_int(token) for token in value.split()]
@@ -67,10 +72,12 @@ def _parse_runtime_value(value: str) -> Any:
 def _normalize_value(value: str | int | list[str | int]) -> tuple[str, Any]:
     """Return the shell spelling and fact-shaped runtime value.
 
-    ``string_value`` is the shell spelling (a list joins its items with single
-    spaces); ``normalized`` uses the same stripping and parsing rules as the
-    ``Sysctl`` fact, so punctuated values stay strings and simple values become
-    ints or lists.
+    ``string_value`` is the shell spelling (a list joins its items with single spaces); ``normalized``
+      uses the same stripping and parsing rules as the [`Sysctl`][reemote.modules.sysctl.sysctl.Sysctl] fact, so punctuated
+      values stay strings and simple values become ints or lists.
+
+    Args:
+        value (str | int | list[str | int]): The ``value`` parameter.
     """
     string_value = (
         " ".join(f"{v}" for v in value) if isinstance(value, list) else str(value)
@@ -82,9 +89,12 @@ def _parse_conf(text: str) -> dict[str, str]:
     """Parse sysctl config text into a key -> value dict (last assignment wins).
 
     Comment lines (``#`` or ``;``), blank lines and rows without a ``=`` are
-    skipped; the value stays the stripped raw string -- unlike the runtime
-    ``Sysctl`` fact there is no int coercion, because a config file records
-    text and drift comparison against it is textual.
+      skipped; the value stays the stripped raw string -- unlike the runtime [`Sysctl`][reemote.modules.sysctl.sysctl.Sysctl]
+      fact there is no int coercion, because a config file records text and drift
+      comparison against it is textual.
+
+    Args:
+        text (str): The ``text`` parameter.
     """
     settings: dict[str, str] = {}
     for line in text.splitlines():
@@ -101,17 +111,18 @@ def _parse_conf(text: str) -> dict[str, str]:
 def _edit_conf(content: str | None, key: str, string_value: str | None) -> str | None:
     """Keyed replacement/removal of one assignment in sysctl config text.
 
-    ``string_value`` set: the first active ``key = ...`` line is replaced
-    with ``key = string_value`` in place, any further active lines for the
-    same key are dropped (duplicates collapse), and the line is appended
-    when no active assignment exists. ``string_value`` None: every active
-    ``key = ...`` line is removed. Commented lines are never touched --
-    unlike the baseline's append-only ``files.line`` approach, this is
-    Ansible-style keyed editing,
-    which is what makes ``present=False`` expressible. The result always
-    ends in one trailing newline (a file missing it is rewritten once)
-    and the edit is a fixpoint. An absent file (None) with nothing to remove stays None; an
-    edit that empties the file returns "" (the file remains, empty).
+    ``string_value`` set: the first active ``key = ...`` line is replaced with ``key = string_value`` in place, any
+      further active lines for the same key are dropped (duplicates collapse), and the
+      line is appended when no active assignment exists. ``string_value`` None: every active
+      ``key = ...`` line is removed. Commented lines are never touched. The result always ends
+      in one trailing newline (a file missing it is rewritten once) and the edit is a
+      fixpoint. An absent file (None) with nothing to remove stays None; an edit that
+      empties the file returns "" (the file remains, empty).
+
+    Args:
+        content (str | None): The ``content`` parameter.
+        key (str): The ``key`` parameter.
+        string_value (str | None): The ``string_value`` parameter.
     """
     if content is None and string_value is None:
         return None
@@ -137,6 +148,8 @@ def _edit_conf(content: str | None, key: str, string_value: str | None) -> str |
 class Sysctl:
     """The sysctl settings, as a dict of key -> value.
 
+    Pass ``keys`` to ``process`` (``ctx.facts.get(Sysctl, <keys>)``).
+
     **Commands:**
 
     ```bash
@@ -145,18 +158,26 @@ class Sysctl:
 
     **Returns:**
 
-    ```python
-    dict[str, Any]
-    ```
+    `dict[str, ```Any```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``sysctl -a`` dumps every setting (or ``sysctl <key> ...`` when ``keys`` is given), with stderr
+          discarded and the exit swallowed (``2>/dev/null || true``) so an unknown key or a missing
+          binary never fails the read. Each row is ``key = value`` (Linux) or ``key: value`` (BSD); a
+          row carrying neither separator is skipped. A value made only of alphanumeric,
+          ``_``, ``-``, ``.`` and whitespace characters is split on whitespace and
+          each token int-converted when possible, a single token collapsing to a scalar;
+          anything else stays the stripped raw string. For example::
+        { "fs.inotify.max_queued_events": 16384, "fs.inode-state": [44565, 360], }
+        A value that is only whitespace keeps ``""`` (it is truthy before the strip);
+          a row with nothing at all after the separator is skipped. Empty output reads
+          as ``{}`` (the empty-dict default).
+        The ``sysctls`` SimulatedHost seam is shared with the ``setting`` operation's ``SysctlSetCommand`` arm.
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl/sysctl_sysctl.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # ``sysctl -a`` dumps every setting
@@ -193,8 +214,8 @@ class Sysctl:
     def command(cls, keys: list[str] | None = None) -> str:
         """Shell reads the named keys, or dumps every setting when None.
 
-        Each key is ``shlex``-quoted, so a key carrying shell
-        metacharacters is a literal lookup, never executed.
+        Each key is ``shlex``-quoted, so a key carrying shell metacharacters is a literal
+          lookup, never executed.
         """
         if keys is None:
             return cls.COMMAND
@@ -205,9 +226,9 @@ class Sysctl:
     def parse(cls, output: Iterable[str]) -> dict[str, Any]:
         """Parse ``sysctl`` rows into the key -> value dict.
 
-        Rows without a ``=`` or ``:`` separator are skipped; simple values
-        become ints (or lists of ints/strings), everything else stays the
-        stripped raw string. Pure and testable.
+        Rows without a ``=`` or ``:`` separator are skipped; simple values become ints
+          (or lists of ints/strings), everything else stays the stripped raw string. Pure
+          and testable.
         """
         sysctls: dict[str, Any] = {}
         for line in output:
@@ -251,6 +272,8 @@ class Sysctl:
 class SysctlFile:
     """The raw text of one sysctl config file, or None when it is absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(SysctlFile, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -259,18 +282,23 @@ class SysctlFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Reads the same ``remote_files`` SimulatedHost seam the files namespace's content facts
+          do, so a simulated install reads back here. The idempotence fact both
+          operations compare their desired content against, and a public
+          debugging/templating read for any single sysctl config path (not restricted to
+          the standard ones). : Marker printed before the ``cat``'d content, only when
+          ``test -e``: passes, so ``process`` can tell an existing (possibly empty) file from: a
+          missing one (no marker on stdout).
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl/sysctl_sysctl_file.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original, the ``_SystemdConfFile`` / ``files.FileContents``
@@ -289,7 +317,9 @@ class SysctlFile:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing ``MARKER`` then the file's content, only if it exists."""
+        """Shell printing ``MARKER`` then the file's content, only if it exists.
+
+        """
         quoted = shlex.quote(path)
         return f"test -e {quoted} && {{ printf '{cls.MARKER}\\n'; cat -- {quoted}; }}"
 
@@ -321,18 +351,31 @@ class SysctlFiles:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, str]]
-    ```
+    ``dict[str, dict[str, str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The shell walks the two standard persistence locations -- the legacy ``/etc/sysctl.conf``
+          and the ``/etc/sysctl.d`` drop-in directory -- printing a per-file marker line before
+          each file's content, so one round-trip gathers every file. An unmatched glob
+          stays literal and fails ``test -f``, so a host without the drop-in directory
+          simply contributes no entries; vendor directories (``/usr/lib/sysctl.d``, ``/run/sysctl.d``) are
+          deliberately out of scope -- this fact reports the *admin-managed*
+          configuration, the files the operations write. Each file parses with ``_parse_conf``:
+          comments (``#``/``;``), blanks and separator-less rows skipped, values
+          kept as stripped strings (no int coercion -- config text is textual), last
+          assignment wins within a file. A present file with no assignments still
+          appears, mapped to {}. Keys are sorted by path for a stable ordering; empty
+          output reads as {}. The SimulatedHost seam projects the shared ``remote_files`` store
+          filtered to the standard paths, so a simulated install/removal is visible here
+          immediately. : Marker prefix printed before each file's content, followed by
+          the: file path, so ``parse`` can attribute rows to their file.
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl/sysctl_sysctl_files.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original. The shell walks the two standard persistence
@@ -367,8 +410,8 @@ class SysctlFiles:
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, str]]:
         """Split marker-delimited file sections and parse each one's settings.
 
-        Rows before the first marker are ignored; a file section with no
-        assignment rows still yields an empty dict. Pure and testable.
+        Rows before the first marker are ignored; a file section with no assignment rows
+          still yields an empty dict. Pure and testable.
         """
         files: dict[str, dict[str, str]] = {}
         path: str | None = None
@@ -413,20 +456,20 @@ class SysctlFiles:
 def _spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool path the sysctl operations upload to.
 
-    Both ``setting`` and ``conf`` spool through the same
-    ``SysctlFileUploadCommand``/``SysctlFileInstallCommand`` pair, so they
-    share this helper -- one spool per managed file, never two requests
-    clobbering one another's upload. The name is derived from the managed
-    path (``sha1(dest)[:16]``) rather than fixed, so it stays identical
-    across the two deploy phases (a per-materialization temp name would
-    diverge and trip the determinism guard) while two different files get
-    two different spools. The content lands *inside* a sha1-derived ``/tmp``
-    directory rather than at the top level of ``/tmp``, and the elevated
-    install ``rm -rf``s the whole directory afterwards, so no leftover file
-    lands in ``/tmp``. The directory is still world-writable ``/tmp`` so the
-    *unprivileged* scp can write it; on a multi-tenant host the ``/tmp``
-    spool is still a symlink-race exposure (the trade-off every
-    spool-and-install operation here makes).
+    Both ``setting`` and ``conf`` spool through the same ``SysctlFileUploadCommand``/``SysctlFileInstallCommand`` pair, so they
+      share this helper -- one spool per managed file, never two requests clobbering one
+      another's upload. The name is derived from the managed path (``sha1(dest)[:16]``) rather than
+      fixed, so it stays identical across the two deploy phases (a per-materialization
+      temp name would diverge and trip the determinism guard) while two different files
+      get two different spools. The content lands *inside* a sha1-derived ``/tmp``
+      directory rather than at the top level of ``/tmp``, and the elevated install
+      ``rm -rf``s the whole directory afterwards, so no leftover file lands in ``/tmp``. The
+      directory is still world-writable ``/tmp`` so the *unprivileged* scp can write it;
+      on a multi-tenant host the ``/tmp`` spool is still a symlink-race exposure (the
+      trade-off every spool-and-install operation here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
 
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
@@ -437,12 +480,17 @@ def _spool_path(dest: str) -> str:
 class SysctlSetCommand(Command):
     """``sysctl -w <key>=<value>``: apply one setting to the running kernel.
 
-    The runtime half of ``setting``, yielded only when the ``Sysctl`` fact
-    differs from the normalized desired value. Both sides of the ``=`` are
-    shell-quoted, so a multi-word value reaches the kernel as one argument.
-    Needs root: flag the request ``sudo=True``. ``ignore_errors`` appends
-    ``|| true`` so an unknown or read-only key does not abort the run (the
-    cross-platform escape hatch); stderr stays visible either way.
+    The runtime half of ``setting``, yielded only when the [`Sysctl`][reemote.modules.sysctl.sysctl.Sysctl] fact differs from the
+      normalized desired value. Both sides of the ``=`` are shell-quoted, so a
+      multi-word value reaches the kernel as one argument. Needs root: flag the request
+      ``sudo=True``. ``ignore_errors`` appends ``|| true`` so an unknown or read-only key does not abort the
+      run (the cross-platform escape hatch); stderr stays visible either way.
+
+    Yielded by [`setting`][reemote.modules.sysctl.sysctl.setting] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``key``, ``value``, ``ignore_errors``.
     """
 
     key: str
@@ -458,17 +506,19 @@ class SysctlSetCommand(Command):
 class SysctlFileUploadCommand(TransferCommand):
     """Spool sysctl config content to a ``/tmp`` path on the target.
 
-    The first half of the operations' write direction and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``SystemdFileUploadCommand`` the
-    content is the text the operation writes (a plain ``str`` -- hashable and
-    identical across phases), wrapped in a fresh ``io.BytesIO`` only at
-    transfer time. The copy rides as the login user (transfers are
-    unprivileged, so the request's ``sudo`` does not apply), which is why the
-    spool path is world-writable ``/tmp`` rather than the root-owned ``/etc``
-    directory.
+    The first half of the operations' write direction and a *non-shell* descriptor: it
+      copies the content over the connection's scp channel via ``Host.upload_file`` rather than
+      running shell text, so it has no ``shell()`` and its loggable form is the ``__str__``
+      rendering ``command_shell`` falls back to. Like ``SystemdFileUploadCommand`` the content is the text the
+      operation writes (a plain ``str`` -- hashable and identical across phases),
+      wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user
+      (transfers are unprivileged, so the request's ``sudo`` does not apply), which is
+      why the spool path is world-writable ``/tmp`` rather than the root-owned ``/etc``
+      directory.
+
+    Yielded by [`setting`][reemote.modules.sysctl.sysctl.setting] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the config text the operation writes
@@ -491,34 +541,35 @@ class SysctlFileUploadCommand(TransferCommand):
 class SysctlFileInstallCommand(Command):
     """Install the spooled config file root-owned ``0644``, then remove the spool dir.
 
-    The second half of the operations' write direction and the elevated one:
-    writing under ``/etc`` needs root, so the request is flagged ``sudo=True``
-    and the whole sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix
-    would elevate only the first command of the ``&&`` chain and leave the
-    cleanup running as the login user, whereas ``sudo sh -c '...'`` runs
-    every step as root. The sequence creates the destination directory
-    (``mkdir -p`` -- ``/etc/sysctl.d`` may not exist yet), copies the spooled
-    content over the target file and claims the three attributes a system
-    config owns -- owner (``chown root:root``), mode (``chmod 0644``) and,
-    where SELinux tooling exists, policy context (a guarded ``restorecon``)
-    -- then removes the whole sha1-derived ``/tmp`` spool directory (the
-    ``SystemdFileInstallCommand`` pattern, with the ownership step
-    ``files.InstallCommand`` renders). All paths are shell-quoted.
+    The second half of the operations' write direction and the elevated one: writing
+      under ``/etc`` needs root, so the request is flagged ``sudo=True`` and the whole sequence
+      is wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first
+      command of the ``&&`` chain and leave the cleanup running as the login user,
+      whereas ``sudo sh -c '...'`` runs every step as root. The sequence creates the destination
+      directory (``mkdir -p`` -- ``/etc/sysctl.d`` may not exist yet), copies the spooled content over
+      the target file and claims the three attributes a system config owns -- owner
+      (``chown root:root``), mode (``chmod 0644``) and, where SELinux tooling exists, policy context (a
+      guarded ``restorecon``) -- then removes the whole sha1-derived ``/tmp`` spool directory
+      (the ``SystemdFileInstallCommand`` pattern, with the ownership step ``files.InstallCommand`` renders). All paths are
+      shell-quoted.
 
-    The chown precedes the chmod on purpose: a ``chown`` clears a file's
-    setuid/setgid bits, so the mode must be applied last to stick. Both run
-    inside the elevated chain *after* the ``cp``, because the copy is not
-    neutral about metadata -- GNU ``cp`` keeps an existing destination's
-    owner and label while BusyBox replaces the inode -- and the defect this
-    closes (issue #135 problem 24) is a file the mode-only install could
-    never heal: login-user-owned and ``user_tmp_t``, unreadable to PID 1 at
-    boot through the distribution's ``99-sysctl.conf`` symlink, leaving
-    ``systemd-sysctl.service`` permanently ``failed`` on an enforcing host.
-    The relabel is guarded on tool presence (``(! command -v restorecon ...
-    || restorecon <dest>)``, the ``sysctl_d`` tier probes' approach): a host
-    without SELinux tooling skips it, a present ``restorecon`` must succeed,
-    and ``cp --no-preserve=context`` is no substitute -- it yields ``etc_t``,
-    not the policy type.
+    The chown precedes the chmod on purpose: a ``chown`` clears a file's setuid/setgid
+      bits, so the mode must be applied last to stick. Both run inside the elevated
+      chain *after* the ``cp``, because the copy is not neutral about metadata -- GNU
+      ``cp`` keeps an existing destination's owner and label while BusyBox replaces the
+      inode -- and the defect this closes (problem 24) is a file the mode-only install
+      could never heal: login-user-owned and ``user_tmp_t``, unreadable to PID 1 at boot
+      through the distribution's ``99-sysctl.conf`` symlink, leaving ``systemd-sysctl.service`` permanently ``failed`` on
+      an enforcing host. The relabel is guarded on tool presence (``(! command -v restorecon ... || restorecon <dest>)``, the ``sysctl_d``
+      tier probes' approach): a host without SELinux tooling skips it, a present ``restorecon``
+      must succeed, and ``cp --no-preserve=context`` is no substitute -- it yields ``etc_t``, not the policy
+      type.
+
+    Yielded by [`setting`][reemote.modules.sysctl.sysctl.setting] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where SysctlFileUploadCommand wrote the content
@@ -548,10 +599,15 @@ class SysctlFileInstallCommand(Command):
 class SysctlFileRemoveCommand(Command):
     """``rm -f <path>``: delete a sysctl config file.
 
-    The removal mutation ``conf(present=False)`` yields when the ``SysctlFile``
-    fact reports the file present. ``rm -f`` tolerates an absent path, and
-    deleting under ``/etc`` needs root, so flag the request ``sudo=True`` (or
-    ``su=True``). The path is shell-quoted.
+    The removal mutation ``conf(present=False)`` yields when the [`SysctlFile`][reemote.modules.sysctl.sysctl.SysctlFile] fact reports the file
+      present. ``rm -f`` tolerates an absent path, and deleting under ``/etc`` needs root,
+      so flag the request ``sudo=True`` (or ``su=True``). The path is shell-quoted.
+
+    Yielded by [`conf`][reemote.modules.sysctl.sysctl.conf] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -564,13 +620,16 @@ class SysctlFileRemoveCommand(Command):
 class SysctlReloadCommand(Command):
     """``sysctl -p <path>``: re-apply one config file to the running kernel.
 
-    The apply step both operations yield after a changed write, or when an
-    unchanged file's assignments differ from the running kernel and ``reload``
-    is set. Scoped to the managed file rather than
-    ``sysctl --system`` (the developer-chosen deviation from the proposal):
-    reloading every drop-in on the host would re-apply unrelated
-    configuration too. Needs root: flag the request ``sudo=True``. The path
-    is shell-quoted.
+    The apply step both operations yield after a changed write, or when an unchanged
+      file's assignments differ from the running kernel and ``reload`` is set. Scoped to
+      the managed file rather than ``sysctl --system`` : reloading every drop-in on the host would re-apply unrelated
+      configuration too. Needs root: flag the request ``sudo=True``. The path is shell-quoted.
+
+    Yielded by [`setting`][reemote.modules.sysctl.sysctl.setting] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -596,41 +655,44 @@ async def setting(
     Args:
         ctx (OpContext): Execution context for the operation.
         key (str): The sysctl parameter name (e.g. ``vm.swappiness``).
-        value (str | int | list[str | int]): The desired value; a list joins
-            with spaces, digits compare as ints against the runtime fact.
-        present (bool, optional): Whether the setting should exist.
-            ``False`` removes the key's lines from the persistence file
-            (the runtime value is left alone -- a kernel parameter cannot
-            be "unset"). Defaults to True.
-        persist (bool, optional): Whether to manage the persistence file.
-            Defaults to True.
-        sysctl_file (str): The config file to edit when ``persist`` is set;
-            a ``/etc/sysctl.d/*.conf`` drop-in keeps the legacy file
-            untouched. Defaults to "/etc/sysctl.conf".
-        sysctl_set (bool, optional): Whether to apply the value to the
-            running kernel (``sysctl -w``) when it differs. ``False`` skips
-            the direct runtime apply; ``reload`` can still apply the file.
-            Defaults to True.
-        reload (bool, optional): Run ``sysctl -p <sysctl_file>`` after a
-            changed file write, or to repair runtime drift when the file is
-            already current. Defaults to True.
-        ignore_errors (bool, optional): Append ``|| true`` to the runtime
-            command so an unknown or read-only key does not abort the run.
-            Defaults to False.
+        value (str | int | list[str | int]): The desired value; a list joins with
+            spaces, digits compare as ints against the runtime fact.
+        present (bool, optional): Whether the setting should exist. ``False`` removes
+            the key's lines from the persistence file (the runtime value is left alone
+            -- a kernel parameter cannot be "unset"). Defaults to True.
+        persist (bool, optional): Whether to manage the persistence file. Defaults
+            to True.
+        sysctl_file (str, optional): The config file to edit when ``persist`` is set; a
+            ``/etc/sysctl.d/*.conf`` drop-in keeps the legacy file untouched. Defaults to
+            '/etc/sysctl.conf'.
+        sysctl_set (bool, optional): Whether to apply the value to the running
+            kernel (``sysctl -w``) when it differs. ``False`` skips the direct runtime apply;
+            ``reload`` can still apply the file. Defaults to True.
+        reload (bool, optional): Run ``sysctl -p <sysctl_file>`` after a changed file write, or to
+            repair runtime drift when the file is already current. Defaults to True.
+        ignore_errors (bool, optional): Append ``|| true`` to the runtime command so an
+            unknown or read-only key does not abort the run. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The runtime apply when the live value differs, and/or the
-            spool transfer + elevated install (+ reload) when the file
-            content differs.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    sysctl -w
+    sysctl -p <sysctl_file>
     ```
 
+    The runtime apply when the live value differs, and/or the spool transfer +
+      elevated install (+ reload) when the file content differs.
+
+    Descriptor types yielded on changes: ``SysctlFileUploadCommand``, ``SysctlFileInstallCommand``, ``SysctlSetCommand``, ``SysctlReloadCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, sysctl
 
@@ -679,7 +741,13 @@ async def setting(
         )
         ```
 
-        Examples can be found in ``examples/modules/sysctl/sysctl_setting.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Sysctl`][reemote.modules.sysctl.sysctl.Sysctl], [`SysctlFile`][reemote.modules.sysctl.sysctl.SysctlFile].
+        Descriptors are constructed in code order (``SysctlFileUploadCommand`` then ``SysctlFileInstallCommand`` then ``SysctlSetCommand``
+          then ``SysctlReloadCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original. It supersedes the runtime + ``files.line``
@@ -766,33 +834,39 @@ async def conf(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        settings (tuple[tuple[str, str | int], ...]): The ``(key, value)``
-            pairs to write, one ``key = value`` line each, in the given
-            order. If a key repeats, the last assignment wins when reconciling
-            runtime state, matching sysctl's file processing. A tuple, not a
-            dict: ``op()`` rejects unhashable arguments.
-        sysctl_file (str): The config file to manage. Defaults to
-            "/etc/sysctl.d/99-reemote.conf".
-        present (bool, optional): Whether the file should exist. ``False``
-            removes it (runtime values are left alone). Defaults to True.
-        reload (bool, optional): Run ``sysctl -p <sysctl_file>`` after a
-            changed write, or to repair runtime drift when the file is
-            already current. Defaults to True.
+        settings (tuple[tuple[str, str | int], ...]): The ``(key, value)`` pairs to write,
+            one ``key = value`` line each, in the given order. If a key repeats, the last
+            assignment wins when reconciling runtime state, matching sysctl's file
+            processing. A tuple, not a dict: ``op()`` rejects unhashable arguments.
+        sysctl_file (str, optional): The config file to manage. Defaults to
+            "/etc/sysctl.d/99-reemote.conf". Defaults to
+            '/etc/sysctl.d/99-reemote.conf'.
+        present (bool, optional): Whether the file should exist. ``False`` removes it
+            (runtime values are left alone). Defaults to True.
+        reload (bool, optional): Run ``sysctl -p <sysctl_file>`` after a changed write, or to repair
+            runtime drift when the file is already current. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + elevated install (+ reload) when the
-            content differs, a reload when runtime values differ from an
-            unchanged file, or a removal when ``present=False`` and the file
-            exists.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    key = value
+    sysctl -p <sysctl_file>
     ```
 
+    The spool transfer + elevated install (+ reload) when the content differs, a
+      reload when runtime values differ from an unchanged file, or a removal when
+      ``present=False`` and the file exists.
+
+    Descriptor types yielded on changes: ``SysctlFileUploadCommand``, ``SysctlFileInstallCommand``, ``SysctlFileRemoveCommand``, ``SysctlReloadCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, sysctl
 
@@ -827,7 +901,15 @@ async def conf(
         )
         ```
 
-        Examples can be found in ``examples/modules/sysctl/sysctl_conf.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SysctlFile`][reemote.modules.sysctl.sysctl.SysctlFile], [`Sysctl`][reemote.modules.sysctl.sysctl.Sysctl].
+        Early-return gates skip yielding when ``not present`` or ``content == current`` or ``current is None`` or ``any((live.get(key) != normalized for key, normalized in desired_runtime.items()))``
+          holds, leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``SysctlFileUploadCommand`` then ``SysctlFileInstallCommand`` then ``SysctlFileRemoveCommand``
+          then ``SysctlReloadCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original. File-oriented bulk management: the file's entire

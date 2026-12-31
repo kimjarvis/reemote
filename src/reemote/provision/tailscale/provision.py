@@ -3,7 +3,6 @@
 
 """Provision or deprovision Tailscale on supported Linux families.
 
-This is the wave form of ``examples/modules/tailscale/provision_tailscale.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`TailscaleProvisionVars` role variables and installs the client with the
 family's own route. On Ubuntu and RedHat it stages Tailscale's official Linux

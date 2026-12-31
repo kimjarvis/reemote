@@ -247,17 +247,6 @@ nav = [
     # One page per module directory under examples/modules/, in the same
     # order as the mkdocstrings paths list above.
     { "Modules" = [
-      { "quadlet" = "examples/modules/quadlet.md" },
-      { "ruff" = "examples/modules/ruff.md" },
-      { "rustup" = "examples/modules/rustup.md" },
-      { "step_ca" = "examples/modules/step_ca.md" },
-      { "sysctl" = "examples/modules/sysctl.md" },
-      { "sysctl_d" = "examples/modules/sysctl_d.md" },
-      { "systemd_journald" = "examples/modules/systemd_journald.md" },
-      { "systemd_networkd" = "examples/modules/systemd_networkd.md" },
-      { "tailscale" = "examples/modules/tailscale.md" },
-      { "ufw" = "examples/modules/ufw.md" },
-      { "wireguard" = "examples/modules/wireguard.md" },
     ] },
     { "Core" = [
       { "Actions" = "examples/core/actions.md" },
@@ -300,17 +289,6 @@ paths = [
   # Besides the installed reemote package, the example scripts are
   # importable by file name so docs/examples.md can render their
   # module docstrings (the explanation lives in the example itself).
-  "examples/modules/quadlet",
-  "examples/modules/ruff",
-  "examples/modules/rustup",
-  "examples/modules/step_ca",
-  "examples/modules/sysctl",
-  "examples/modules/sysctl_d",
-  "examples/modules/tailscale",
-  "examples/modules/systemd_journald",
-  "examples/modules/systemd_networkd",
-  "examples/modules/ufw",
-  "examples/modules/wireguard",
   "examples/core/actions",
   "examples/core/composition",
   "examples/core/connectors",
@@ -328,6 +306,7 @@ docstring_style = "google"
 show_root_heading = true
 show_root_toc_entry = true
 heading_level = 2
+members_order = "alphabetical"
 show_source = false
 show_if_no_docstring = true
 merge_init_into_class = true

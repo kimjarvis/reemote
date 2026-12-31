@@ -3,7 +3,7 @@
 
 """Provision or deprovision Podman and the ``admin`` Quadlet user.
 
-This is the wave form of ``examples/modules/quadlet/provision_quadlet.py``.
+This is the wave form of provisioning Podman and the ``admin`` Quadlet user.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`QuadletProvisionVars` role variables, yields the family's package
 request and the ``server.user`` request for the rootless ``admin`` principal,
@@ -35,9 +35,9 @@ from reemote.stages import Deploy, StageItem, act
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
-#: The rootless Quadlet principal the rootless examples manage: a dedicated
-#: ``admin`` user, whose ``~/.config/containers/systemd`` tree the directory
-#: example writes and whose linger state the linger fact example reads.
+#: The rootless Quadlet principal the rootless units run as: a dedicated
+#: ``admin`` user, whose ``~/.config/containers/systemd`` tree holds rootless
+#: units and whose linger state ``UserLingerEnabled`` reads.
 QUADLET_USER = "admin"
 
 #: The login shell the account is created with -- a real shell, so its

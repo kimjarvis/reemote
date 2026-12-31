@@ -15,11 +15,15 @@ your target repositories provide the package before calling `install`.
     options:
       show_root_heading: false
       members:
-        - FluentBitVersion
+        - FluentBitBufferStats
         - FluentBitConfigCheck
         - FluentBitConfigCheckResult
         - FluentBitPlugins
-        - FluentBitBufferStats
+        - FluentBitVersion
+        - configure
+        - install
+        - pipeline_include
+        - service
 
 `FluentBitVersion` returns the installed version, or `None` when neither the PATH
 executable nor `/opt/fluent-bit/bin/fluent-bit` is available. `FluentBitPlugins`
@@ -34,17 +38,6 @@ by `valid=False` and diagnostic `errors`, rather than aborting the gather.
 HTTP endpoint. The daemon must enable its HTTP server and `storage.metrics`;
 unavailable endpoints, missing `curl`, malformed JSON and non-object JSON all
 return an empty dictionary.
-
-## Operations
-
-::: reemote.modules.fluent_bit.fluent_bit
-    options:
-      show_root_heading: false
-      members:
-        - install
-        - configure
-        - pipeline_include
-        - service
 
 `install` uses the host's normalized distribution family to select apt, dnf or
 apk, then compares the requested package version with that manager's installed

@@ -1,7 +1,14 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for systemd-journald facts, descriptors and operations."""
+"""Offline tests for systemd-journald seams, descriptors and end-to-end flow.
+
+Behavioural fact and operation branches are covered by the native YAML fixtures
+under tests/fixtures/modules/systemd_journald/; these tests keep the
+SimulatedHost seams, descriptor rendering/elevation, send_command mutators,
+multi-step convergence, unknown-kwarg absorption and exports the fixture
+harness cannot model.
+"""
 
 import asyncio
 import os
@@ -51,19 +58,6 @@ PERSISTENT_DROPIN = "/etc/systemd/journald.conf.d/99-reemote-persistent.conf"
 SETTINGS = (("SystemMaxUse", "500M"), ("Compress", True))
 
 
-class CannedShellHost(Host):
-    """Return fixed stdout while recording every real-transport shell."""
-
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
-        self._stdout = stdout
-        self.shells: list[str] = []
-
-    async def run_shell(self, shell: str, *, check: bool = False) -> str:
-        self.shells.append(shell)
-        return self._stdout
-
-
 async def materialize(host: Host, operation, **kwargs):
     ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
     commands = [command async for command in operation(ctx, **kwargs)]
@@ -94,16 +88,6 @@ def test_parse_config_honors_sections_comments_and_last_value():
     }
 
 
-async def test_config_real_transport_and_command():
-    host = CannedShellHost("[Journal]\nStorage=persistent\nSystemMaxUse=500M\n")
-    assert await JournaldConfig.process(host) == {
-        "Storage": "persistent",
-        "SystemMaxUse": "500M",
-    }
-    assert host.shells == [JournaldConfig.COMMAND]
-    assert "cat-config systemd/journald.conf" in JournaldConfig.COMMAND
-
-
 async def test_config_simulated_seam_merges_dropins_and_copies():
     host = SimulatedHost(
         name="h",
@@ -120,50 +104,12 @@ async def test_config_simulated_seam_merges_dropins_and_copies():
     assert await JournaldConfig.process(host) == {"Storage": "auto", "Compress": "yes"}
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("Archived and active journals take up 0B in the file system.", 0),
-        ("Archived and active journals take up 1.5G in the file system.", 1610612736),
-        ("Archived and active journals take up 512K in the file system.", 524288),
-        ("Archived and active journals take up 2M in the file system.", 2097152),
-        ("no journals available", None),
-        ("", None),
-    ],
-)
-def test_disk_usage_parser(text, expected):
-    assert JournaldDiskUsage.parse([text]) == expected
-
-
-async def test_disk_usage_real_transport_and_seam():
-    host = CannedShellHost("Archived and active journals take up 1.5G in the file system.\n")
-    assert await JournaldDiskUsage.process(host) == 1610612736
-    assert host.shells == ["LC_ALL=C journalctl --disk-usage 2>/dev/null || true"]
+async def test_disk_usage_simulated_seam():
     simulated = SimulatedHost(name="h", journald_disk_usage=1234)
     assert await JournaldDiskUsage.process(simulated) == 1234
 
 
-@pytest.mark.parametrize(
-    ("config", "persistent_dir", "expected"),
-    [
-        ("", False, "volatile"),
-        ("", True, "persistent"),
-        ("Storage=persistent", False, "persistent"),
-        ("Storage=volatile", True, "volatile"),
-        ("Storage=none", True, "none"),
-        ("Storage=invalid", False, "volatile"),
-    ],
-)
-def test_storage_mode_parser(config, persistent_dir, expected):
-    lines = ["[Journal]", config] if config else []
-    if persistent_dir:
-        lines.append(JournaldStorageMode._MARKER)
-    assert JournaldStorageMode.parse(lines) == expected
-
-
-async def test_storage_mode_real_transport_and_simulated_directory():
-    host = CannedShellHost("[Journal]\n" + JournaldStorageMode._MARKER + "\n")
-    assert await JournaldStorageMode.process(host) == "persistent"
+async def test_storage_mode_simulated_directory_seam():
     simulated = SimulatedHost(name="h")
     assert await JournaldStorageMode.process(simulated) == "volatile"
     simulated.make_directory("/var/log/journal")
@@ -194,18 +140,19 @@ async def test_storage_mode_simulated_seam_honors_explicit_storage(
     assert await JournaldStorageMode.process(host) == expected
 
 
-@pytest.mark.parametrize(("marker", "expected"), [("True", True), ("False", False)])
-def test_verify_status_parser(marker, expected):
-    assert JournaldVerifyStatus.parse([f"#reemote-journald-verify {marker}"]) is expected
-    assert JournaldVerifyStatus.parse([]) is False
-
-
-async def test_verify_status_real_transport_and_seam():
-    host = CannedShellHost("#reemote-journald-verify False\n")
-    assert await JournaldVerifyStatus.process(host) is False
-    assert await JournaldVerifyStatus.process(
-        SimulatedHost(name="h", journald_verify_status=True)
-    ) is True
+async def test_verify_status_simulated_seam():
+    assert (
+        await JournaldVerifyStatus.process(
+            SimulatedHost(name="h", journald_verify_status=True)
+        )
+        is True
+    )
+    assert (
+        await JournaldVerifyStatus.process(
+            SimulatedHost(name="h", journald_verify_status=False)
+        )
+        is False
+    )
 
 
 async def test_gather_fact_forwards_all_public_facts():
@@ -312,12 +259,6 @@ async def test_config_removal_restart_option_and_no_restart_branch():
     ctx, commands = await materialize(host, config, present=False)
     assert ctx.changed is False
     assert commands == []
-
-
-async def test_config_rejects_invalid_settings_before_reading_fact():
-    host = SimulatedHost(name="h")
-    with pytest.raises(ValueError):
-        await materialize(host, config, settings=(("bad key", "x"),))
 
 
 # --- persistent --------------------------------------------------------------
@@ -517,26 +458,6 @@ async def test_persistent_manages_dedicated_dropin_when_effective_mode_already_m
     assert commands == []
 
 
-@pytest.mark.parametrize(
-    ("enabled", "managed_mode", "override_mode"),
-    [(True, "persistent", "volatile"), (False, "volatile", "persistent")],
-)
-async def test_persistent_reports_later_dropin_override(
-    enabled, managed_mode, override_mode
-):
-    host = SimulatedHost(
-        name="h",
-        remote_files={
-            PERSISTENT_DROPIN: f"[Journal]\nStorage={managed_mode}\n".encode(),
-            "/etc/systemd/journald.conf.d/zz-override.conf": (
-                f"[Journal]\nStorage={override_mode}\n"
-            ).encode(),
-        },
-    )
-    with pytest.raises(ValueError, match="later drop-in overrides it"):
-        await materialize(host, persistent, enabled=enabled)
-
-
 # --- vacuum / rotate / flush --------------------------------------------------
 
 
@@ -553,31 +474,18 @@ async def test_vacuum_size_threshold_skips_or_runs():
     assert host.journald_disk_usage == 0
 
 
-async def test_vacuum_time_and_files_are_stateless_but_validated():
+async def test_operations_absorb_unknown_kwargs():
     host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, vacuum, time="14d", files=2)
-    assert ctx.changed is True
-    assert len(commands) == 1
-    for kwargs in (
-        {},
-        {"size": "bad"},
-        {"size": 1},
-        {"files": -1},
-        {"files": "2"},
-        {"files": True},
-        {"time": "14d\nbad"},
-        {"time": 14},
+    for operation, kwargs in (
+        (config, {"settings": SETTINGS, "future_flag": True}),
+        (persistent, {"enabled": False, "future_flag": True}),
+        (vacuum, {"time": "14d", "future_flag": True}),
+        (rotate, {"future_flag": True}),
+        (flush, {"future_flag": True}),
     ):
-        with pytest.raises(ValueError):
-            await materialize(host, vacuum, **kwargs)
-
-
-async def test_rotate_and_flush_always_yield_maintenance_commands():
-    host = SimulatedHost(name="h")
-    for operation, action in ((rotate, "rotate"), (flush, "flush")):
-        ctx, commands = await materialize(host, operation, ignored=True)
+        ctx, commands = await materialize(host, operation, **kwargs)
         assert ctx.changed is True
-        assert commands == [JournaldMaintenanceCommand(action=action)]
+        assert commands
 
 
 # --- End-to-end and exports --------------------------------------------------

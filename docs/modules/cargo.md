@@ -10,12 +10,13 @@ and cache cleanup. It does not install the Rust toolchain itself; compose
     options:
       show_root_heading: false
       members:
-        - CargoPackageInfo
-        - CargoPackages
         - CargoAvailableVersion
         - CargoConfig
-        - packages
+        - CargoPackageInfo
+        - CargoPackages
         - cache_clean
+        - packages
+
 
 
 

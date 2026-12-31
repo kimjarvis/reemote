@@ -12,20 +12,14 @@ configuration files; compose package-manager, `files`, `systemd.service` and
     options:
       show_root_heading: false
       members:
-        - Fail2banJails
         - Fail2banBannedIps
+        - Fail2banJails
         - Fail2banJailStatus
         - Fail2banJailStatusInfo
-
-## Operations
-
-::: reemote.modules.fail2ban.fail2ban
-    options:
-      show_root_heading: false
-      members:
         - ensure_ip_banned
         - ensure_ip_unbanned
         - reload_config
+
 
 <!---
 

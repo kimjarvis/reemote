@@ -129,7 +129,7 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         return result
 
     async def provision(entries):
-        # The module examples' provisioner stages and runs Tailscale's official
+        # The article's provisioner stages and runs Tailscale's official
         # install script -- a network fetch and package install the offline suite
         # must avoid. What is under test here is that the rows ask for the pass,
         # so the recorder notes the host names it was handed.

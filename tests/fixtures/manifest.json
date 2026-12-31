@@ -1332,6 +1332,38 @@
       "status": "enabled",
       "note": "Rewritten upstream JSON->YAML: 'snap list 2>/dev/null || true' (requires_command dropped). Header discarded, leading Name token in listing order, blank lines skipped, duplicates dropped; header-only and empty output read as []."
     },
+    "step_ca.StepCaVersion": {
+      "status": "enabled",
+      "note": "Reemote-native fact: 'step-ca --version' banner version token extraction (prerelease accepted), absent/empty or unparseable output reads None."
+    },
+    "step_ca.StepCliVersion": {
+      "status": "enabled",
+      "note": "Reemote-native fact: 'step version' banner/line version token extraction with leading noise ignored, absent/empty output reads None."
+    },
+    "step_ca.StepCaInitialized": {
+      "status": "enabled",
+      "note": "Reemote-native fact: protected shlex-quoted stat probe for ca.json presence returning yes/no markers; denied login-user probe retried under sudo."
+    },
+    "step_ca.StepCaConfig": {
+      "status": "enabled",
+      "note": "Reemote-native fact: protected shlex-quoted ca.json read parsed as a JSON object; absent-marker and empty output read None; denied read retried under sudo."
+    },
+    "step_ca.StepCaCertInfo": {
+      "status": "enabled",
+      "note": "Reemote-native fact: protected shlex-quoted root certificate metadata read; subject/issuer DN string and structured fallbacks, validity.end/notAfter/not_after extraction; absent/empty output reads None; denied read retried under sudo."
+    },
+    "sysctl.Sysctl": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (relocated from server): 'sysctl -a 2>/dev/null || true' dump (int coercion, whitespace-split lists, hyphen/dot safe tokens), BSD ':' rows, punctuated values kept raw, truthiness-before-strip blank vs empty values, '=' before ':' precedence, empty output {} and named-key command quoting. SimulatedHost sysctls seam and copy/gather_fact semantics stay in pytest."
+    },
+    "sysctl.SysctlFile": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: marker-prefixed cat probe distinguishing missing (null), empty ('') and content reads, marker-without-newline reads null, shell-quoted path with spaces. remote_files SimulatedHost seam and gather_fact forwarding stay in pytest."
+    },
+    "sysctl.SysctlFiles": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: marker-delimited /etc/sysctl.conf + /etc/sysctl.d/*.conf walk parsed textually (comments #/; ignored, blank/separator-less skipped, last assignment wins, values unquoted strings), present empty section maps {}, text before first marker ignored, empty output {}. remote_files projection/seam and gather_fact stay in pytest."
+    },
     "systemd.SystemdDependencies": {
       "status": "enabled",
       "note": "Reemote-native fact (no upstream leaf): 'systemctl show <unit> --property=Requires,Wants,After,Before,Conflicts' split into per-property unit lists, empty values -> [], machine/user_mode scope flags and shell-quoted unit."
@@ -1383,6 +1415,48 @@
     "systemd.SystemdVersion": {
       "status": "enabled",
       "note": "Reemote-native fact (no upstream leaf): 'systemctl --version' parsed to {version, release, features}, version/release from the banner regex and features from the second line, unparseable/empty fallback to None/empty strings."
+    },
+    "systemd_journald.JournaldConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: systemd-analyze cat-config/journald.conf parsing, [Journal]-only sections, last value wins, comments/malformed lines ignored, empty output {}."
+    },
+    "systemd_journald.JournaldDiskUsage": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: LC_ALL=C journalctl --disk-usage sentence parsing across B/K/M/G/T and iB suffixes, decimal sizes, case-insensitive suffixes, absent/unparseable output None."
+    },
+    "systemd_journald.JournaldStorageMode": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: Storage= explicit value precedence with /var/log/journal marker fallback, auto default, invalid value fallback, case/whitespace normalization."
+    },
+    "systemd_journald.JournaldVerifyStatus": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: journalctl --verify True/False marker parsing with absent or non-exact marker reading False."
+    },
+    "systemd_journald._JournaldDropin": {
+      "status": "enabled",
+      "target": "systemd_journald.systemd_journald._JournaldDropin",
+      "note": "Native reemote-only private fact leaf (explicit submodule target): raw drop-in content behind #reemote-journald-dropin marker, empty vs absent vs marker-without-newline, shlex-quoted path argument."
+    },
+    "systemd_journald._JournaldPersistentDirectory": {
+      "status": "enabled",
+      "target": "systemd_journald.systemd_journald._JournaldPersistentDirectory",
+      "note": "Native reemote-only private fact leaf (explicit submodule target): stat -c mode/owner/group parsing with 4-digit zero padding, malformed line skipping and absent directory None."
+    },
+    "systemd_networkd.NetworkdConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: marker-delimited networkd.conf plus networkd.conf.d/*.conf walk parsed into Section.Key values, last file and last row win, comments/blank/no-'=' rows skipped, empty or fully commented output {}."
+    },
+    "systemd_networkd.NetworkdLinks": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: networkctl list --json=short Interfaces array projection (octet-array MAC and addresses, CIDR rows, NetworkFile), numeric Flags > FlagsString > sysfs flags marker IFF_UP fallback, string MAC lowercasing, degraded fields to documented empty values, malformed/bare-list/empty output {}."
+    },
+    "systemd_networkd.NetworkdUnitFile": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: callable marker-guarded raw read of one unit path; absent/marker-without-newline None, empty existing file '', body kept verbatim after the marker, shlex-quoted path."
+    },
+    "systemd_networkd.NetworkdUnits": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: three-group unit walk marker rows parsed into kind/path/mode entries, rows before the first marker ignored, unmanaged suffixes skipped, non-numeric/empty mode None, empty output {}."
     },
     "uv.AvailablePythons": {
       "status": "enabled",
@@ -1628,6 +1702,96 @@
     "rustup.RustupComponents": {
       "status": "enabled",
       "note": "Native reemote-only fact leaf: rustup [+<toolchain>] component list --installed with +toolchain before subcommand, target-qualified names verbatim, sorted deduped, quoted selector/RUSTUP_HOME, empty/non-127 failure -> []."
+    },
+    "sysctl_d.SysctlDropInConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: marker-guarded raw-content read parsed into settings, inline '#'/';' value retention, last duplicate wins, empty/absent files as {}, unreadable first tier and hidden absent file retrying elevated (sudo read), unreadable marker without trailing newline."
+    },
+    "sysctl_d.SysctlDropInFiles": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: default/custom directory listing command, trailing-slash-free file paths, blank output rows, directory quoting with spaces."
+    },
+    "sysctl_d.SysctlEffective": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: string-valued sysctl -a guarded output rows, whitespace stripping, last duplicate wins, malformed/empty output -> {}."
+    },
+    "tailscale.TailscaleStatus": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: 'tailscale status --json' normalized record (BackendState/Self/CurrentTailnet; wrong-typed and non-string fields/IPs filter to defaults, raw U+2028 line separators preserved), empty/malformed/non-object defaults to Unknown, elevated sudo/su/doas reads with nonzero-exit stdout tolerance. SimulatedHost seams/copy, CommandNotFoundError/PrivilegeError mapping and gather_fact stay in pytest."
+    },
+    "tailscale.TailscaleIPs": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: Self.TailscaleIPs extracted from 'tailscale status --json' with non-string entries filtered, missing/non-array/malformed reads [] and elevated sudo read. SimulatedHost seam/copy and elevated CommandNotFoundError stay in pytest."
+    },
+    "tailscale.TailscalePrefs": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: 'tailscale debug prefs --json' normalized preferences (routes deduplicated/sorted/filtered, string booleans rejected, RunSSH -> ssh_enabled), empty/malformed defaults, elevated sudo read. SimulatedHost seam/copy stays in pytest."
+    },
+    "tailscale.TailscalePeerCount": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: Peer object entry count from 'tailscale status --json' (missing/non-object/malformed -> 0), elevated sudo read. SimulatedHost seam and gather_fact stay in pytest."
+    },
+    "ufw.UfwStatus": {
+      "status": "enabled",
+      "note": "Native ufw fixture: verbose active/inactive header parsing, logging level words, default policy triples, two-tier denial fallback."
+    },
+    "ufw.UfwRules": {
+      "status": "enabled",
+      "note": "Native ufw fixture: numbered listing shapes (multiport, app, route, source port, v6, log) and inactive user.rules tuple fallback."
+    },
+    "ufw.UfwApplications": {
+      "status": "enabled",
+      "note": "Native ufw fixture: app list profile names, header-only empty result, two-tier denial fallback."
+    },
+    "wireguard.WireguardInterfaces": {
+      "status": "enabled",
+      "note": "Native public fact leaf: wg show interfaces listing split on whitespace (empty/whitespace -> []), elevated sudo/su/doas self-wrapped sh -c command strings. SimulatedHost wireguard_interfaces seam/copy and run-as command-builder syntax stay in pytest."
+    },
+    "wireguard.WireguardPublicKey": {
+      "status": "enabled",
+      "note": "Native public fact leaf: wg pubkey / wg show public-key first non-empty stripped line, None on empty/blank output, interface/key_dir shell quoting, sudo/su/doas wrapped commands. SimulatedHost seam, invalid interface ValueError and command-builder syntax stay in pytest."
+    },
+    "wireguard.WireguardPeers": {
+      "status": "enabled",
+      "note": "Native public fact leaf: wg show <iface> dump tab-separated peer columns (interface row and <5-field rows skipped, optional rx/tx/keepalive defaults 0, non-integer numeric fields skip row, (none)/'' endpoint and 0 handshake -> None, empty allowed_ips -> []), no private/PSK fields in output, elevated wrappers. SimulatedHost copy seam and invalid interface ValueError stay in pytest."
+    },
+    "wireguard.WireguardServiceState": {
+      "status": "enabled",
+      "note": "Native public fact leaf: systemctl is-active/is-enabled two-line parse, enabled-runtime/static map to enabled=False with raw enablement preserved, single-line/empty output enablement=''. SimulatedHost service state seam and unprivileged shell path stay in pytest."
+    },
+    "wireguard.WireguardConfig": {
+      "status": "enabled",
+      "note": "Native public raw-config fact leaf: marker+newline prefix strip (marker-only -> '', missing marker/no-newline marker/empty -> None), exact body newline preservation, shell-quoted path, elevated sudo/su/doas wrappers. SimulatedHost remote_files seam, check=True read CommandError and command-builder syntax stay in pytest."
+    },
+    "wireguard._WireguardInstalled": {
+      "status": "enabled",
+      "target": "wireguard.wireguard._WireguardInstalled",
+      "note": "Native private install probe (target into wireguard.wireguard): any stripped 'yes' line -> True, otherwise False. SimulatedHost wireguard_installed seam stays in pytest."
+    },
+    "wireguard._WireguardForwarding": {
+      "status": "enabled",
+      "target": "wireguard.wireguard._WireguardForwarding",
+      "note": "Native private IPv4 forwarding probe (target into wireguard.wireguard): any stripped '1' line -> True, '0'/empty -> False. SimulatedHost wireguard_ip_forward seam stays in pytest."
+    },
+    "wireguard._WireguardConfigTemplate": {
+      "status": "enabled",
+      "target": "wireguard.wireguard._WireguardConfigTemplate",
+      "note": "Native private masked-config template fact (target into wireguard.wireguard): parses target-side awk output after marker (placeholder/mismatch lines preserved verbatim, body newlines exact, None when marker absent). Real awk execution, SimulatedHost remote_files masking and remote key comparison stay in pytest."
+    },
+    "wireguard._WireguardFileMetadata": {
+      "status": "enabled",
+      "target": "wireguard.wireguard._WireguardFileMetadata",
+      "note": "Native private file metadata fact (target into wireguard.wireguard): present/absent gate, 3-field stat octal mode -> decimal int, missing/short stat line omits owner/group/mode, path quoting and sudo/su/doas wrappers. SimulatedHost existing_files/file_stats/remote_files seam stays in pytest."
+    },
+    "wireguard._WireguardKeyFile": {
+      "status": "enabled",
+      "target": "wireguard.wireguard._WireguardKeyFile",
+      "note": "Native private key-file probe (target into wireguard.wireguard): existence/stat metadata plus trailing 'valid' marker from wg pubkey, explicit sudo/su/doas process flags (required positional in process signature) and wrapped shells. SimulatedHost seam (remote_files + metadata derivation) stays in pytest."
+    },
+    "wireguard._WireguardPeerConfigChecksum": {
+      "status": "enabled",
+      "target": "wireguard.wireguard._WireguardPeerConfigChecksum",
+      "note": "Native private peer-config checksum fact (target into wireguard.wireguard): stripped sha256 marker content or None on blank/missing, explicit sudo/su/doas wrappers. SimulatedHost wireguard_peer_config_checksums seam stays in pytest."
     }
   },
   "operations": {
@@ -2558,7 +2722,7 @@
     },
     "quadlet.service": {
       "status": "enabled",
-      "note": "Native reemote-only op leaf (no upstream pyinfra module): Quadlet source->systemd name mapping (.container->.service, .pod->-pod.service, .kube->-kube.service, .volume/.network/etc keep suffix, non-suffix verbatim, bare '.container' ValueError); QuadletGeneratedUnits composite units tuple+user_mode stub; started/stopped/restarted/reloaded state rules and exact active/not-loaded reasons; enabled None/True/False incl static treated enabled, combined '; ' reasons and state-before-enable order, user_mode, no_block placement, sudo elevation."
+      "note": "Native reemote-only op leaf (no upstream pyinfra module): Quadlet source->systemd name mapping (.container/.kube->.service, .pod->-pod.service, .volume/.network/.image/.build->-<type>.service, non-suffix verbatim, bare '.container' ValueError); QuadletGeneratedUnits composite units tuple+user_mode stub; started/stopped/restarted/reloaded state rules and exact active/not-loaded reasons; enabled None/True/False incl static treated enabled, combined '; ' reasons and state-before-enable order, user_mode, no_block placement, sudo elevation."
     },
     "quadlet.unit": {
       "status": "enabled",
@@ -2713,6 +2877,38 @@
       "status": "enabled",
       "note": "Rewritten upstream JSON->YAML: SnapPackage-gated install/refresh/remove with install-before-refresh yield order, upstream SnapPackages stub dropped (reemote reads only SnapPackage), snap_id key rename, classic applies only to install, noop reasons ('all packages present', 'no packages to remove', 'no packages requested'), package and channel shell quoting, sudo/su/doas elevation. Unknown **kwargs absorption stays in pytest."
     },
+    "step_ca.ensure_user": {
+      "status": "enabled",
+      "note": "Reemote-native operation: _StepGroup/_StepUser stub-gated groupadd/useradd/usermod reconcile with merged reasons, default nologin shell, quoted names and sudo elevation."
+    },
+    "step_ca.install_binaries": {
+      "status": "enabled",
+      "note": "Reemote-native operation: release-version and 64-hex digest validation, StepCaVersion/StepCliVersion stub-gated install of both binaries with {version} URL substitution, bin_dir quoting, already-current noop and sudo elevation."
+    },
+    "step_ca.ensure_directories": {
+      "status": "enabled",
+      "note": "Reemote-native operation: deduplicated config/secrets/data dirs at 750/750/700 and password 0400 restriction via _StepDirectory/_StepFileStats stubs, quoted paths and sudo elevation. YAML list/tuple limitation leaves the fully-reconciled noop in pytest."
+    },
+    "step_ca.initialize_ca": {
+      "status": "enabled",
+      "note": "Reemote-native operation: StepCaInitialized stub-gated step ca init with standalone/linked/hosted types, config_path validation, quoted options and command, already-initialized noop, validation ValueErrors and sudo elevation."
+    },
+    "step_ca.configure_service": {
+      "status": "enabled",
+      "note": "Reemote-native operation: _StepUnit/_StepService stub-gated unit install with STEPPATH/bind-capability content and systemctl enable/start/stop reconcile, unit-match noop, custom paths/service quoting and sudo elevation. Unknown **kwargs absorption stays in pytest."
+    },
+    "step_ca.ensure_provisioner": {
+      "status": "enabled",
+      "note": "Reemote-native operation: StepCaConfig stub-gated step ca provisioner add for ACME/JWK/OIDC/SCEP/X5C with flags and subject tuples, nested/top-level dedup, exact reasons, OperationError/ValueError validations and sudo elevation. Unknown **kwargs absorption stays in pytest."
+    },
+    "sysctl.conf": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: whole-file drop-in write (sha1 spool TransferCommand + 0644 sh -c install + scoped reload), content-match runtime drift reload for all settings incl last-assignment duplicate keys and normalized multi-word/punctuated values, reload=False, empty settings file write, present=False remove/no-op, custom/quoted path, sudo/su/doas elevation. Unknown **kwargs absorption and SimulatedHost seam convergence stay in pytest."
+    },
+    "sysctl.setting": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: Sysctl/SysctlFile stub-gated runtime apply (sysctl -w quoted key/value, ignore_errors || true, list/multi-word normalization) and persistence edit (_edit_conf replace/collapse/append/remove/empty-file/trailing-newline fixpoint), drop-in sysctl_file, present=False/persist=False/sysctl_set=False/reload=False branches with exact merged reasons, sha1 spool TransferCommand + 0644 sh -c install + scoped sysctl -p reload, sudo/doas elevation. Unknown **kwargs absorption and op() hashability stay in pytest."
+    },
     "systemd.daemon_reload": {
       "status": "enabled",
       "note": "Reemote-native operation (no upstream leaf): unconditional systemctl daemon-reload reason 'daemon-reload' and unit-gated SystemdNeedDaemonReload noop/pending reasons; user_mode/machine/user_name and no_block/force flags, sudo elevation, global_scope ValueError."
@@ -2751,6 +2947,42 @@
     "systemd.tmpfiles": {
       "status": "enabled",
       "note": "Reemote-native operation (no upstream leaf): _SystemdConfFile-backed spool upload + elevated install/systemd-tmpfiles --create and rm removal under /etc/tmpfiles.d with idempotent reasons, .conf suffix/quoting, global_scope ValueError and sudo elevation."
+    },
+    "systemd_journald.config": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: spool upload + sh -c install/removal, restart gating, custom/quoted dropin_name, duplicate/numeric settings rendering, no-op present/absent reasons, body ValueError validation before facts, sudo elevation."
+    },
+    "systemd_journald.persistent": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: dedicated 99-reemote-persistent.conf and /var/log/journal repair/removal convergence branches with exact merged reasons, override ValueError, flush gating, sudo/doas elevation. Fully-reconciled directory no-op stays in pytest (YAML list != tuple)."
+    },
+    "systemd_journald.vacuum": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: size threshold gating via disk-usage fact (within/above/unavailable), stateless time/files limits and quoting, combined limits, validation ValueErrors before facts, sudo elevation."
+    },
+    "systemd_journald.rotate": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless journalctl --rotate with reason and sudo/doas elevation."
+    },
+    "systemd_journald.flush": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless journalctl --flush with reason and sudo/su elevation."
+    },
+    "systemd_networkd.link_state": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: NetworkdLinks stub-gated IFF_UP reconcile yielding networkctl up/down, already-in-state no-ops, unknown interface OperationError, sudo/su/doas elevation."
+    },
+    "systemd_networkd.network_unit": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: NetworkdUnitFile stub-gated spool upload + sh -c install (0644, spool dir removed) + chained networkctl reload for .network/.netdev writes/removals, .link never reloads, reload=False deferral, byte-for-byte no-op and absent-removal no-op reasons, filename/content ValueError validation, quoted spaced filenames, sudo/doas elevation."
+    },
+    "systemd_networkd.reconfigure_links": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless networkctl reconfigure/renew over the interface tuple, quoted names, empty-interface ValueError, sudo/doas elevation."
+    },
+    "systemd_networkd.reload": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless networkctl reload with exact reason and sudo/doas/su elevation."
     },
     "uv.packages": {
       "status": "enabled",
@@ -2919,6 +3151,81 @@
     "rustup.components": {
       "status": "enabled",
       "note": "Native reemote-only operation leaf: RustupComponents-gated batch component add/remove (verbatim name comparison incl. target-qualified rows), +toolchain selector placement, rustup_home scope, exact singular/plural/no-op reasons, quoting and sudo/su/doas elevation."
+    },
+    "sysctl_d.file": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: deterministic sorted whole-file spool+install write, semantic parsed-config no-op gate plus parent listing gate, empty settings header-only write, removal with system reload (procps/BusyBox probe and explicit busybox), apply=False skipping reload and probe, custom dir_path and mode, quoted spaced path, op-body key/value validation ValueErrors, sudo/doas elevation."
+    },
+    "sysctl_d.prune": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: allowlist removal of unmanaged drop-ins with system reload (procps/BusyBox probe, explicit busybox, custom directory), no-op for kept/empty listings, apply=False skips reload and probe, sudo/doas elevation."
+    },
+    "sysctl_d.reload": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless scoped sysctl -p reload (ignores busybox argument), whole-system reload with procps --system vs BusyBox -p walk chosen by _BusyboxSysctl probe, explicit busybox skip-probe forms (facts empty), sudo elevation."
+    },
+    "sysctl_d.setting": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: key-preserving raw-content edit (append, replace, collapse duplicates, spacing normalisation, comment retention), absent-key removal no-op without trailing-newline rewrite, empty file after last removal, absent-file create and removal no-op, apply=False, quoted spaced path, op-body key/value validation ValueErrors, sudo/doas elevation."
+    },
+    "tailscale.ensure_authenticated": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: Running no-op (even with initial options), non-Running without/empty auth_key OperationError, Stopped/NeedsLogin/Unknown spool TailscaleAuthUploadCommand + cleanup-on-exit TailscaleAuthenticateCommand with hostname/login-server/tags shell quoting, sudo/su/doas elevated reads and elevated wrapper rendering. SimulatedHost transfer/apply mutator, plan/log secret redaction, dry-run and unknown **kwargs absorption stay in pytest."
+    },
+    "tailscale.configure_node": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: Running pre-requirement OperationError, TailscalePrefs diff-only TailscaleSetCommand (route sort/dedup and implicit exit-node default routes, empty-routes clear, explicit default routes, exit-node enable/disable, all flags, hostile route quoting), exact reasons, sudo/doas elevated reads and rendered set. SimulatedHost send_command convergence, multi-step run and unknown **kwargs stay in pytest."
+    },
+    "tailscale.ensure_connection_state": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: Running/Stopped/NeedsLogin/Unknown present=True/False matrix yielding tailscale up/down only on state change with exact reasons, sudo/doas elevated reads and elevated connection rendering. Multi-step run convergence and unknown **kwargs absorption stay in pytest."
+    },
+    "tailscale.configure_ip_forwarding": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: no routes/exit-node no-op without Sysctl read, runtime SysctlSetCommand for ipv4 and optional ipv6 forwarding keys, already-enabled/ipv6=False/non-1 current value branches with exact reasons, sudo/doas elevated rendering. SimulatedHost apply convergence and unknown **kwargs absorption stay in pytest."
+    },
+    "ufw.state": {
+      "status": "enabled",
+      "note": "Native ufw fixture: enable/disable transitions, no-ops, sudo/doas elevation, dropped ipv6 kwarg.",
+      "allowed_dropped_kwargs": [
+        "ipv6"
+      ]
+    },
+    "ufw.default_policy": {
+      "status": "enabled",
+      "note": "Native ufw fixture: incoming/outgoing/routed policy changes, no-ops, static validation ValueErrors."
+    },
+    "ufw.logging": {
+      "status": "enabled",
+      "note": "Native ufw fixture: level changes, 'on' keeps current level, validation ValueError, elevation."
+    },
+    "ufw.reset": {
+      "status": "enabled",
+      "note": "Native ufw fixture: stateless reset always yields, no facts read, sudo elevation."
+    },
+    "ufw.rule": {
+      "status": "enabled",
+      "note": "Native ufw fixture: add/delete/insert forms, identity fields, v6 scoping, multiport/route/app/source-port forms, validation ValueErrors."
+    },
+    "wireguard.install_wireguard": {
+      "status": "enabled",
+      "note": "Native op leaf: _WireguardInstalled/_WireguardForwarding probes -> WireguardInstallCommand (apt/dnf/apk shell branch selector) and optional WireguardForwardingCommand, exact joined reasons, lazy forwarding skip when ip_forward=False (unseeded fact), sudo/su/doas elevation. SimulatedHost apply convergence and unknown **kwargs absorption stay in pytest."
+    },
+    "wireguard.ensure_keypair": {
+      "status": "enabled",
+      "note": "Native op leaf: _WireguardKeyFile gate with composite-only stubs pinning exact sudo/su/doas flag forwarding (absent->WireguardKeypairCommand unless live WireguardPublicKey refuses; invalid key ValueError; metadata owner/group/mode 0o600 drift -> WireguardMetadataCommand only), interface validation ValueErrors, sudo/su/doas elevation. SimulatedHost apply convergence and unknown **kwargs stay in pytest."
+    },
+    "wireguard.configure_interface": {
+      "status": "enabled",
+      "note": "Native op leaf: _WireguardConfigTemplate masked comparison -> WireguardConfigUploadCommand (TransferCommand dict, secret-free placeholder content) + WireguardConfigInstallCommand shell (unprivileged upload even under elevated=true, elevated install shell), _WireguardFileMetadata drift -> WireguardMetadataCommand only, present=False removal without metadata read, exact reasons, listen_port/mtu/newline/interface ValueErrors before or after template read, sudo/su/doas composite-only fact stubs. SimulatedHost apply convergence, key insertion and unknown **kwargs stay in pytest."
+    },
+    "wireguard.sync_peers": {
+      "status": "enabled",
+      "note": "Native op leaf: active interface + config + WireguardPeers peer-only comparison (sorted allowed_ips, keepalive 0 normalization, handshake/counters ignored), hostname endpoint sha256 marker comparison and live endpoint substitution (composite-only stubs pin sudo/su/doas forwarding and prove checksum/live lazy reads via unseeded facts), PSK ValueError, inactive/absent-config no-ops, sudo/doas elevated sync command. SimulatedHost apply convergence, privileged shell path and unknown **kwargs stay in pytest."
+    },
+    "wireguard.manage_service": {
+      "status": "enabled",
+      "note": "Native op leaf: WireguardServiceState active/enabled diff matrix -> start/stop/enable/disable/restart verbs in start-before-enable order, restart-on-inactive starts instead, restarted+running=False ValueError before fact read, exact joined reasons, sudo/su/doas elevated shells. SimulatedHost seam convergence and unknown **kwargs stay in pytest."
     }
   }
 }

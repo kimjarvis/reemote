@@ -86,7 +86,7 @@ async def with_client(inventory):
     ``tailscale status --json`` -- instead of reporting a node that has no tailnet.
     ``Which`` is the same presence read the provisioners use, so a host without the
     client is named in the output rather than silently dropped: run this script's
-    sibling ``tailscale_install.py`` with ``--apply``, or the module examples'
+    sibling ``tailscale_install.py`` with ``--apply``, or the article's sibling
     ``provision_tailscale.py``, to put the binary back.
     """
     hosts = [Host.from_inventory(entry) for entry in inventory]

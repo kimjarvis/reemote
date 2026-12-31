@@ -11,45 +11,21 @@
 # ``SystemdServiceState``). ``unit_name`` is the shared normalization helper
 # both sides key on.
 #
-# Fact side: ``SystemdServiceState`` (a unit's raw ``ActiveState`` string, or
-# None when systemd answers nothing), ``SystemdServiceEnabled`` (whether a
-# unit's ``UnitFileState`` counts as enabled) and
-# ``SystemdNeedDaemonReload`` (whether a ``daemon-reload`` is pending for a
-# unit: its loaded fragment is stale, or a newly installed unit file or
-# drop-in shadows what it loaded) are the per-unit probes the ``service`` and
-# ``daemon_reload`` operations read for idempotence. ``SystemdStatus`` and
-# ``SystemdEnabled`` are the two fleet-wide facts (the unit -> active
-# bool and unit -> enabled bool parsed from ``systemctl show --all``).
-# Eight reemote originals widen the visibility: ``SystemdUnitProperties``
-# (a unit's curated ``systemctl show`` properties as raw strings) and
-# ``SystemdUnitStatus`` (the full ``systemctl show`` property map),
-# ``SystemdFailedUnits`` (the ``systemctl --failed`` table),
-# ``SystemdTimers`` (the ``*.timer`` schedule and last/next trigger),
-# ``SystemdUnitFiles`` (the ``list-unit-files`` state/preset table),
-# ``SystemdVersion`` (the ``systemctl --version`` release and features),
-# ``SystemdSystemState`` (the ``is-system-running`` health word) and
-# ``SystemdDependencies`` (a unit's Requires/Wants/After/Before/Conflicts).
-# Like every fact they are phase-unaware: their ``process`` coroutine just
-# gathers the raw value.
+# Fact side: ``SystemdServiceState`` (a unit's raw ``ActiveState`` string, or None when
+# systemd answers nothing), ``SystemdServiceEnabled`` (whether a unit's
+# ``UnitFileState`` counts as enabled) and ``SystemdNeedDaemonReload`` (whether a
+# ``daemon-reload`` is pending for a unit: its loaded fragment is stale, or a newly
+# installed unit file or drop-in shadows what it loaded) are the per-unit probes the
+# ``service`` and ``daemon_reload`` operations read for idempotence. ``SystemdStatus``
+# and ``SystemdEnabled`` are the two fleet-wide facts (the unit -> active bool and unit
+# -> enabled bool parsed from ``systemctl show --all``). Like every fact they are
+# phase-unaware: their ``process`` coroutine just gathers the raw value.
 #
-# Operation side: ``service`` manages a unit through
-# the ``SystemctlCommand`` descriptor, reading
-# ``SystemdServiceState``/``SystemdServiceEnabled`` for idempotence, and
-# ``daemon_reload`` reloads the daemon -- stateless with no unit (the
-# baseline's contract), gated on ``SystemdNeedDaemonReload`` for one. Seven
-# reemote originals widen the control surface: ``mask``/``reset_failed``/
-# ``preset`` (systemctl
-# verbs through ``SystemctlCommand``) and ``dropin``/``tmpfiles``/``sysusers``/
-# ``timer`` (root-owned ``/etc`` config writes through the spool-transfer +
-# elevated-install ``SystemdFileUploadCommand``/``SystemdFileInstallCommand``/
-# ``SystemdFileRemoveCommand`` descriptors plus the ``SystemdTmpfilesCommand``/
-# ``SystemdSysusersCommand`` apply steps, made idempotent by the private
-# in-namespace ``_SystemdConfFile`` content fact; ``timer`` renders its unit
-# file from typed ``on_calendar``/``persistent`` fields). Operations are async
-# generators that receive an ``OpContext``, await facts, set
-# ``ctx.changed``/``ctx.reason`` and yield command descriptors; they never touch
-# the host directly.
-
+# Operation side: ``service`` manages a unit through the ``SystemctlCommand``
+# descriptor, reading ``SystemdServiceState``/``SystemdServiceEnabled`` for idempotence,
+# and ``daemon_reload`` reloads the daemon. Operations are async generators that receive
+# an ``OpContext``, await facts, set ``ctx.changed``/``ctx.reason`` and yield command
+# descriptors; they never touch the host directly.
 
 import hashlib
 import io
@@ -84,10 +60,19 @@ _UNIT_SUFFIXES = (
 def unit_name(service: str) -> str:
     """Normalize a service name to a full systemd unit name.
 
-    ``httpd`` becomes ``httpd.service``; a name already carrying a systemd
-    unit suffix (``logrotate.timer``, ``httpd.service``) is returned as is.
-    Both the facts and the operations key on the normalized name, so the
-    test framework's simulated state must use full unit names too.
+    ``httpd`` becomes ``httpd.service``; a name already carrying a systemd unit suffix (``logrotate.timer``,
+      ``httpd.service``) is returned as is. Both the facts and the operations key on the
+      normalized name, so the test framework's simulated state must use full unit names
+      too.
+
+    Args:
+        service (str): The ``service`` parameter.
+
+    Note: Implementation details
+        Early-return gates skip yielding when ``service.endswith(_UNIT_SUFFIXES)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Return annotation is ``str``; implementation helpers run directly without an
+          async operation context.
     """
     if service.endswith(_UNIT_SUFFIXES):
         return service
@@ -106,7 +91,17 @@ def _validate_global_scope(
     machine: str | None = None,
     user_name: str | None = None,
 ) -> None:
-    """Reject global unit-file scope combined with manager-specific scope."""
+    """Reject global unit-file scope combined with manager-specific scope.
+
+    Args:
+        global_scope (bool): The ``global_scope`` parameter.
+        user_mode (bool, optional): The ``user_mode`` parameter. Defaults to False.
+        machine (str | None, optional): The ``machine`` parameter. Defaults to None.
+        user_name (str | None, optional): The ``user_name`` parameter. Defaults to None.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not global_scope:
         return
     if user_mode or machine is not None or user_name is not None:
@@ -123,12 +118,16 @@ def _systemctl_cmd(
 ) -> str:
     """Render the ``systemctl`` base command for a scope.
 
-    ``systemctl`` normally, ``systemctl --user`` for a per-user manager, and
-    ``systemctl --global`` for the all-users unit-file scope. A ``machine`` adds
-    ``--machine=<machine>`` (or ``--machine=<user>@<machine>`` when a
-    ``user_name`` is also given); a lone ``user_name`` targets that user's
-    session on the local host via ``--machine=<user>@.host``. The machine/user
-    values are interpolated verbatim.
+    ``systemctl`` normally, ``systemctl --user`` for a per-user manager, and ``systemctl --global`` for the all-users
+      unit-file scope. A ``machine`` adds ``--machine=<machine>`` (or ``--machine=<user>@<machine>`` when a ``user_name`` is also given);
+      a lone ``user_name`` targets that user's session on the local host via ``--machine=<user>@.host``. The
+      machine/user values are interpolated verbatim.
+
+    Args:
+        user_mode (bool, optional): The ``user_mode`` parameter. Defaults to False.
+        machine (str | None, optional): The ``machine`` parameter. Defaults to None.
+        user_name (str | None, optional): The ``user_name`` parameter. Defaults to None.
+        global_scope (bool, optional): The ``global_scope`` parameter. Defaults to False.
     """
     _validate_global_scope(
         global_scope, user_mode=user_mode, machine=machine, user_name=user_name
@@ -215,13 +214,19 @@ _DROPIN_LINE = "dropin "
 
 
 class _ReloadReport(TypedDict):
-    """The parsed ``SystemdNeedDaemonReload`` report -- internal, testable.
+    """The parsed [`SystemdNeedDaemonReload`][reemote.modules.systemd.systemd.SystemdNeedDaemonReload] report -- internal, testable.
 
-    ``stale`` is the ``NeedDaemonReload`` property (the fragment systemd loaded
-    changed on disk); ``fragment``/``loaded_dropins`` are what the manager has
-    loaded (``FragmentPath``/``DropInPaths``, empty for a unit it never
-    loaded); ``units``/``disk_dropins`` are what the load roots hold now, the
-    fragments in precedence order. ``pending`` turns the five into the verdict.
+    ``stale`` is the ``NeedDaemonReload`` property (the fragment systemd loaded changed on disk);
+      ``fragment``/``loaded_dropins`` are what the manager has loaded (``FragmentPath``/``DropInPaths``, empty for a unit
+      it never loaded); ``units``/``disk_dropins`` are what the load roots hold now, the fragments
+      in precedence order. ``pending`` turns the five into the verdict.
+
+    Attributes:
+        stale (bool): ``stale`` field value.
+        fragment (str): ``fragment`` field value.
+        loaded_dropins (list[str]): The loaded dropins value.
+        units (list[str]): ``units`` field value.
+        disk_dropins (list[str]): The disk dropins value.
     """
 
     stale: bool
@@ -234,14 +239,16 @@ class _ReloadReport(TypedDict):
 def _load_root_scan(user_mode: bool = False) -> str:
     """The shell that lists a unit's files as they sit on disk.
 
-    Prints a ``unit <path>`` line for ``<root>/<unit>`` and a ``dropin
-    <path>`` line for every ``<root>/<unit>.d/*.conf``, root by root in
-    precedence order, so the first ``unit`` line is the file a
-    ``daemon-reload`` would load. The unit name rides the ``$u`` the caller
-    assigns (this renders the loop only), so a name with a metacharacter
-    stays data rather than shell. Each entry is tested with ``-f``/``-L`` so a
-    missing directory, an unexpanded glob and a ``/dev/null`` mask all behave,
-    and the script ends in ``true`` so the read never exits non-zero.
+    Prints a ``unit <path>`` line for ``<root>/<unit>`` and a ``dropin <path>`` line for every ``<root>/<unit>.d/*.conf``, root by
+      root in precedence order, so the first ``unit`` line is the file a ``daemon-reload`` would
+      load. The unit name rides the ``$u`` the caller assigns (this renders the loop
+      only), so a name with a metacharacter stays data rather than shell. Each entry is
+      tested with ``-f``/``-L`` so a missing directory, an unexpanded glob and a
+      ``/dev/null`` mask all behave, and the script ends in ``true`` so the read never exits
+      non-zero.
+
+    Args:
+        user_mode (bool, optional): The ``user_mode`` parameter. Defaults to False.
     """
     roots = _USER_UNIT_LOAD_ROOTS if user_mode else _UNIT_LOAD_ROOTS
     root_list = " ".join(shlex.quote(root) for root in roots)
@@ -264,6 +271,9 @@ _SYSTEMD_VERSION_RE = re.compile(r"systemd (\d+) \((.*)\)")
 class SystemdServiceState:
     """A unit's systemd ``ActiveState`` (``active``, ``inactive``, ...), or None.
 
+    Pass ``service`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
+      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -272,16 +282,24 @@ class SystemdServiceState:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``None`` means systemd reported nothing for the unit (``systemctl`` is missing or
+          failed); an unknown unit reports ``inactive``, as systemd does. The value is the
+          raw state string so a predicate (``is_active`` or ``is_inactive``) can decide what counts as
+          "ready" -- ``activating`` is deliberately not ``active``, which is exactly what [`server.wait_service`][reemote.modules.server.server.wait_service]
+          waits through. The scope flags (``user_mode``/``machine``/``user_name``) select which systemd
+          manager to query; the SimulatedHost seam keeps a single system-scope ``services``
+          store, so a simulated read ignores them (a documented approximation -- the
+          real transport renders them faithfully).
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``None`` means systemd reported nothing for the unit (``systemctl`` is
@@ -303,7 +321,9 @@ class SystemdServiceState:
         machine: str | None = None,
         user_name: str | None = None,
     ) -> str:
-        """The ``systemctl show`` command for a unit's ``ActiveState``."""
+        """The ``systemctl show`` command for a unit's ``ActiveState``.
+
+        """
         unit = unit_name(service)
         base = _systemctl_cmd(user_mode, machine, user_name)
         return f"{base} show -p ActiveState --value {shlex.quote(unit)}"
@@ -332,6 +352,10 @@ class SystemdServiceState:
 class SystemdServiceEnabled:
     """Whether a unit is enabled on boot.
 
+    Pass ``service`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
+      default ``None``, ``user_name`` (``str | None``), default ``None`` and ``global_scope`` (``bool``),
+      default ``False`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -339,22 +363,24 @@ class SystemdServiceEnabled:
     systemctl --global is-enabled <unit>
     ```
 
-    ``global_scope=True`` reads the all-users unit-file state with
-    ``systemctl --global is-enabled``. It cannot be combined with
-    ``user_mode``, ``machine`` or ``user_name``.
-
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The unit's ``UnitFileState`` is read and ``enabled``, ``static`` or ``indirect`` count as enabled;
+          anything else (``disabled``, ``masked``, an empty answer) does not. ``indirect`` is a unit
+          enabled through another unit's ``Also=`` symlinks (e.g. socket-activated ``incus.service``
+          whose ``incus.socket`` is enabled): ``systemctl is-enabled`` exits 0 on it and ``systemctl enable`` cannot move it
+          to plain ``enabled``, so treating it as disabled would re-plan ``enable`` on every
+          run. : ``UnitFileState`` values that count as enabled.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # The unit's ``UnitFileState`` is read and ``enabled``, ``static`` or
@@ -377,7 +403,9 @@ class SystemdServiceEnabled:
         user_name: str | None = None,
         global_scope: bool = False,
     ) -> str:
-        """The unit-file state command in the requested scope."""
+        """The unit-file state command in the requested scope.
+
+        """
         unit = unit_name(service)
         if global_scope:
             _validate_global_scope(
@@ -419,12 +447,14 @@ class SystemdServiceEnabled:
 class SystemdNeedDaemonReload:
     """Whether a ``daemon-reload`` is pending for a unit.
 
-    Two states make one pending: the fragment systemd loaded has **changed**
-    on disk (``NeedDaemonReload=yes``), or a **newly added** unit file or
-    drop-in now shadows what it loaded (a ``/etc/systemd/system`` override of
-    a unit still running the packaged ``/usr/lib`` fragment). The property
-    answers only the first, so the read pairs it with a stat of the load roots
-    and compares that against ``FragmentPath``/``DropInPaths``.
+    Two states make one pending: the fragment systemd loaded has **changed** on disk
+      (``NeedDaemonReload=yes``), or a **newly added** unit file or drop-in now shadows what it loaded (a
+      ``/etc/systemd/system`` override of a unit still running the packaged ``/usr/lib`` fragment). The
+      property answers only the first, so the read pairs it with a stat of the load
+      roots and compares that against ``FragmentPath``/``DropInPaths``.
+
+    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
+      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -433,22 +463,36 @@ class SystemdNeedDaemonReload:
     for d in <load root>; do test <d>/<unit> and <d>/<unit>.d/*.conf; done
     ```
 
-    Both halves ride one unprivileged shell. The scan is dropped for a
-    ``machine``/``user_name`` scope, whose filesystem this read cannot reach,
-    and for a ``SimulatedHost`` (which answers from its own model).
-
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        systemd caches each unit's parsed fragment and ``daemon-reload`` is the only verb that
+          re-reads it. Three on-disk situations, two of them pending:
+        * an **edited** fragment -- the file systemd loaded, at the path it loaded it
+          from, changed on disk -- is what ``NeedDaemonReload`` reports, the staleness half; * a
+          **newly shadowing** override is not reported: the loaded fragment is
+          untouched, so the property says ``no`` while a higher-precedence file in the
+          search path is still unknown to the manager. Only ``daemon-reload`` re-resolves the
+          search path, so a bare ``restart`` keeps running the packaged ``ExecStart`` while the
+          deploy reports the change applied. The load-root scan covers this half: a
+          ``<root>/<unit>`` file ahead of the loaded ``FragmentPath``, or a ``<unit>.d/*.conf`` missing from ``DropInPaths``,
+          is pending; * a **fresh** unit name (no ``FragmentPath`` at all) is not pending --
+          systemd loads the new file lazily on ``start``/``enable``, so the reload would be
+          noise. Both file halves therefore need a unit the manager has already loaded.
+        The converged answer stays ``no``: after the reload the loaded fragment is
+          the highest-precedence file on disk and every drop-in on disk is loaded, so a
+          handler request can carry ``daemon_reload=True`` without breaking idempotence. The three
+          properties and the scan ride one shell because the verdict needs them
+          together; ``parse`` and ``pending`` stay pure so both halves are testable without a host. A bare name is normalized with ``unit_name``.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # systemd caches each unit's parsed fragment and ``daemon-reload`` is the
@@ -498,10 +542,9 @@ class SystemdNeedDaemonReload:
     ) -> str:
         """The combined ``systemctl show`` and load-root probe for one unit.
 
-        With no ``machine``/``user_name`` the shell assigns ``$u`` once and
-        runs the property read followed by ``_load_root_scan``; with either
-        scope flag only the property read runs, since the scan would stat the
-        wrong filesystem.
+        With no ``machine``/``user_name`` the shell assigns ``$u`` once and runs the property read
+          followed by ``_load_root_scan``; with either scope flag only the property read runs, since the
+          scan would stat the wrong filesystem.
         """
         base = _systemctl_cmd(user_mode, machine, user_name)
         quoted = shlex.quote(unit_name(unit))
@@ -516,13 +559,12 @@ class SystemdNeedDaemonReload:
     def parse(cls, output: Iterable[str]) -> _ReloadReport:
         """Split one report into its five parts (pure/testable).
 
-        ``unit``/``dropin``-prefixed lines are the on-disk files, kept in the
-        order the shell printed them (precedence order for the fragments);
-        every other line is a ``systemctl show`` ``Key=Value`` property, read
-        by key because ``systemctl`` does not preserve the requested order.
-        ``DropInPaths`` is one whitespace-separated line. An empty or absent
-        property reads as not-stale/no-fragment/no-drop-ins, which is what
-        ``systemctl`` prints for a unit it cannot load.
+        ``unit``/``dropin``-prefixed lines are the on-disk files, kept in the order the shell
+          printed them (precedence order for the fragments); every other line is a ``systemctl show``
+          ``Key=Value`` property, read by key because ``systemctl`` does not preserve the requested
+          order. ``DropInPaths`` is one whitespace-separated line. An empty or absent property reads
+          as not-stale/no-fragment/no-drop-ins, which is what ``systemctl`` prints for a unit it
+          cannot load.
         """
         stale = False
         fragment = ""
@@ -553,12 +595,11 @@ class SystemdNeedDaemonReload:
     def pending(cls, report: _ReloadReport) -> bool:
         """The verdict for one report (pure/testable).
 
-        Stale, or -- only for a unit the manager has already loaded, so a
-        fresh unit name stays a no-op -- a fragment on disk that outranks the
-        loaded one, or a drop-in on disk systemd never loaded. A fragment
-        loaded from a root outside the scan (a generated or transient unit)
-        cannot be outranked: the loaded path never appears among the
-        candidates, so the answer stays ``no`` rather than guessing.
+        Stale, or -- only for a unit the manager has already loaded, so a fresh unit name
+          stays a no-op -- a fragment on disk that outranks the loaded one, or a drop-in on
+          disk systemd never loaded. A fragment loaded from a root outside the scan (a
+          generated or transient unit) cannot be outranked: the loaded path never appears
+          among the candidates, so the answer stays ``no`` rather than guessing.
         """
         if report["stale"]:
             return True
@@ -593,6 +634,10 @@ class SystemdNeedDaemonReload:
 class SystemdStatus:
     """Whether each systemd unit is active, as a dict of unit name -> bool.
 
+    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None``,
+      ``user_name`` (``str | None``), default ``None`` and ``services`` (``str | list[str] | tuple[str, ...] | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -601,16 +646,30 @@ class SystemdStatus:
 
     **Returns:**
 
-    ```python
-    dict[str, bool]
-    ```
+    `dict[str, ```bool```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``systemctl show --all`` prints ``Id=<unit>`` / ``SubState=<state>`` pairs (blank-line separated), and a unit
+          reads True when its SubState is one of ``state_values`` (``running``, ``waiting``, ``exited``,
+          ``listening``, ``mounted``, ``active``, ``plugged``) -- so a oneshot service that ``exited``
+          cleanly counts as active, while ``dead``/``failed`` do not. Each ``Id`` value
+          is validated against ``_UNIT_NAME_RE``; a line with no ``=`` resets the current
+          unit, so a stray banner can never be paired with the next unit's state.
+        The ``services`` argument narrows the query (a name, a list of names, or None for
+          the ``'*'`` glob); ``user_mode`` wraps the command in ``( ... 2>/dev/null || true )`` so a not-yet-available
+          user manager bus does not fail the prepare phase. The ``machine``/``user_name`` scope
+          flags render exactly as the ``_systemctl_cmd`` helper does.
+        SimulatedHost seam note: the ``services`` field stores each unit's raw ``ActiveState``
+          string (the [`SystemdServiceState`][reemote.modules.systemd.systemd.SystemdServiceState] shape), and this fact projects it to the active bool
+          (``ActiveState == "active"``). That is a documented simulation approximation -- the real transport
+          parses the richer ``SubState`` faithfully, so an ``exited`` oneshot reads True over
+          SSH but a simulated ``inactive`` reads False. The projection ignores the scope
+          flags (one system-scope store). : ``SubState`` values that count as active.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_UNIT_NAME_RE``.
     """
 
     # ``systemctl show --all`` prints ``Id=<unit>`` / ``SubState=<state>``
@@ -657,7 +716,9 @@ class SystemdStatus:
         user_name: str | None = None,
         services: str | list[str] | tuple[str, ...] | None = None,
     ) -> str:
-        """The ``systemctl show --all`` command for the active-state probe."""
+        """The ``systemctl show --all`` command for the active-state probe.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name)
         if services is None:
             patterns = [shlex.quote("*")]
@@ -677,9 +738,9 @@ class SystemdStatus:
     def parse(cls, output: Iterable[str]) -> dict[str, bool]:
         """Parse ``systemctl show`` Id/state pairs into unit -> bool. Pure/testable.
 
-        An ``Id=`` line whose value matches the unit-name regex starts a new
-        unit; a ``<state_key>=`` line records its bool. A line with no ``=``
-        resets the current unit so a stray line cannot be mispaired.
+        An ``Id=`` line whose value matches the unit-name regex starts a new unit; a
+          ``<state_key>=`` line records its bool. A line with no ``=`` resets the current unit so a
+          stray line cannot be mispaired.
         """
         services: dict[str, bool] = {}
         current_unit: str | None = None
@@ -716,6 +777,10 @@ class SystemdStatus:
 class SystemdEnabled(SystemdStatus):
     """Whether each systemd unit is enabled on boot, as a dict of unit -> bool.
 
+    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None``,
+      ``user_name`` (``str | None``), default ``None`` and ``services`` (``str | list[str] | tuple[str, ...] | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -724,16 +789,25 @@ class SystemdEnabled(SystemdStatus):
 
     **Returns:**
 
-    ```python
-    dict[str, bool]
-    ```
+    `dict[str, ```bool```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        A subclass of [`SystemdStatus`][reemote.modules.systemd.systemd.SystemdStatus] flipping only ``state_key`` to ``UnitFileState`` and ``state_values`` to
+          (``enabled``, ``static``) -- a ``static`` unit has no [Install] section but is still
+          pulled in by its dependents, so it counts as enabled. ``command``/``parse`` are
+          inherited verbatim.
+        SimulatedHost seam note: the ``enabled_services`` set holds the unit names enabled on boot;
+          this fact projects membership over the union of that set and the ``services``
+          store's keys (the simulated universe of known units), a documented
+          approximation of the real ``UnitFileState`` parse. The scope flags are ignored by the
+          projection.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by deduplicating entries.
     """
 
     # A subclass of ``SystemdStatus`` flipping only ``state_key`` to
@@ -774,6 +848,9 @@ class SystemdEnabled(SystemdStatus):
 class SystemdUnitProperties:
     """A unit's curated ``systemctl show`` properties, as raw strings.
 
+    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
+      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -782,16 +859,27 @@ class SystemdUnitProperties:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``systemctl show`` is preferred over parsing ``systemctl status`` text: it prints stable ``Key=Value``
+          lines. Every value stays the raw string systemd printed (``MainPID`` is ``"0"``
+          for a stopped unit, not an int) -- the dict keeps plain string keys because
+          the property set is a fixed tool vocabulary, the agreed dynamic-key exception
+          to the "facts return TypedDicts" rule (like ``CpuInfo``). A bare name is
+          normalized with ``unit_name``.
+        SimulatedHost seam: ``systemd_unit_properties`` maps a full unit name to its property dict; an
+          absent unit reads as {} (the real command prints nothing for a unit systemd
+          cannot load). The scope flags are ignored by the single system-scope store --
+          a documented simulation approximation; the real transport renders them
+          faithfully.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: where ``SystemdServiceState`` reads one property,
@@ -819,7 +907,9 @@ class SystemdUnitProperties:
         machine: str | None = None,
         user_name: str | None = None,
     ) -> str:
-        """The ``systemctl show`` command for a unit's curated properties."""
+        """The ``systemctl show`` command for a unit's curated properties.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name)
         props = ",".join(_UNIT_PROPERTIES)
         return f"{base} show {shlex.quote(unit_name(unit))} --property={props}"
@@ -828,8 +918,8 @@ class SystemdUnitProperties:
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
         """Parse ``Key=Value`` property lines into a raw dict. Pure/testable.
 
-        Each line splits on the first ``=``; a line without one is skipped.
-        Empty output (a unit systemd cannot load) reads as {}.
+        Each line splits on the first ``=``; a line without one is skipped. Empty output
+          (a unit systemd cannot load) reads as {}.
         """
         properties: dict[str, str] = {}
         for line in output:
@@ -860,9 +950,12 @@ class SystemdUnitProperties:
 class SystemdUnitStatus:
     """A unit's full ``systemctl show`` status, as raw property strings.
 
-    Unlike :class:`SystemdUnitProperties`, which requests a curated subset,
-    this reads every property systemd exposes for one unit. Values stay raw
-    strings; multiline ``Exec*`` values are preserved with embedded newlines.
+    Unlike [``SystemdUnitProperties``][reemote.modules.systemd.systemd.SystemdUnitProperties], which requests a curated subset, this reads every property systemd
+      exposes for one unit. Values stay raw strings; multiline ``Exec*`` values are
+      preserved with embedded newlines.
+
+    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
+      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -872,16 +965,22 @@ class SystemdUnitStatus:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        A companion to [`SystemdUnitProperties`][reemote.modules.systemd.systemd.SystemdUnitProperties] rather than a reshape of it: existing callers keep the
+          curated map while callers that need Ansible's full ``status`` return can read
+          every property in one command. A bare name is normalized with ``unit_name``.
+        SimulatedHost seam: ``systemd_unit_status`` maps a full unit name to its complete property
+          dict; an absent unit reads as {}. The read copies the dict. Scope flags are
+          ignored by the single simulated store.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A companion to ``SystemdUnitProperties`` rather than a reshape of it:
@@ -901,7 +1000,9 @@ class SystemdUnitStatus:
         machine: str | None = None,
         user_name: str | None = None,
     ) -> str:
-        """The ``systemctl show`` command for a unit's complete status."""
+        """The ``systemctl show`` command for a unit's complete status.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name)
         return f"{base} show {shlex.quote(unit_name(unit))}"
 
@@ -909,9 +1010,9 @@ class SystemdUnitStatus:
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
         """Parse full ``systemctl show`` output, including multiline ``Exec*``.
 
-        ``Exec*`` properties may span lines inside ``{ ... }``. Only those
-        keys continue onto following lines, so an ordinary description that
-        merely starts with ``{`` cannot swallow the rest of the status map.
+        ``Exec*`` properties may span lines inside ``{ ... }``. Only those keys continue onto
+          following lines, so an ordinary description that merely starts with ``{`` cannot
+          swallow the rest of the status map.
         """
         properties: dict[str, str] = {}
         current_key: str | None = None
@@ -956,13 +1057,27 @@ class SystemdUnitStatus:
 
 
 class SystemdFailedUnit(TypedDict):
-    """
+    """``SystemdFailedUnit`` response fields.
+
+    Returned by [`SystemdFailedUnits`][reemote.modules.systemd.systemd.SystemdFailedUnits].
+
     Attributes:
-        unit: The failed unit's full name (e.g. ``httpd.service``).
-        load: The unit's load state (``loaded``, ``not-found``, ...).
-        active: The unit's active state (``failed`` for a failed unit).
-        sub: The unit's sub-state (``failed``, ``dead``, ...).
-        description: The unit's description, the table's trailing column.
+        unit (str): The failed unit's full name (e.g. ``httpd.service``).
+        load (str): The unit's load state (``loaded``, ``not-found``, ...).
+        active (str): The unit's active state (``failed`` for a failed unit).
+        sub (str): The unit's sub-state (``failed``, ``dead``, ...).
+        description (str): The unit's description, the table's trailing column.
+
+    Note: Implementation details
+        One row of ``systemctl --failed`` ([`SystemdFailedUnits`][reemote.modules.systemd.systemd.SystemdFailedUnits]' entry), as a plain dict so equality against a
+          literal and ``json.dumps`` both work. Every value stays the raw string the table
+          printed.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One row of ``systemctl --failed`` (``SystemdFailedUnits``' entry), as a
@@ -977,7 +1092,10 @@ class SystemdFailedUnit(TypedDict):
 
 
 class SystemdFailedUnits:
-    """The failed systemd units, as a list of ``SystemdFailedUnit`` dicts.
+    """The failed systemd units, as a list of [`SystemdFailedUnit`][reemote.modules.systemd.systemd.SystemdFailedUnit] dicts.
+
+    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None`` and
+      ``user_name`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -987,15 +1105,24 @@ class SystemdFailedUnits:
 
     **Returns:**
 
-    ```python
-    list[SystemdFailedUnit]
-    ```
+    `list[`[`SystemdFailedUnit`][reemote.modules.systemd.systemd.SystemdFailedUnit]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``--no-legend`` drops the header and the footer count, so every non-blank line is a
+          row. Each row splits into at most five fields (``split(None, 4)``) so the description
+          keeps its internal spaces; a row with fewer than four columns is skipped. A
+          healthy host prints nothing and reads as [].
+        SimulatedHost seam: ``systemd_failed_units`` holds the already-parsed list of entries; the read
+          copies each dict so callers never mutate the simulated state. The scope flags
+          are ignored by the single store -- a documented approximation; the real
+          transport renders them faithfully.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: ``systemctl --failed --no-legend --no-pager`` prints
@@ -1018,7 +1145,9 @@ class SystemdFailedUnits:
         machine: str | None = None,
         user_name: str | None = None,
     ) -> str:
-        """The ``systemctl --failed`` command for the failed-unit table."""
+        """The ``systemctl --failed`` command for the failed-unit table.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name)
         return f"{base} --failed --no-legend --no-pager"
 
@@ -1026,8 +1155,8 @@ class SystemdFailedUnits:
     def parse(cls, output: Iterable[str]) -> list[SystemdFailedUnit]:
         """Parse ``systemctl --failed`` rows into entry dicts. Pure/testable.
 
-        The leading bullet is stripped, then the row splits into five fields
-        (the description keeps its spaces); a short row is skipped.
+        The leading bullet is stripped, then the row splits into five fields (the
+          description keeps its spaces); a short row is skipped.
         """
         units: list[SystemdFailedUnit] = []
         for line in output:
@@ -1069,16 +1198,33 @@ class SystemdFailedUnits:
 
 
 class SystemdTimer(TypedDict):
-    """
+    """``SystemdTimer`` response fields.
+
+    Returned by [`SystemdTimers`][reemote.modules.systemd.systemd.SystemdTimers].
+
     Attributes:
-        active_state: The timer's ``ActiveState`` (``active``, ``inactive``).
-        unit_file_state: The timer's ``UnitFileState`` (``enabled``, ...).
-        next_elapse_usec: The next elapse time in microseconds since the
-            epoch, or None when systemd reports ``0``/empty (no next run) or
-            a non-integer timestamp string.
-        last_trigger_usec: The last trigger time in microseconds since the
-            epoch, or None when the timer has never fired (``0``/empty) or
-            systemd renders the property as a date string.
+        active_state (str): The timer's ``ActiveState`` (``active``, ``inactive``).
+        unit_file_state (str): The timer's ``UnitFileState`` (``enabled``, ...).
+        next_elapse_usec (int | None): The next elapse time in microseconds since
+            the epoch, or None when systemd reports ``0``/empty (no next run) or a
+            non-integer timestamp string.
+        last_trigger_usec (int | None): The last trigger time in microseconds since
+            the epoch, or None when the timer has never fired (``0``/empty) or systemd
+            renders the property as a date string.
+
+    Note: Implementation details
+        One ``*.timer`` unit ([`SystemdTimers`][reemote.modules.systemd.systemd.SystemdTimers]' entry). The two timestamps are the only converted
+          values: systemd's ``...USec`` properties are integer microseconds, and
+          ``0``/empty means "never"/"not scheduled", mapped to None so a caller can
+          test it directly. Some systemd versions render a timestamp property as a
+          locale-formatted date string instead of the raw integer; that
+          non-machine-readable form maps to None too (never raises).
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One ``*.timer`` unit (``SystemdTimers``' entry). The two timestamps are
@@ -1095,7 +1241,10 @@ class SystemdTimer(TypedDict):
 
 
 class SystemdTimers:
-    """The ``*.timer`` units and their schedule, as a dict of unit -> ``SystemdTimer``.
+    """The ``*.timer`` units and their schedule, as a dict of unit -> [`SystemdTimer`][reemote.modules.systemd.systemd.SystemdTimer].
+
+    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None`` and
+      ``user_name`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1105,15 +1254,26 @@ class SystemdTimers:
 
     **Returns:**
 
-    ```python
-    dict[str, SystemdTimer]
-    ```
+    `dict[str, `[`SystemdTimer`][reemote.modules.systemd.systemd.SystemdTimer]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``systemctl list-timers`` prints a human-readable table whose
+          ``NEXT``/``LEFT`` columns are relative, locale-formatted strings -- fragile to
+          parse. This uses the machine-readable ``systemctl show '*.timer'`` instead (a documented
+          deviation): it prints blank-line-separated ``Key=Value`` blocks, one per timer, with
+          the absolute ``...USec`` microsecond timestamps. A block's ``Id`` keys the entry;
+          ``0``/empty timestamps map to None, as does a locale-formatted date string
+          some systemd versions print instead of the raw integer (e.g. ``LastTriggerUSec=Sat 2026-11-07 05:52:09 CET``).
+        SimulatedHost seam: ``systemd_timers`` maps a timer unit name to its entry dict; the read
+          copies each dict. The scope flags are ignored by the single store -- a
+          documented approximation.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original. The proposal suggested ``systemctl list-timers``
@@ -1137,7 +1297,9 @@ class SystemdTimers:
         machine: str | None = None,
         user_name: str | None = None,
     ) -> str:
-        """The ``systemctl show '*.timer'`` command for the timer schedule."""
+        """The ``systemctl show '*.timer'`` command for the timer schedule.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name)
         props = "Id,ActiveState,UnitFileState,NextElapseUSecRealtime,LastTriggerUSec"
         return f"{base} show {shlex.quote('*.timer')} --property={props}"
@@ -1146,11 +1308,10 @@ class SystemdTimers:
     def _usec(value: str | None) -> int | None:
         """Convert a ``...USec`` property to an int, or None when it carries none.
 
-        ``0``/empty map to None. Some systemd versions render a timestamp
-        property as a locale-formatted date string (e.g.
-        ``LastTriggerUSec=Sat 2026-11-07 05:52:09 CET``) instead of the raw
-        microsecond integer; that human-readable form is not machine-readable,
-        so it maps to None too rather than raising ``ValueError``.
+        ``0``/empty map to None. Some systemd versions render a timestamp property as a
+          locale-formatted date string (e.g. ``LastTriggerUSec=Sat 2026-11-07 05:52:09 CET``) instead of the raw microsecond
+          integer; that human-readable form is not machine-readable, so it maps to None too
+          rather than raising ``ValueError``.
         """
         if not value or not value.isdigit():
             return None
@@ -1160,9 +1321,8 @@ class SystemdTimers:
     def parse(cls, output: Iterable[str]) -> dict[str, SystemdTimer]:
         """Parse blank-line-separated ``show`` blocks into unit entries. Pure.
 
-        Each block's ``Id`` keys the entry; a block without one is skipped.
-        The two ``...USec`` timestamps convert to int (``0``/empty/non-integer
-        -> None).
+        Each block's ``Id`` keys the entry; a block without one is skipped. The two
+          ``...USec`` timestamps convert to int (``0``/empty/non-integer -> None).
         """
         timers: dict[str, SystemdTimer] = {}
         block: dict[str, str] = {}
@@ -1208,12 +1368,26 @@ class SystemdTimers:
 
 
 class SystemdUnitFile(TypedDict):
-    """
+    """``SystemdUnitFile`` response fields.
+
+    Returned by [`SystemdUnitFiles`][reemote.modules.systemd.systemd.SystemdUnitFiles].
+
     Attributes:
-        state: The unit file's state (``enabled``, ``disabled``, ``static``,
-            ``masked``, ``generated``, ``transient``, ...).
-        preset: The unit file's preset policy (``enabled``, ``disabled``), or
-            the empty string when the table prints no preset column.
+        state (str): The unit file's state (``enabled``, ``disabled``, ``static``, ``masked``,
+            ``generated``, ``transient``, ...).
+        preset (str): The unit file's preset policy (``enabled``, ``disabled``), or the empty
+            string when the table prints no preset column.
+
+    Note: Implementation details
+        One row of ``systemctl list-unit-files`` ([`SystemdUnitFiles`][reemote.modules.systemd.systemd.SystemdUnitFiles]' entry). Both values stay raw strings; ``preset`` is
+          "" when the row carries only a state (older systemd, or a unit with no preset
+          policy).
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One row of ``systemctl list-unit-files`` (``SystemdUnitFiles``' entry).
@@ -1225,7 +1399,11 @@ class SystemdUnitFile(TypedDict):
 
 
 class SystemdUnitFiles:
-    """The installed unit files and their state/preset, as a dict of unit -> ``SystemdUnitFile``.
+    """The installed unit files and their state/preset, as a dict of unit -> [`SystemdUnitFile`][reemote.modules.systemd.systemd.SystemdUnitFile].
+
+    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None``,
+      ``user_name`` (``str | None``), default ``None`` and ``global_scope`` (``bool``), default ``False`` to
+      ``process``.
 
     **Commands:**
 
@@ -1234,21 +1412,26 @@ class SystemdUnitFiles:
     systemctl --global list-unit-files --no-legend --no-pager
     ```
 
-    ``global_scope=True`` lists the all-users unit-file configuration. It cannot
-    be combined with ``user_mode``, ``machine`` or ``user_name``.
-
     **Returns:**
 
-    ```python
-    dict[str, SystemdUnitFile]
-    ```
+    `dict[str, `[`SystemdUnitFile`][reemote.modules.systemd.systemd.SystemdUnitFile]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Each row's first token is validated against ``_UNIT_NAME_RE`` so a stray summary line
+          (``2 unit files listed.``) never becomes a key; the second token is the state and the optional
+          third the preset ("" when absent). This is the boot-time view -- unlike
+          [`SystemdEnabled`][reemote.modules.systemd.systemd.SystemdEnabled] (which collapses to a bool) it keeps the raw state, so
+          ``masked``/``static``/ ``generated`` stay distinguishable. The ``preset`` operation reads it.
+        SimulatedHost seam: ``systemd_unit_files`` maps a unit name to its entry dict; the read
+          copies each dict. The scope flags are ignored by the single store -- a
+          documented approximation.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_UNIT_NAME_RE``.
     """
 
     # A reemote original: ``list-unit-files --no-legend --no-pager`` prints
@@ -1272,7 +1455,9 @@ class SystemdUnitFiles:
         user_name: str | None = None,
         global_scope: bool = False,
     ) -> str:
-        """The ``systemctl list-unit-files`` command for the state/preset table."""
+        """The ``systemctl list-unit-files`` command for the state/preset table.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name, global_scope)
         return f"{base} list-unit-files --no-legend --no-pager"
 
@@ -1280,8 +1465,8 @@ class SystemdUnitFiles:
     def parse(cls, output: Iterable[str]) -> dict[str, SystemdUnitFile]:
         """Parse ``list-unit-files`` rows into unit -> state/preset. Pure.
 
-        A row whose first token is not a unit name (the footer count) is
-        skipped; the preset column is "" when the row carries only a state.
+        A row whose first token is not a unit name (the footer count) is skipped; the
+          preset column is "" when the row carries only a state.
         """
         files: dict[str, SystemdUnitFile] = {}
         for line in output:
@@ -1317,14 +1502,27 @@ class SystemdUnitFiles:
 
 
 class SystemdVersionInfo(TypedDict):
-    """
+    """``SystemdVersionInfo`` response fields.
+
+    Returned by [`SystemdVersion`][reemote.modules.systemd.systemd.SystemdVersion].
+
     Attributes:
-        version: The upstream systemd integer version (e.g. ``255``), or None
-            when ``systemctl --version`` could not be read or parsed.
-        release: The distribution release string in parentheses (e.g.
+        version (int | None): The upstream systemd integer version (e.g. ``255``),
+            or None when ``systemctl --version`` could not be read or parsed.
+        release (str): The distribution release string in parentheses (e.g.
             ``255.4-1ubuntu8.6``), or the empty string when absent.
-        features: The compiled-in feature flags line (e.g.
-            ``+PAM +AUDIT +SELINUX ...``), or the empty string when absent.
+        features (str): The compiled-in feature flags line (e.g. ``+PAM +AUDIT +SELINUX ...``), or the
+            empty string when absent.
+
+    Note: Implementation details
+        The parsed ``systemctl --version`` banner ([`SystemdVersion`][reemote.modules.systemd.systemd.SystemdVersion]'s entry). ``version`` is the only converted
+          value (the upstream integer); the release and features stay raw strings.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The parsed ``systemctl --version`` banner (``SystemdVersion``'s entry).
@@ -1337,7 +1535,7 @@ class SystemdVersionInfo(TypedDict):
 
 
 class SystemdVersion:
-    """The systemd release and compiled-in features, as a ``SystemdVersionInfo`` dict.
+    """The systemd release and compiled-in features, as a [`SystemdVersionInfo`][reemote.modules.systemd.systemd.SystemdVersionInfo] dict.
 
     **Commands:**
 
@@ -1347,15 +1545,23 @@ class SystemdVersion:
 
     **Returns:**
 
-    ```python
-    SystemdVersionInfo
-    ```
+    [`SystemdVersionInfo`][reemote.modules.systemd.systemd.SystemdVersionInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The first line is matched by ``_SYSTEMD_VERSION_RE`` (the integer version and the
+          parenthesised release); the second line is kept verbatim as ``features``. Empty or
+          unparseable output reads as {version: None, release: "", features: ""}. The
+          version is global to the machine, so this fact takes no scope flags.
+        SimulatedHost seam: ``systemd_version`` holds the entry dict (default {} -> version None,
+          a simulated host whose systemctl could not be read); the read normalizes a
+          partial dict to the full three-key shape.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_SYSTEMD_VERSION_RE``.
     """
 
     # A reemote original: ``systemctl --version`` prints ``systemd 255
@@ -1377,8 +1583,8 @@ class SystemdVersion:
     def parse(cls, output: Iterable[str]) -> SystemdVersionInfo:
         """Parse the ``systemctl --version`` banner into the info dict. Pure.
 
-        The first line yields the integer version and release; the second the
-        features. Empty/unmatched output reads as version None.
+        The first line yields the integer version and release; the second the features.
+          Empty/unmatched output reads as version None.
         """
         lines = [line.strip() for line in output]
         version: int | None = None
@@ -1412,6 +1618,9 @@ class SystemdVersion:
 class SystemdSystemState:
     """The system manager's overall health word (``running``, ``degraded``, ...).
 
+    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None`` and
+      ``user_name`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -1420,15 +1629,22 @@ class SystemdSystemState:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The ``|| true`` swallows that exit so a degraded host still answers in the prepare
+          phase rather than failing it. The first non-blank line is the answer; empty
+          output (no systemd, or a failed read) reads as ``unknown``. This scalar fact
+          deliberately maps empty to ``unknown`` rather than the house scalar template's ""
+          -- the word is a health verdict and ``unknown`` is the meaningful "could not tell"
+          answer (a documented deviation from the ``Hostname``/``Kernel`` empty-string default).
+        SimulatedHost seam: ``systemd_system_state`` holds the word (default "" -> ``unknown``). The scope
+          flags are ignored by the single store -- a documented approximation.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: ``systemctl is-system-running`` prints one word --
@@ -1453,13 +1669,17 @@ class SystemdSystemState:
         machine: str | None = None,
         user_name: str | None = None,
     ) -> str:
-        """The ``systemctl is-system-running`` command for the health word."""
+        """The ``systemctl is-system-running`` command for the health word.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name)
         return f"{base} is-system-running || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str:
-        """Return the first non-blank health word, or ``unknown``. Pure."""
+        """Return the first non-blank health word, or ``unknown``. Pure.
+
+        """
         for line in output:
             word = line.strip()
             if word:
@@ -1486,6 +1706,9 @@ class SystemdSystemState:
 class SystemdDependencies:
     """A unit's dependency edges, as a dict of property -> list of unit names.
 
+    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
+      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -1494,16 +1717,24 @@ class SystemdDependencies:
 
     **Returns:**
 
-    ```python
-    dict[str, list[str]]
-    ```
+    ``dict[str, list[str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Each value splits into a list (an empty value yields []). Only the five known
+          keys are kept, so a stray line never adds an edge. The dict stays plain
+          (``dict[str, list[str]]``): the keys are a fixed property vocabulary and the values are name
+          lists, the agreed scalar-list-projection exception (like ``Ipv4Addrs``). A bare name
+          is normalized with ``unit_name``.
+        SimulatedHost seam: ``systemd_dependencies`` maps a full unit name to its property -> list
+          dict; an absent unit reads as {}. The read copies each list. The scope flags
+          are ignored by the single store -- a documented approximation.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: ``systemctl show`` prints the five dependency
@@ -1528,7 +1759,9 @@ class SystemdDependencies:
         machine: str | None = None,
         user_name: str | None = None,
     ) -> str:
-        """The ``systemctl show`` command for a unit's dependency properties."""
+        """The ``systemctl show`` command for a unit's dependency properties.
+
+        """
         base = _systemctl_cmd(user_mode, machine, user_name)
         props = ",".join(_DEPENDENCY_PROPERTIES)
         return f"{base} show {shlex.quote(unit_name(unit))} --property={props}"
@@ -1537,8 +1770,8 @@ class SystemdDependencies:
     def parse(cls, output: Iterable[str]) -> dict[str, list[str]]:
         """Parse the dependency ``Key=Value`` lines into unit lists. Pure.
 
-        Only the five ``_DEPENDENCY_PROPERTIES`` keys are kept; each value
-        splits on whitespace (an empty value yields []).
+        Only the five ``_DEPENDENCY_PROPERTIES`` keys are kept; each value splits on whitespace (an empty
+          value yields []).
         """
         deps: dict[str, list[str]] = {}
         for line in output:
@@ -1573,17 +1806,22 @@ class SystemdDependencies:
 class SystemctlCommand(Command):
     """One ``systemctl <action> [<unit>]`` invocation, with an optional scope.
 
-    ``action`` is one of ``daemon-reload`` (no unit), ``start``, ``stop``,
-    ``restart``, ``reload``, ``reload-or-try-restart``, ``reset-failed``,
-    ``enable``, ``disable``, ``mask``, ``unmask``, ``preset`` or ``preset-all``.
-    The scope flags (``user_mode``/``machine``/``user_name``/``global_scope``)
-    render the ``systemctl`` base exactly as the ``_systemctl_cmd`` helper does.
-    ``global_scope`` is valid only for unit-file actions and cannot be combined
-    with ``now`` or a manager-specific scope. ``no_block`` and ``force`` are
-    common systemctl options rendered before the action, and ``now`` adds
-    ``--now`` to an ``enable``/``disable`` so the boot
-    setting change also starts/stops the unit immediately. Every flag defaults
-    to the plain system-scope rendering, so existing descriptors are unchanged.
+    ``action`` is one of ``daemon-reload`` (no unit), ``start``, ``stop``, ``restart``, ``reload``, ``reload-or-try-restart``,
+      ``reset-failed``, ``enable``, ``disable``, ``mask``, ``unmask``, ``preset`` or ``preset-all``. The scope
+      flags (``user_mode``/``machine``/``user_name``/``global_scope``) render the ``systemctl`` base exactly as
+      the ``_systemctl_cmd`` helper does. ``global_scope`` is valid only for unit-file actions and cannot
+      be combined with ``now`` or a manager-specific scope. ``no_block`` and ``force`` are
+      common systemctl options rendered before the action, and ``now`` adds ``--now`` to
+      an ``enable``/``disable`` so the boot setting change also starts/stops the unit
+      immediately. Every flag defaults to the plain system-scope rendering, so existing
+      descriptors are unchanged.
+
+    Yielded by [`service`][reemote.modules.systemd.systemd.service] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``unit``, ``user_mode``, ``machine``, ``user_name``, ``now``, ``global_scope``,
+      ``no_block``, ``force``.
     """
 
     action: str
@@ -1645,68 +1883,73 @@ async def service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        service (str): Name of the unit (``httpd`` or ``httpd.service``; a
-            bare name gets ``.service`` appended, any other systemd suffix
-            such as ``.timer`` is kept).
+        service (str): Name of the unit (``httpd`` or ``httpd.service``; a bare name gets
+            ``.service`` appended, any other systemd suffix such as ``.timer`` is kept).
         running (bool | None, optional): Whether the unit should be running
-            (``True``), stopped (``False``), or left exactly as it is
-            (``None``) -- Ansible's ``state: omit``. Defaults to True.
-        restarted (bool, optional): Whether to restart the unit (only if it
-            is already running). Defaults to False.
-        reloaded (bool, optional): Whether to reload the unit (only if it is
+            (``True``), stopped (``False``), or left exactly as it is (``None``) --
+            Ansible's ``state: omit``. Defaults to True.
+        restarted (bool, optional): Whether to restart the unit (only if it is
             already running). Defaults to False.
-        enabled (bool | None, optional): Whether the unit should be enabled
-            on boot; ``None`` leaves the boot setting alone. Defaults to None.
-        daemon_reload (bool, optional): Reload the systemd daemon to read
-            updated unit files before anything else, only while the unit is
-            reload-pending -- its loaded fragment changed, or a unit file or
-            drop-in now shadows it. Idempotent, so a converged run yields no
-            reload. Defaults to False.
-        reset_failed (bool, optional): Clear a ``failed`` state with
-            ``reset-failed`` before starting/restarting. Defaults to False.
-        soft_reload (bool, optional): When ``reloaded`` is set, use
-            ``reload-or-try-restart`` instead of ``reload`` so a unit without
-            a reload handler is restarted instead. Defaults to False.
+        reloaded (bool, optional): Whether to reload the unit (only if it is already
+            running). Defaults to False.
+        enabled (bool | None, optional): Whether the unit should be enabled on boot;
+            ``None`` leaves the boot setting alone. Defaults to None.
+        daemon_reload (bool, optional): Reload the systemd daemon to read updated
+            unit files before anything else, only while the unit is reload-pending --
+            its loaded fragment changed, or a unit file or drop-in now shadows it.
+            Idempotent, so a converged run yields no reload. Defaults to False.
+        reset_failed (bool, optional): Clear a ``failed`` state with ``reset-failed`` before
+            starting/restarting. Defaults to False.
+        soft_reload (bool, optional): When ``reloaded`` is set, use ``reload-or-try-restart`` instead of
+            ``reload`` so a unit without a reload handler is restarted instead. Defaults to
+            False.
         now (bool, optional): When ``enabled`` changes, add ``--now`` so the
-            enable/disable also starts/stops the unit immediately.
+            enable/disable also starts/stops the unit immediately. Defaults to False.
+        user_mode (bool, optional): Use the per-user systemd manager (``systemctl --user``).
             Defaults to False.
-        user_mode (bool, optional): Use the per-user systemd manager
-            (``systemctl --user``). Defaults to False.
         machine (str | None, optional): Connect to a named machine's systemd
             (``--machine=<machine>``). Defaults to None.
-        user_name (str | None, optional): Connect to a specific user's
-            systemd session (``--machine=<user>@<machine>`` or
-            ``<user>@.host``). Defaults to None.
-        sleep (int | None, optional): Seconds to pause between the stop and
-            the start of a ``restarted`` unit, splitting the restart into
-            ``systemctl stop`` / ``sleep N`` / ``systemctl start`` instead of
-            one ``systemctl restart``. Helps around badly-behaving init
-            scripts that exit immediately after stopping but have not
-            actually stopped. Honored on the restart path only -- a plain
-            start, stop, reload or enable is unaffected. Defaults to None
-            (the single restart command).
-        no_block (bool, optional): Add ``--no-block`` so systemctl returns
-            after enqueueing each job instead of waiting for it. Defaults to False.
-        force (bool, optional): Add ``--force`` to let systemctl override
-            conflicting existing symlinks. Defaults to False.
-        global_scope (bool, optional): Manage only the all-users unit-file
-            enable state with ``systemctl --global``. Runtime options are not
-            supported in this scope, so ``running`` must be ``None`` and the
-            restart/reload/reload-daemon/reset options must be unset. Defaults
-            to False.
+        user_name (str | None, optional): Connect to a specific user's systemd
+            session (``--machine=<user>@<machine>`` or ``<user>@.host``). Defaults to None.
+        sleep (int | None, optional): Seconds to pause between the stop and the
+            start of a ``restarted`` unit, splitting the restart into ``systemctl stop`` / ``sleep N`` /
+            ``systemctl start`` instead of one ``systemctl restart``. Helps around badly-behaving init scripts
+            that exit immediately after stopping but have not actually stopped. Honored
+            on the restart path only -- a plain start, stop, reload or enable is
+            unaffected. Defaults to None.
+        no_block (bool, optional): Add ``--no-block`` so systemctl returns after enqueueing
+            each job instead of waiting for it. Defaults to False.
+        force (bool, optional): Add ``--force`` to let systemctl override conflicting
+            existing symlinks. Defaults to False.
+        global_scope (bool, optional): Manage only the all-users unit-file enable
+            state with ``systemctl --global``. Runtime options are not supported in this scope, so
+            ``running`` must be ``None`` and the restart/reload/reload-daemon/reset options
+            must be unset. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated systemctl commands; with ``sleep`` the restart is
-            three of them -- ``stop``, the raw ``sleep N`` and ``start``.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    systemctl --user
+    systemctl stop
+    sleep N
+    systemctl start
+    systemctl restart
     ```
 
+    Generated systemctl commands; with ``sleep`` the restart is three of them --
+      ``stop``, the raw ``sleep N`` and ``start``.
+
+    Descriptor types yielded on changes: ``SystemctlCommand``, ``StringCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -1776,6 +2019,16 @@ async def service(
             user_mode=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SystemdServiceState`][reemote.modules.systemd.systemd.SystemdServiceState], [`SystemdServiceEnabled`][reemote.modules.systemd.systemd.SystemdServiceEnabled], [`SystemdNeedDaemonReload`][reemote.modules.systemd.systemd.SystemdNeedDaemonReload].
+        Early-return gates skip yielding when ``global_scope`` or ``enabled is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``SystemctlCommand`` then ``StringCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Manages a unit's lifecycle (``running``/``restarted``/
@@ -1957,36 +2210,43 @@ async def daemon_reload(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        user_mode (bool, optional): Use the per-user systemd manager
-            (``systemctl --user``). Defaults to False.
+        user_mode (bool, optional): Use the per-user systemd manager (``systemctl --user``).
+            Defaults to False.
         machine (str | None, optional): Connect to a named machine's systemd
             (``--machine=<machine>``). Defaults to None.
-        user_name (str | None, optional): Connect to a specific user's
-            systemd session. Defaults to None.
-        unit (str | None, optional): Make the reload state-gated -- yield
-            only while this unit is reload-pending (its loaded fragment
-            changed on disk, or a unit file or drop-in now shadows it).
-            ``None`` (the default) keeps the baseline's unconditional,
-            stateless reload. A bare name gets ``.service`` appended, any
-            other systemd suffix is kept.
+        user_name (str | None, optional): Connect to a specific user's systemd
+            session. Defaults to None.
+        unit (str | None, optional): Make the reload state-gated -- yield only while
+            this unit is reload-pending (its loaded fragment changed on disk, or a unit
+            file or drop-in now shadows it). A bare name gets ``.service`` appended, any
+            other systemd suffix is kept. Defaults to None.
         no_block (bool, optional): Add ``--no-block``. Defaults to False.
         force (bool, optional): Add ``--force``. Defaults to False.
-        global_scope (bool, optional): Unsupported for daemon reload; retained
-            so an invalid request raises ``ValueError`` instead of being silently
-            absorbed by ``**kwargs``. Defaults to False.
+        global_scope (bool, optional): Unsupported for daemon reload; retained so an
+            invalid request raises ``ValueError`` instead of being silently absorbed by
+            ``**kwargs``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A single ``systemctl daemon-reload`` command -- always with
-            no ``unit``, only while it is reload-pending with one.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    systemctl --user
+    systemctl daemon-reload
     ```
 
+    A single ``systemctl daemon-reload`` command -- always with no ``unit``, only while it is
+      reload-pending with one.
+
+    Descriptor types yielded on changes: ``SystemctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -2012,6 +2272,17 @@ async def daemon_reload(
             user_mode=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SystemdNeedDaemonReload`][reemote.modules.systemd.systemd.SystemdNeedDaemonReload].
+        Early-return gates skip yielding when ``not await ctx.facts.get(SystemdNeedDaemonReload, unit, **scope)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``daemon-reload``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SystemctlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Two contracts, split by ``unit``. With none the operation stays
@@ -2066,34 +2337,43 @@ async def mask(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        unit (str): Name of the unit (``httpd`` or ``httpd.service``; a bare
-            name gets ``.service`` appended, any other systemd suffix is
-            kept).
-        masked (bool, optional): Whether the unit should be masked
-            (``True``) or unmasked (``False``). Defaults to True.
-        user_mode (bool, optional): Use the per-user systemd manager
-            (``systemctl --user``). Defaults to False.
+        unit (str): Name of the unit (``httpd`` or ``httpd.service``; a bare name gets ``.service``
+            appended, any other systemd suffix is kept).
+        masked (bool, optional): Whether the unit should be masked (``True``) or
+            unmasked (``False``). Defaults to True.
+        user_mode (bool, optional): Use the per-user systemd manager (``systemctl --user``).
+            Defaults to False.
         machine (str | None, optional): Connect to a named machine's systemd
             (``--machine=<machine>``). Defaults to None.
-        user_name (str | None, optional): Connect to a specific user's
-            systemd session. Defaults to None.
+        user_name (str | None, optional): Connect to a specific user's systemd
+            session. Defaults to None.
         no_block (bool, optional): Add ``--no-block``. Defaults to False.
         force (bool, optional): Add ``--force``. Defaults to False.
-        global_scope (bool, optional): Use ``systemctl --global`` for the
-            all-users unit-file mask state. Defaults to False.
+        global_scope (bool, optional): Use ``systemctl --global`` for the all-users unit-file mask
+            state. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A single ``systemctl mask``/``unmask`` command, only when the
-            unit's mask state differs from the request.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    systemctl --user
+    systemctl --global
+    systemctl mask
     ```
 
+    A single ``systemctl mask``/``unmask`` command, only when the unit's mask state differs from the
+      request.
+
+    Descriptor types yielded on changes: ``SystemctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -2110,6 +2390,13 @@ async def mask(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SystemdUnitFiles`][reemote.modules.systemd.systemd.SystemdUnitFiles], [`SystemdUnitProperties`][reemote.modules.systemd.systemd.SystemdUnitProperties].
+        Descriptors are constructed in code order (``SystemctlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original. Bidirectional and idempotent: read the unit's
@@ -2165,32 +2452,40 @@ async def reset_failed(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        unit (str): Name of the unit (a bare name gets ``.service`` appended,
-            any other systemd suffix is kept).
-        user_mode (bool, optional): Use the per-user systemd manager
-            (``systemctl --user``). Defaults to False.
+        unit (str): Name of the unit (a bare name gets ``.service`` appended, any other
+            systemd suffix is kept).
+        user_mode (bool, optional): Use the per-user systemd manager (``systemctl --user``).
+            Defaults to False.
         machine (str | None, optional): Connect to a named machine's systemd
             (``--machine=<machine>``). Defaults to None.
-        user_name (str | None, optional): Connect to a specific user's
-            systemd session. Defaults to None.
+        user_name (str | None, optional): Connect to a specific user's systemd
+            session. Defaults to None.
         no_block (bool, optional): Add ``--no-block``. Defaults to False.
         force (bool, optional): Add ``--force``. Defaults to False.
-        global_scope (bool, optional): Unsupported for runtime state; retained
-            so an invalid request raises ``ValueError`` instead of being silently
-            absorbed by ``**kwargs``. Defaults to False.
+        global_scope (bool, optional): Unsupported for runtime state; retained so an
+            invalid request raises ``ValueError`` instead of being silently absorbed by
+            ``**kwargs``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A single ``systemctl reset-failed`` command, only when the
-            unit's ``ActiveState`` is ``failed``.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    systemctl --user
+    systemctl reset-failed
     ```
 
+    A single ``systemctl reset-failed`` command, only when the unit's ``ActiveState`` is ``failed``.
+
+    Descriptor types yielded on changes: ``SystemctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -2199,6 +2494,13 @@ async def reset_failed(
         #  in one step use systemd.service with reset_failed=True)
         yield op(systemd.reset_failed, name="Reset myapp", unit="myapp", sudo=True)
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SystemdServiceState`][reemote.modules.systemd.systemd.SystemdServiceState].
+        Descriptors are constructed in code order (``SystemctlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original. The enhanced ``service`` keeps a ``reset_failed``
@@ -2250,20 +2552,21 @@ async def reset_failed(
 def _spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool path the systemd file ops upload to.
 
-    ``dropin``, ``tmpfiles``, ``sysusers`` and ``timer`` all spool through the
-    same ``SystemdFileUploadCommand``/``SystemdFileInstallCommand`` pair, so they
-    share this helper -- one spool per managed file, never two requests
-    clobbering one another's upload. The name is derived from the managed
-    path (``sha1(dest)[:16]``) rather than fixed, so it stays identical
-    across the two deploy phases (a per-materialization temp name would
-    diverge and trip the determinism guard) while two different files get
-    two different spools. The content lands *inside* a sha1-derived ``/tmp``
-    directory rather than at the top level of ``/tmp``, and the elevated
-    install ``rm -rf``s the whole directory afterwards, so no leftover file
-    lands in ``/tmp``. The directory is still world-writable ``/tmp`` so the
-    *unprivileged* scp can write it; on a multi-tenant host the ``/tmp``
-    spool is still a symlink-race exposure (the trade-off every
-    spool-and-install operation here makes).
+    ``dropin``, ``tmpfiles``, ``sysusers`` and ``timer`` all spool through the same ``SystemdFileUploadCommand``/``SystemdFileInstallCommand``
+      pair, so they share this helper -- one spool per managed file, never two requests
+      clobbering one another's upload. The name is derived from the managed path
+      (``sha1(dest)[:16]``) rather than fixed, so it stays identical across the two deploy phases (a
+      per-materialization temp name would diverge and trip the determinism guard) while
+      two different files get two different spools. The content lands *inside* a
+      sha1-derived ``/tmp`` directory rather than at the top level of ``/tmp``, and the
+      elevated install ``rm -rf``s the whole directory afterwards, so no leftover file
+      lands in ``/tmp``. The directory is still world-writable ``/tmp`` so the
+      *unprivileged* scp can write it; on a multi-tenant host the ``/tmp`` spool is
+      still a symlink-race exposure (the trade-off every spool-and-install operation
+      here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
 
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
@@ -2273,17 +2576,26 @@ def _spool_path(dest: str) -> str:
 class _SystemdConfFile:
     """The current content of one systemd config file, or None when absent.
 
-    A private, in-namespace stand-in for ``files.FileContents``: the file
-    operations must compare the content they would write against what is
-    already on disk, but the zero-cross-module-import invariant forbids
-    reaching into the ``files`` namespace for its ``FileContents`` fact -- the
-    ``git._DirectoryExists`` / ``dnf.DnfRepoFile`` pattern of an in-namespace
-    fact instead of a cross-module import. It reads the *same* ``remote_files``
-    seam ``files.FileContents`` does (so a simulated write reads back here),
-    and on the real transport runs the same marker-then-``cat`` probe, so an
-    existing-but-empty file stays distinguishable from a missing one (None).
-    Not exported: it is an idempotence helper for the file operations, not part
-    of the public fact surface.
+    A private, in-namespace stand-in for [`files.FileContents`][reemote.modules.files.files.FileContents]: the file operations must compare the
+      content they would write against what is already on disk, but the
+      zero-cross-module-import invariant forbids reaching into the ``files`` namespace for
+      its ``FileContents`` fact -- the ``git._DirectoryExists`` / [`dnf.DnfRepoFile`][reemote.modules.dnf.dnf.DnfRepoFile] pattern of an in-namespace fact instead
+      of a cross-module import. It reads the *same* ``remote_files`` seam [`files.FileContents`][reemote.modules.files.files.FileContents] does (so a
+      simulated write reads back here), and on the real transport runs the same
+      marker-then-``cat`` probe, so an existing-but-empty file stays distinguishable
+      from a missing one (None). Not exported: it is an idempotence helper for the file
+      operations, not part of the public fact surface.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_SystemdConfFile, <path>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     #: Marker printed before the ``cat``'d content, only when ``test -e``
@@ -2293,7 +2605,9 @@ class _SystemdConfFile:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing ``MARKER`` then the file's content, only if it exists."""
+        """Shell printing ``MARKER`` then the file's content, only if it exists.
+
+        """
         quoted = shlex.quote(path)
         return f"test -e {quoted} && {{ printf '{cls.MARKER}\\n'; cat -- {quoted}; }}"
 
@@ -2319,15 +2633,18 @@ class SystemdFileUploadCommand(TransferCommand):
     """Spool systemd config content to a ``/tmp`` path on the target.
 
     The first half of the file operations' write direction and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``DnfRepoUploadCommand`` the content
-    is the text the operation writes (a plain ``str`` -- hashable and identical
-    across phases), wrapped in a fresh ``io.BytesIO`` only at transfer time.
-    The copy rides as the login user (transfers are unprivileged, so the
-    request's ``sudo`` does not apply), which is why the spool path is
-    world-writable ``/tmp`` rather than the root-owned ``/etc`` directory.
+      descriptor: it copies the content over the connection's scp channel via ``Host.upload_file``
+      rather than running shell text, so it has no ``shell()`` and its loggable form is the
+      ``__str__`` rendering ``command_shell`` falls back to. Like ``DnfRepoUploadCommand`` the content is the text the
+      operation writes (a plain ``str`` -- hashable and identical across phases),
+      wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user
+      (transfers are unprivileged, so the request's ``sudo`` does not apply), which is
+      why the spool path is world-writable ``/tmp`` rather than the root-owned ``/etc``
+      directory.
+
+    Yielded by [`dropin`][reemote.modules.systemd.systemd.dropin] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the config text the operation writes
@@ -2350,17 +2667,21 @@ class SystemdFileUploadCommand(TransferCommand):
 class SystemdFileInstallCommand(Command):
     """Install the spooled config file ``0644``, then remove the spool dir.
 
-    The second half of the file operations' write direction and the elevated
-    one: writing under ``/etc`` needs root, so the request is flagged
-    ``sudo=True`` and the whole sequence is wrapped in ``sh -c`` -- a bare
-    ``sudo`` prefix would elevate only the first command of the ``&&`` chain
-    and leave the cleanup running as the login user, whereas ``sudo sh -c
-    '...'`` runs every step as root. The sequence creates the destination
-    directory (``mkdir -p`` -- a drop-in's ``<unit>.d`` or the all-users user
-    unit tree may not exist yet),
-    copies the spooled content over the target file, chmods it ``0644`` and
-    removes the whole sha1-derived ``/tmp`` spool directory -- the
-    ``DnfRepoInstallCommand`` pattern. All paths are shell-quoted.
+    The second half of the file operations' write direction and the elevated one:
+      writing under ``/etc`` needs root, so the request is flagged ``sudo=True`` and the whole
+      sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the
+      first command of the ``&&`` chain and leave the cleanup running as the login
+      user, whereas ``sudo sh -c '...'`` runs every step as root. The sequence creates the
+      destination directory (``mkdir -p`` -- a drop-in's ``<unit>.d`` or the all-users user unit
+      tree may not exist yet), copies the spooled content over the target file, chmods
+      it ``0644`` and removes the whole sha1-derived ``/tmp`` spool directory -- the
+      ``DnfRepoInstallCommand`` pattern. All paths are shell-quoted.
+
+    Yielded by [`dropin`][reemote.modules.systemd.systemd.dropin] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where SystemdFileUploadCommand wrote the content
@@ -2385,11 +2706,16 @@ class SystemdFileInstallCommand(Command):
 class SystemdFileRemoveCommand(Command):
     """``rm -f <path>``: delete a systemd config file.
 
-    The removal mutation ``dropin``/``tmpfiles``/``sysusers``/``timer`` yield for
-    ``present=False``, only when the ``_SystemdConfFile`` fact reports the file
-    present. ``rm -f`` tolerates an absent path, and deleting under ``/etc``
-    needs root, so flag the request ``sudo=True`` (or ``su=True``). The path is
-    shell-quoted.
+    The removal mutation ``dropin``/``tmpfiles``/``sysusers``/``timer`` yield for ``present=False``, only when
+      the ``_SystemdConfFile`` fact reports the file present. ``rm -f`` tolerates an absent path, and
+      deleting under ``/etc`` needs root, so flag the request ``sudo=True`` (or ``su=True``). The
+      path is shell-quoted.
+
+    Yielded by [`dropin`][reemote.modules.systemd.systemd.dropin] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -2402,10 +2728,15 @@ class SystemdFileRemoveCommand(Command):
 class SystemdTmpfilesCommand(Command):
     """``systemd-tmpfiles --create <path>``: apply a tmpfiles.d config.
 
-    The apply step ``tmpfiles(present=True)`` yields after writing the config,
-    so the declared files/directories are created immediately rather than at
-    the next boot. Needs root: flag the request ``sudo=True``. The path is
-    shell-quoted.
+    The apply step ``tmpfiles(present=True)`` yields after writing the config, so the declared
+      files/directories are created immediately rather than at the next boot. Needs
+      root: flag the request ``sudo=True``. The path is shell-quoted.
+
+    Yielded by [`tmpfiles`][reemote.modules.systemd.systemd.tmpfiles] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -2418,10 +2749,15 @@ class SystemdTmpfilesCommand(Command):
 class SystemdSysusersCommand(Command):
     """``systemd-sysusers <path>``: apply a sysusers.d config.
 
-    The apply step ``sysusers(present=True)`` yields after writing the config,
-    so the declared users/groups are created immediately rather than at the
-    next boot. Needs root: flag the request ``sudo=True``. The path is
-    shell-quoted.
+    The apply step ``sysusers(present=True)`` yields after writing the config, so the declared
+      users/groups are created immediately rather than at the next boot. Needs root:
+      flag the request ``sudo=True``. The path is shell-quoted.
+
+    Yielded by [`sysusers`][reemote.modules.systemd.systemd.sysusers] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -2447,46 +2783,46 @@ async def dropin(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        unit (str): The unit the drop-in extends (a bare name gets
-            ``.service`` appended, any other systemd suffix is kept).
-        filename (str): The drop-in name; the file is
-            ``/etc/systemd/system/<unit>.d/<filename>.conf`` (or
-            ``/etc/systemd/user/<unit>.d/<filename>.conf`` with ``global_scope``)
-            and ``.conf`` is appended when missing.
-        content (str): The drop-in's text content (the ``[Service]``/...
-            override sections).
-        present (bool, optional): Whether the drop-in file should exist.
-            Defaults to True.
-        daemon_reload (bool | None, optional): Reload the systemd daemon after
-            a write/removal so the change takes effect. ``None`` defaults to
-            True for system scope and False for global scope. Global scope
-            cannot reload a manager, so an explicit True is rejected.
-        restart (bool, optional): Restart the unit after a write so the new
-            drop-in is applied to the running process. Defaults to False.
-        no_block (bool, optional): Add ``--no-block`` to the systemctl commands.
-            Defaults to False.
-        force (bool, optional): Add ``--force`` to the systemctl commands.
-            Defaults to False.
+        unit (str): The unit the drop-in extends (a bare name gets ``.service`` appended,
+            any other systemd suffix is kept).
+        filename (str): The drop-in name; the file is ``/etc/systemd/system/<unit>.d/<filename>.conf`` (or ``/etc/systemd/user/<unit>.d/<filename>.conf`` with
+            ``global_scope``) and ``.conf`` is appended when missing.
+        content (str): The drop-in's text content (the ``[Service]``/... override
+            sections).
+        present (bool, optional): Whether the drop-in file should exist. Defaults to
+            True.
+        daemon_reload (bool | None, optional): Reload the systemd daemon after a
+            write/removal so the change takes effect. ``None`` defaults to True for
+            system scope and False for global scope. Global scope cannot reload a
+            manager, so an explicit True is rejected. Defaults to None.
+        restart (bool, optional): Restart the unit after a write so the new drop-in
+            is applied to the running process. Defaults to False.
+        no_block (bool, optional): Add ``--no-block`` to the systemctl commands. Defaults
+            to False.
+        force (bool, optional): Add ``--force`` to the systemctl commands. Defaults to
+            False.
         global_scope (bool, optional): Manage only the all-users unit-file tree
-            under ``/etc/systemd/user``. No manager reload or restart is emitted;
-            the change takes effect on a subsequent user-manager reload/login.
-            Cannot be combined with ``user_mode``, ``machine`` or ``user_name``.
-            Defaults to False.
+            under ``/etc/systemd/user``. No manager reload or restart is emitted; the change takes
+            effect on a subsequent user-manager reload/login. Cannot be combined with
+            ``user_mode``, ``machine`` or ``user_name``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + elevated install (and, outside global
-            scope, daemon-reload / restart) when the content differs, or a
-            removal (+ daemon-reload outside global scope) when ``present=False``
-            and the file exists.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool transfer + elevated install (and, outside global scope, daemon-reload /
+      restart) when the content differs, or a removal (+ daemon-reload outside global
+      scope) when ``present=False`` and the file exists.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SystemdFileUploadCommand``, ``SystemdFileInstallCommand``, ``SystemdFileRemoveCommand``, ``SystemctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -2524,6 +2860,16 @@ async def dropin(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_SystemdConfFile``.
+        Early-return gates skip yielding when ``not present`` or ``current == content`` or ``current is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``SystemdFileUploadCommand`` then ``SystemdFileInstallCommand`` then ``SystemdFileRemoveCommand``
+          then ``SystemctlCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original. Idempotent through ``_SystemdConfFile`` (the
@@ -2599,27 +2945,30 @@ async def tmpfiles(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        filename (str): The config name; the file is ``/etc/tmpfiles.d/<filename>.conf``
-            and ``.conf`` is appended when missing.
+        filename (str): The config name; the file is ``/etc/tmpfiles.d/<filename>.conf`` and ``.conf`` is appended
+            when missing.
         content (str): The tmpfiles.d text content (the type/path/mode/... rows).
-        present (bool, optional): Whether the config file should exist.
-            Defaults to True.
+        present (bool, optional): Whether the config file should exist. Defaults to
+            True.
         global_scope (bool, optional): Unsupported; tmpfiles.d configuration is
             system-scope only. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + elevated install + ``systemd-tmpfiles
-            --create`` when the content differs, or a removal when
-            ``present=False`` and the file exists.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool transfer + elevated install + ``systemd-tmpfiles --create`` when the content differs, or a
+      removal when ``present=False`` and the file exists.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SystemdFileUploadCommand``, ``SystemdFileInstallCommand``, ``SystemdTmpfilesCommand``, ``SystemdFileRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -2643,6 +2992,16 @@ async def tmpfiles(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_SystemdConfFile``.
+        Early-return gates skip yielding when ``not present`` or ``current == content`` or ``current is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``SystemdFileUploadCommand`` then ``SystemdFileInstallCommand`` then ``SystemdTmpfilesCommand``
+          then ``SystemdFileRemoveCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original. Idempotent through ``_SystemdConfFile``:
@@ -2694,27 +3053,30 @@ async def sysusers(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        filename (str): The config name; the file is ``/etc/sysusers.d/<filename>.conf``
-            and ``.conf`` is appended when missing.
+        filename (str): The config name; the file is ``/etc/sysusers.d/<filename>.conf`` and ``.conf`` is appended
+            when missing.
         content (str): The sysusers.d text content (the type/name/id/... rows).
-        present (bool, optional): Whether the config file should exist.
-            Defaults to True.
+        present (bool, optional): Whether the config file should exist. Defaults to
+            True.
         global_scope (bool, optional): Unsupported; sysusers.d configuration is
             system-scope only. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + elevated install + ``systemd-sysusers``
-            when the content differs, or a removal when ``present=False`` and
-            the file exists.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool transfer + elevated install + ``systemd-sysusers`` when the content differs, or a
+      removal when ``present=False`` and the file exists.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SystemdFileUploadCommand``, ``SystemdFileInstallCommand``, ``SystemdSysusersCommand``, ``SystemdFileRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -2739,6 +3101,16 @@ async def sysusers(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_SystemdConfFile``.
+        Early-return gates skip yielding when ``not present`` or ``current == content`` or ``current is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``SystemdFileUploadCommand`` then ``SystemdFileInstallCommand`` then ``SystemdSysusersCommand``
+          then ``SystemdFileRemoveCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original. Idempotent through ``_SystemdConfFile``:
@@ -2783,7 +3155,15 @@ async def sysusers(
 
 
 def _timer_unit_name(unit: str) -> str:
-    """Normalize a timer name to a validated ``.timer`` unit name."""
+    """Normalize a timer name to a validated ``.timer`` unit name.
+
+    Args:
+        unit (str): The ``unit`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if not isinstance(unit, str):
         raise TypeError("unit must be a string")
     if not unit:
@@ -2800,7 +3180,16 @@ def _timer_unit_name(unit: str) -> str:
 
 
 def _single_line(value: str, field: str) -> str:
-    """Validate one rendered unit-file field value without line breaks."""
+    """Validate one rendered unit-file field value without line breaks.
+
+    Args:
+        value (str): The ``value`` parameter.
+        field (str): The ``field`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if not isinstance(value, str):
         raise TypeError(f"{field} must be a string")
     if any(char in value for char in "\r\n\x00"):
@@ -2818,7 +3207,17 @@ def _render_timer(
     persistent: bool,
     description: str | None,
 ) -> str:
-    """Render a [Timer] unit file from its typed fields."""
+    """Render a [Timer] unit file from its typed fields.
+
+    Args:
+        on_calendar (str | tuple[str, ...]): The ``on_calendar`` parameter.
+        persistent (bool): The ``persistent`` parameter.
+        description (str | None): The ``description`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if not isinstance(persistent, bool):
         raise TypeError("persistent must be a bool")
     if isinstance(on_calendar, str):
@@ -2861,48 +3260,48 @@ async def timer(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        unit (str): The timer unit name (``backup`` gets ``.timer`` appended;
-            an explicit ``.timer`` suffix is kept, any other systemd suffix is
-            rejected).
-        on_calendar (str | tuple[str, ...] | None, optional): The systemd
-            calendar expression, or a tuple of expressions rendered as one
-            ``OnCalendar=`` line each. Required when ``present=True``; ignored
-            when ``present=False``. Defaults to None.
+        unit (str): The timer unit name (``backup`` gets ``.timer`` appended; an explicit
+            ``.timer`` suffix is kept, any other systemd suffix is rejected).
+        on_calendar (str | tuple[str, ...] | None, optional): The systemd calendar
+            expression, or a tuple of expressions rendered as one ``OnCalendar=`` line each.
+            Required when ``present=True``; ignored when ``present=False``. Defaults to None.
         persistent (bool, optional): Whether missed runs are caught up after
-            downtime (``Persistent=true`` or ``Persistent=false``). Defaults
-            to False.
-        description (str | None, optional): Optional single-line ``[Unit]``
-            ``Description=`` value. Defaults to None (no ``[Unit]`` section).
-        present (bool, optional): Whether the timer unit file should exist.
-            Defaults to True.
-        daemon_reload (bool | None, optional): Reload the systemd daemon after
-            a write/removal so the change takes effect. ``None`` defaults to
-            True for system scope and False for global scope. Global scope
-            cannot reload a manager, so an explicit True is rejected.
-        no_block (bool, optional): Add ``--no-block`` to the chained
-            systemctl command. Defaults to False.
-        force (bool, optional): Add ``--force`` to the chained systemctl
-            command. Defaults to False.
+            downtime (``Persistent=true`` or ``Persistent=false``). Defaults to False.
+        description (str | None, optional): Optional single-line ``[Unit]`` ``Description=``
+            value. Defaults to None.
+        present (bool, optional): Whether the timer unit file should exist. Defaults
+            to True.
+        daemon_reload (bool | None, optional): Reload the systemd daemon after a
+            write/removal so the change takes effect. ``None`` defaults to True for
+            system scope and False for global scope. Global scope cannot reload a
+            manager, so an explicit True is rejected. Defaults to None.
+        no_block (bool, optional): Add ``--no-block`` to the chained systemctl command.
+            Defaults to False.
+        force (bool, optional): Add ``--force`` to the chained systemctl command.
+            Defaults to False.
         global_scope (bool, optional): Manage only the all-users unit-file tree
-            under ``/etc/systemd/user``. No manager reload is emitted; the
-            change takes effect on a subsequent user-manager reload/login.
-            Cannot be combined with ``user_mode``, ``machine`` or
-            ``user_name``. Defaults to False.
+            under ``/etc/systemd/user``. No manager reload is emitted; the change takes effect on a
+            subsequent user-manager reload/login. Cannot be combined with ``user_mode``,
+            ``machine`` or ``user_name``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + elevated install (and, outside global
-            scope, daemon-reload) when the rendered unit file differs, or a
-            removal (+ daemon-reload outside global scope) when
-            ``present=False`` and the file exists.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool transfer + elevated install (and, outside global scope, daemon-reload)
+      when the rendered unit file differs, or a removal (+ daemon-reload outside global
+      scope) when ``present=False`` and the file exists.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SystemdFileUploadCommand``, ``SystemdFileInstallCommand``, ``SystemdFileRemoveCommand``, ``SystemctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -2937,6 +3336,16 @@ async def timer(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_SystemdConfFile``.
+        Early-return gates skip yielding when ``not present`` or ``current == content`` or ``current is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``SystemdFileUploadCommand`` then ``SystemdFileInstallCommand`` then ``SystemdFileRemoveCommand``
+          then ``SystemctlCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original. The unit file is rendered from typed ``on_calendar``
@@ -3021,37 +3430,45 @@ async def preset(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        unit (str | None, optional): The unit to preset (a bare name gets
-            ``.service`` appended). Required unless ``all_units=True``.
-            Defaults to None.
-        all_units (bool, optional): Apply presets to every unit
-            (``systemctl preset-all``) instead of a single unit. Defaults to
-            False.
-        user_mode (bool, optional): Use the per-user systemd manager
-            (``systemctl --user``). Defaults to False.
+        unit (str | None, optional): The unit to preset (a bare name gets ``.service``
+            appended). Required unless ``all_units=True``. Defaults to None.
+        all_units (bool, optional): Apply presets to every unit (``systemctl preset-all``) instead of
+            a single unit. Defaults to False.
+        user_mode (bool, optional): Use the per-user systemd manager (``systemctl --user``).
+            Defaults to False.
         machine (str | None, optional): Connect to a named machine's systemd
             (``--machine=<machine>``). Defaults to None.
-        user_name (str | None, optional): Connect to a specific user's
-            systemd session. Defaults to None.
+        user_name (str | None, optional): Connect to a specific user's systemd
+            session. Defaults to None.
         no_block (bool, optional): Add ``--no-block``. Defaults to False.
         force (bool, optional): Add ``--force``. Defaults to False.
-        global_scope (bool, optional): Use ``systemctl --global`` for the
-            all-users unit-file preset policy. Cannot be combined with
-            ``user_mode``, ``machine`` or ``user_name``. Defaults to False.
+        global_scope (bool, optional): Use ``systemctl --global`` for the all-users unit-file
+            preset policy. Cannot be combined with ``user_mode``, ``machine`` or ``user_name``. Defaults
+            to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A ``systemctl preset <unit>`` command only when the unit's
-            state differs from its preset policy, or a stateless
-            ``systemctl preset-all`` when ``all_units=True``.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    systemctl preset-all
+    systemctl --user
+    systemctl --global
+    systemctl preset <unit>
     ```
 
+    A ``systemctl preset <unit>`` command only when the unit's state differs from its preset policy, or a
+      stateless ``systemctl preset-all`` when ``all_units=True``.
+
+    Descriptor types yielded on changes: ``SystemctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, systemd
 
@@ -3068,6 +3485,17 @@ async def preset(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SystemdUnitFiles`][reemote.modules.systemd.systemd.SystemdUnitFiles].
+        Early-return gates skip yielding when ``all_units`` or ``entry is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``preset-all``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SystemctlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original. ``all_units=True`` is stateless and non-idempotent

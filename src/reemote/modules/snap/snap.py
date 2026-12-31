@@ -20,7 +20,6 @@
 # an ``OpContext``, await facts, set ``ctx.changed``/``ctx.reason``, and yield command
 # descriptors; they never touch the host directly.
 
-
 import json
 import re
 import shlex
@@ -34,7 +33,11 @@ from ...hosts import CommandError, Host
 
 
 def _compact_json(value: Any) -> str:
-    """Render a JSON value deterministically for fact/request comparison."""
+    """Render a JSON value deterministically for fact/request comparison.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
@@ -48,20 +51,38 @@ _EMPTY_CONFIG_RE = re.compile(
 
 
 class SnapPackageInfo(TypedDict):
-    """
+    """``SnapPackageInfo`` response fields.
+
+    Returned by [`SnapPackage`][reemote.modules.snap.snap.SnapPackage].
+
     Attributes:
-        name: The snap's name (the ``name:`` field), e.g. ``"lxd"``.
-        publisher: The publisher as snap prints it, verification glyph
-            included (``"Canonical✓"``, ``"Canonical**"``); ``""`` when the
-            package reports none.
-        snap_id: The snap's store id (the ``snap-id:`` field); ``""`` when
+        name (str): The snap's name (the ``name:`` field), e.g. ``"lxd"``.
+        publisher (str): The publisher as snap prints it, verification glyph
+            included (``"Canonical✓"``, ``"Canonical**"``); ``""`` when the package reports none.
+        snap_id (str): The snap's store id (the ``snap-id:`` field); ``""`` when snap
+            prints none.
+        channel (str): The tracked channel read from the ``tracking:`` row as ``<track>/<risk>``
+            (``"4.0/stable"``, ``"latest/stable"``); the branch (a trailing ``/ubuntu-20.04``) is dropped. ``""`` when
             snap prints none.
-        channel: The tracked channel read from the ``tracking:`` row as
-            ``<track>/<risk>`` (``"4.0/stable"``, ``"latest/stable"``); the
-            branch (a trailing ``/ubuntu-20.04``) is dropped. ``""`` when
-            snap prints none.
-        version: The installed version read from the ``installed:`` row
-            (``"4.0.9-8e2046b"``); ``""`` when snap prints none.
+        version (str): The installed version read from the ``installed:`` row (``"4.0.9-8e2046b"``);
+            ``""`` when snap prints none.
+
+    Note: Implementation details
+        One snap package's identity ([`SnapPackage`][reemote.modules.snap.snap.SnapPackage]'s entry). The bare singular [`SnapPackage`][reemote.modules.snap.snap.SnapPackage] slot
+          is taken by the fact class, so the entry carries the ``Info`` suffix (the
+          ``ApkPackageInfo`` / ``DebPackageInfo`` / ``RpmPackageInfo`` convention).
+
+        A TypedDict rather than a class instance: the answer is an ordinary dict, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly. The
+          ``snap_id`` field renames the hyphenated ``snap-id`` key onto a valid identifier (the
+          same label-to-key normalization ``ApkPackageInfo`` makes of apk's ``webpage``/``installed size``
+          headers).
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One snap package's identity (``SnapPackage``'s entry). The bare
@@ -84,7 +105,9 @@ class SnapPackageInfo(TypedDict):
 
 
 class SnapPackage:
-    """Detailed information about one installed snap package, as a ``SnapPackageInfo``.
+    """Detailed information about one installed snap package, as a [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo].
+
+    Pass ``package`` to ``process`` (``ctx.facts.get(SnapPackage, <package>)``).
 
     **Commands:**
 
@@ -94,16 +117,38 @@ class SnapPackage:
 
     **Returns:**
 
-    ```python
-    SnapPackageInfo | None
-    ```
+    [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo] | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``snap info <package>`` prints a block of labelled rows; the five tracked ones become one
+          [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo] (for example ``{"name": "lxd", "publisher": "Canonical✓", "snap_id": "J60k4JY0HppjwOjW8dZdYc8obXKxujRu", "channel": "4.0/stable", "version": "4.0.9-8e2046b"}``). The regexes are applied to the raw line
+          (``re.match``), so only the top-level, unindented field rows are read: the indented
+          ``channels:`` table, the multi-line ``description: |`` body, the ``commands:``/``services:`` lists and the
+          ``refresh-date:``/``store-url:`` rows never match. The ``channel`` is projected from ``tracking:`` down
+          to ``<track>/<risk>`` (``4.0/stable/ubuntu-20.04`` -> ``"4.0/stable"``) and the ``version`` from ``installed:`` to the
+          leading version token (``4.0.9-8e2046b (22753) 71MB -`` -> ``"4.0.9-8e2046b"``), via the narrowed capture groups.
+        Two deliberate design choices. Rather than gating on ``snap`` existing, the
+          command is wrapped in ``2>/dev/null || true``: a snap absent from the store -- or a host
+          without ``snap`` -- prints nothing to stdout (the ``error: no snap found ...`` line goes to stderr,
+          suppressed) and exits non-zero, so the guard reads as empty output rather than
+          raising ``CommandNotFoundError``. A snap that exists in the store but is NOT installed still
+          prints its store metadata (name/publisher/snap-id and the channels table) and
+          exits zero, so presence cannot be keyed on empty output: ``parse`` keys it on
+          the ``installed:`` row, which only an installed snap carries. Instead of an
+          empty-dict default (``{}``), reemote reports ``None`` -- the
+          ``ApkPackage``/``DebPackage``/``RpmPackage`` None-on-absent convention, so a caller tests
+          ``info is not None``. A present package whose optional field is simply absent reads that
+          field as its empty-string default, keeping the entry's five keys always
+          present. The package name is ``shlex``-quoted, so a caller-supplied name cannot
+          break out of the argument. : The five tracked ``snap info`` rows, each result key
+          mapped to the : regex that reads its value from the raw line (``snap_id`` : reads
+          the ``snap-id:`` row, ``channel`` the ``tracking:`` row and : ``version`` the ``installed:`` row).
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # ``snap info <package>`` prints a block of labelled rows; the five
@@ -154,32 +199,28 @@ class SnapPackage:
     def command(cls, package: str) -> str:
         """Shell reporting ``package``'s identity over SSH.
 
-        ``snap info <package>`` prints the package's labelled field rows. The
-        ``package`` argument is ``shlex``-quoted, and the ``2>/dev/null ||
-        true`` tail swallows the non-zero exit a snap absent from the store (or
-        a host without ``snap``) produces, so nothing reaches stdout. A snap
-        that exists in the store but is not installed still prints its store
-        metadata, so ``process`` keys presence on the ``installed:`` row rather
-        than on empty output -- the ``DebPackage`` tolerance rather than a
-        command-existence gate and an empty-dict answer.
+        ``snap info <package>`` prints the package's labelled field rows. The ``package`` argument is
+          ``shlex``-quoted, and the ``2>/dev/null || true`` tail swallows the non-zero exit a snap absent from
+          the store (or a host without ``snap``) produces, so nothing reaches stdout. A snap
+          that exists in the store but is not installed still prints its store metadata, so
+          ``process`` keys presence on the ``installed:`` row rather than on empty output -- the
+          ``DebPackage`` tolerance rather than a command-existence gate and an empty-dict answer.
         """
         return f"snap info {shlex.quote(package)} 2>/dev/null || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> SnapPackageInfo | None:
-        """Parse ``snap info`` field rows into a ``SnapPackageInfo``.
+        """Parse ``snap info`` field rows into a [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo].
 
-        Each raw line is matched against every tracked regex; a match writes
-        its capture group into the corresponding field (the ``channel`` and
-        ``version`` groups are the narrowed ``<track>/<risk>`` and version
-        tokens, the others the whole rest of the line). Fields never matched
-        keep their empty-string default. Returns ``None`` unless the
-        ``installed:`` row matched -- the presence marker. ``snap info``
-        prints store metadata (``name``/``publisher``/``snap-id`` and the
-        ``channels`` table) for any snap in the store, installed or not, so
-        only the ``installed:`` row separates an installed snap from a
-        store-only one; a snap absent from the store prints nothing (the
-        command's ``|| true`` guard). Pure and testable.
+        Each raw line is matched against every tracked regex; a match writes its capture
+          group into the corresponding field (the ``channel`` and ``version`` groups are the
+          narrowed ``<track>/<risk>`` and version tokens, the others the whole rest of the line).
+          Fields never matched keep their empty-string default. Returns ``None`` unless the
+          ``installed:`` row matched -- the presence marker. ``snap info`` prints store metadata
+          (``name``/``publisher``/``snap-id`` and the ``channels`` table) for any snap in the store,
+          installed or not, so only the ``installed:`` row separates an installed snap from a
+          store-only one; a snap absent from the store prints nothing (the command's
+          ``|| true`` guard). Pure and testable.
         """
         data: SnapPackageInfo = {
             "name": "",
@@ -228,16 +269,36 @@ class SnapPackages:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``snap list`` prints a table whose first line is the ``Name Version Rev Tracking Publisher Notes`` header, so the header
+          is discarded and each remaining row contributes its leading
+          whitespace-delimited token -- the ``Name`` column. The answer is a bare list of
+          names, kept as that ``list[str]`` scalar-list shape (the same exception ``Ipv4Addrs`` and
+          the sibling ``PermissiveDomains`` make: the answer is a list of scalars, not record dicts,
+          so there is no field to wrap in an entry TypedDict). Names come back in
+          ``snap list``'s own listing order, deduplicated at their first occurrence (snap
+          never repeats a name, so the dedup is a defensive no-op), and a blank body
+          line -- which a naive ``split()[0]`` would raise on -- is skipped rather than crash
+          ``parse``.
+        One deliberate choice, shared with the sibling [`SnapPackage`][reemote.modules.snap.snap.SnapPackage]. Rather than gating on
+          ``snap`` existing, the command is wrapped in ``2>/dev/null || true``: a host without ``snap``
+          exits non-zero, so the guard reads as empty output rather than raising
+          ``CommandNotFoundError``. An empty list (``[]``) is the answer for a host with nothing
+          installed; reemote keeps that empty list for both the nothing-installed and
+          the no-``snap``-binary cases, so a caller tests ``if packages:`` and never sees the
+          tool's absence as an error.
+        Seam note: ``process`` reads the *same* ``snap_package_info`` store the sibling [`SnapPackage`][reemote.modules.snap.snap.SnapPackage] and the
+          [`snap.package`][reemote.modules.snap.snap.package] mutators edit, projecting its keys -- the installed names -- rather
+          than owning a parallel list the mutators would have to keep in sync (the
+          [`apt.AptPackages`][reemote.modules.apt.apt.AptPackages]/``apt_packages`` projection). The name set is therefore never inconsistent
+          between the two facts on a simulated host.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``snap list`` prints a table
@@ -280,11 +341,10 @@ class SnapPackages:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``snap list`` rows into installed snap names.
 
-        The first line is the table header and is discarded; every
-        remaining non-blank row yields its leading token, the ``Name``
-        column, in listing order with duplicates dropped. Empty output --
-        nothing installed, or the guarded command on a host without
-        ``snap`` -- reads as ``[]``. Pure and testable.
+        The first line is the table header and is discarded; every remaining non-blank row
+          yields its leading token, the ``Name`` column, in listing order with duplicates
+          dropped. Empty output -- nothing installed, or the guarded command on a host
+          without ``snap`` -- reads as ``[]``. Pure and testable.
         """
         names: list[str] = []
         for raw in list(output)[1:]:
@@ -316,6 +376,8 @@ class SnapPackages:
 class SnapOptions:
     """The configuration of one snap, or snapd's system configuration.
 
+    Pass ``package`` to ``process`` (``ctx.facts.get(SnapOptions, <package>)``).
+
     **Commands:**
 
     ```bash
@@ -324,37 +386,34 @@ class SnapOptions:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    Nested JSON objects are flattened to dotted keys. JSON scalar values are
-    converted with ``str``; arrays become compact JSON strings with sorted object
-    keys so semantically equal arrays compare consistently. A snap with no
-    configuration, an absent snap, or a host without ``snap`` reads as ``{}``.
-    ``package="system"`` reads snapd's global configuration namespace. A
-    login-user read denied by snapd is re-read with the host's selected privilege
-    method, so configuration stays idempotent on hosts where only root can read
-    it. Other non-zero exits raise ``CommandError`` instead of masquerading as an
-    empty namespace.
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+        TypeError: When an argument has an unsupported type.
+        ValueError: When an argument value or host response fails validation.
+        CommandError: When a yielded command exits with a non-zero status.
 
-    **Raises:**
-
-    ```python
-    CommandError, HostConnectionError, PrivilegeError, PrivilegeUnavailableError,
-    TypeError, ValueError
-    ```
-
+    Note: Implementation details
+        Transport uses ``run_shell_result`` transport, retrying through ``run_shell_privileged_auto`` when the read is denied. ``parse`` works by matching rows with ``_EMPTY_CONFIG_RE``,
+          decoding JSON output with ``json.loads``, returning ``{}`` when input is empty or
+          unmatched.
     """
 
     @classmethod
     def command(cls, package: str) -> str:
-        """Shell reading the configuration JSON document for ``package``."""
+        """Shell reading the configuration JSON document for ``package``.
+
+        """
         return f"snap get -d {shlex.quote(package)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
-        """Parse ``snap get`` JSON into a flat string-valued mapping."""
+        """Parse ``snap get`` JSON into a flat string-valued mapping.
+
+        """
         text = "\n".join(output).strip()
         if (
             not text
@@ -421,14 +480,19 @@ class SnapOptions:
 class SnapInstallCommand(Command):
     """``snap install [--classic] <packages> --channel=<channel>``: install snaps.
 
-    The ``present=True`` direction of ``snap.package``, rendered in the
-    exact token order snap expects -- the confinement flag between the verb
-    and the names, the channel option last. ``classic`` adds snap's ``--classic`` flag
-    (confine-free access to system resources, the shape most non-store snaps
-    need); it belongs to ``install`` only, so ``SnapRefreshCommand`` carries no
-    such field. The package names and the channel are shell-quoted, so a
-    metacharacter can never reach the remote shell unescaped -- a normal
-    channel like ``latest/stable`` quotes to itself and renders verbatim.
+    The ``present=True`` direction of [`snap.package`][reemote.modules.snap.snap.package], rendered in the exact token order snap expects
+      -- the confinement flag between the verb and the names, the channel option last.
+      ``classic`` adds snap's ``--classic`` flag (confine-free access to system resources, the
+      shape most non-store snaps need); it belongs to ``install`` only, so ``SnapRefreshCommand`` carries
+      no such field. The package names and the channel are shell-quoted, so a
+      metacharacter can never reach the remote shell unescaped -- a normal channel like
+      ``latest/stable`` quotes to itself and renders verbatim.
+
+    Yielded by [`package`][reemote.modules.snap.snap.package] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``channel``, ``classic``.
     """
 
     packages: tuple[str, ...]
@@ -447,12 +511,17 @@ class SnapInstallCommand(Command):
 class SnapRefreshCommand(Command):
     """``snap refresh <packages> --channel=<channel>``: switch the tracked channel.
 
-    The channel-change path of ``snap.package`` (the ``snap refresh``
-    branch): yielded for an already-installed snap whose tracked ``channel``
-    differs from the requested one. snap has no separate "switch channel"
-    verb -- a ``refresh`` carrying ``--channel`` is what moves an installed
-    snap between channels -- so the descriptor names the tool's own verb. The
-    names and the channel are shell-quoted as on ``SnapInstallCommand``.
+    The channel-change path of [`snap.package`][reemote.modules.snap.snap.package] (the ``snap refresh`` branch): yielded for an
+      already-installed snap whose tracked ``channel`` differs from the requested one. snap
+      has no separate "switch channel" verb -- a ``refresh`` carrying ``--channel`` is what moves
+      an installed snap between channels -- so the descriptor names the tool's own verb.
+      The names and the channel are shell-quoted as on ``SnapInstallCommand``.
+
+    Yielded by [`package`][reemote.modules.snap.snap.package] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``channel``.
     """
 
     packages: tuple[str, ...]
@@ -467,9 +536,15 @@ class SnapRefreshCommand(Command):
 class SnapRemoveCommand(Command):
     """``snap remove <packages>``: remove snaps.
 
-    The ``present=False`` direction of ``snap.package`` (the bare
-    ``snap remove`` command). snap takes no channel or confinement flag when
-    removing, so this descriptor carries the names alone, shell-quoted.
+    The ``present=False`` direction of [`snap.package`][reemote.modules.snap.snap.package] (the bare ``snap remove`` command). snap takes no channel
+      or confinement flag when removing, so this descriptor carries the names alone,
+      shell-quoted.
+
+    Yielded by [`package`][reemote.modules.snap.snap.package] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``.
     """
 
     packages: tuple[str, ...]
@@ -483,10 +558,16 @@ class SnapRemoveCommand(Command):
 class SnapOptionsSetCommand(Command):
     """``snap set -s <package> key=value ...``: update snap configuration.
 
-    ``-s`` forces string storage, so JSON-looking values such as ``true``,
-    ``false``, and ``null`` round-trip without changing type. Both the
-    namespace and every assignment are shell-quoted. ``system`` is passed
-    through unchanged, selecting snapd's global configuration namespace.
+    ``-s`` forces string storage, so JSON-looking values such as ``true``, ``false``,
+      and ``null`` round-trip without changing type. Both the namespace and every
+      assignment are shell-quoted. ``system`` is passed through unchanged, selecting
+      snapd's global configuration namespace.
+
+    Yielded by [`options`][reemote.modules.snap.snap.options] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``package``, ``options``.
     """
 
     package: str
@@ -509,28 +590,31 @@ async def package(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional): Snaps
-            to ensure. Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. Defaults to None.
-        channel (str, optional): The tracking channel to install on or switch
-            an installed snap to. Defaults to ``"latest/stable"``.
-        classic (bool, optional): Whether to install with ``--classic``
-            confinement (access to system resources like traditional packages).
-            Applies to the install direction only. Defaults to False.
-        present (bool, optional): Whether the snaps should be installed.
-            Defaults to True.
+        packages (str | list[str] | tuple[str, ...] | None, optional): Snaps to
+            ensure. Prefer tuples when building requests via ``op()``, since ``OperationRequest``
+            kwargs must stay hashable. Defaults to None.
+        channel (str, optional): The tracking channel to install on or switch an
+            installed snap to. Defaults to 'latest/stable'.
+        classic (bool, optional): Whether to install with ``--classic`` confinement
+            (access to system resources like traditional packages). Applies to the
+            install direction only. Defaults to False.
+        present (bool, optional): Whether the snaps should be installed. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated snap package commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated snap package commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``SnapInstallCommand``, ``SnapRefreshCommand``, ``SnapRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, snap
 
@@ -570,6 +654,18 @@ async def package(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SnapPackage`][reemote.modules.snap.snap.SnapPackage].
+        Early-return gates skip yielding when ``not requested`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``no packages requested``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SnapInstallCommand`` then ``SnapRefreshCommand`` then ``SnapRemoveCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # Install, remove or re-channel snap packages, idempotently.
@@ -653,7 +749,14 @@ async def package(
 
 
 def _parse_option(option: str) -> tuple[str | None, str, str]:
-    """Split one ``[snap:]key=value`` assignment into its three parts."""
+    """Split one ``[snap:]key=value`` assignment into its three parts.
+
+    Args:
+        option (str): The ``option`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     match = re.fullmatch(
         r"(?:(?P<snap>[^:=\s]+):)?(?P<key>[^=:\s][^=:]*)=(?P<value>.*)", option
     )
@@ -680,34 +783,38 @@ async def options(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...]): Snap names to configure.
-            Use ``"system"`` for snapd's global configuration namespace.
-        options (str | list[str] | tuple[str, ...]): Assignments in
-            ``key=value`` form, applied to every named snap, or
-            ``snap:key=value`` form, applied only to the named snap. Array-valued
-            assignments are canonicalized to compact JSON before comparison.
-            An empty value is snapd's own unset form: ``proxy.http=`` clears the
+        packages (str | list[str] | tuple[str, ...]): Snap names to configure. Use
+            ``"system"`` for snapd's global configuration namespace.
+        options (str | list[str] | tuple[str, ...]): Assignments in ``key=value`` form,
+            applied to every named snap, or ``snap:key=value`` form, applied only to the named
+            snap. Array-valued assignments are canonicalized to compact JSON before
+            comparison. An empty value is snapd's own unset form: ``proxy.http=`` clears the
             option. Prefer tuples when building requests via ``op()``.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One ``snap set -s`` command per namespace whose values differ.
+    **Commands yielded:**
 
-    .. note::
-        A write to ``system`` configures snapd itself rather than one snap, so it
-        changes how every later store transaction on the host reaches the store --
-        a placeholder proxy there fails unrelated installs with
-        ``proxyconnect tcp: ... no such host``. Reverse such a write in the same
-        deploy, or in the teardown that follows it.
+    ```bash
+        snap set -s <package> <key>=<value> ...
+        ```
 
-    **Raises:**
+        One ``snap set -s`` command per namespace whose values differ.
 
-    ```python
-    CommandError, HostConnectionError, PrivilegeError, PrivilegeUnavailableError,
-    TypeError, ValueError
-    ```
+        A write to ``system`` configures snapd itself rather than one snap, so it changes
+        how every later store transaction on the host reaches the store -- a placeholder
+        proxy there fails unrelated installs with ``proxyconnect tcp: ... no such host``.
+        Reverse such a write in the same deploy, or in the teardown that follows it.
+
+    Descriptor types yielded on changes: ``SnapOptionsSetCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, snap
 
@@ -752,6 +859,17 @@ async def options(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SnapOptions`][reemote.modules.snap.snap.SnapOptions].
+        Early-return gates skip yielding when ``not requested_packages`` or ``not requested_options`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``no packages requested``; ``no options requested``), and
+          ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SnapOptionsSetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The caller is responsible for installing ordinary snaps first; ``system``

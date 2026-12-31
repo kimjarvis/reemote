@@ -3,48 +3,30 @@
 
 # """The ``gpg`` module: facts and operations in one source.
 #
-# Fact side: ``GpgKey``, the keys held in one key file on the target host,
-# parsed from ``gpg --with-colons`` into plain ``GpgKeyInfo`` TypedDict-shaped
-# dicts, ``GpgKeyrings``, every keyring file found under given directories
-# with its format and the keys it holds (``GpgKeyring`` TypedDict-shaped
-# dicts), ``GpgKeys``, the public keys in the executing user's keychain (or
-# one explicit keyring file), and ``GpgSecretKeys``, the secret keys in that
-# keychain -- all sharing the ``GpgKeyInfo`` entry shape and the
-# ``_parse_key_records`` colon-record parser. Beside those ports live three
-# reemote originals: ``GpgTrust``, the
-# ownertrust assignments read from ``gpg --export-ownertrust`` into
-# ``GpgKeyTrust`` entries, ``GpgKeyDetails``, one key's full metadata read
-# from a targeted ``gpg --list-keys`` into a ``GpgKeyMetadata`` dict (None
-# when the key is absent), and ``GpgVerify``, a read-only signature check
-# read from ``gpg --status-fd 1 --verify`` into a ``GpgVerification`` dict.
-# Like every fact they are phase-unaware: their ``process`` coroutines just
-# gather the raw value.
+# Fact side: ``GpgKey``, the keys held in one key file on the target host, parsed from
+# ``gpg --with-colons`` into plain ``GpgKeyInfo`` TypedDict-shaped dicts,
+# ``GpgKeyrings``, every keyring file found under given directories with its format and
+# the keys it holds (``GpgKeyring`` TypedDict-shaped dicts), ``GpgKeys``, the public
+# keys in the executing user's keychain (or one explicit keyring file), and
+# ``GpgSecretKeys``, the secret keys in that keychain -- all sharing the ``GpgKeyInfo``
+# entry shape and the ``_parse_key_records`` colon-record parser. Like every fact they
+# are phase-unaware: their ``process`` coroutines just gather the raw value.
 #
 # Operation side: ``gpg.key`` plus the typed command descriptors it yields
 # (``GpgKeyUploadCommand``/``GpgKeyInstallCommand`` for the install half,
-# ``GpgKeyRemoveCommand``/``GpgKeyDeleteKeysCommand``/``GpgKeyEmptyCleanupCommand``
-# for the removal half) and ``gpg.dearmor`` (``GpgDearmorCommand``).
-# ``gpg.key`` installs and removes keyring files from stream-only sources: a GPG
-# key stream is spooled over scp and installed as a keyring file (dearmored
-# on the target when the content is ASCII-armored), idempotent on the
-# destination's existence (or, with ``keyid``, on the in-namespace
-# ``GpgKeyrings`` fact); ``present=False`` removes a whole keyring file or
-# selectively deletes keys from keyrings, pruning emptied binary keyrings.
-# Its ``keyserver`` fetch, URL download and ``mode`` parameter are
-# deliberately dropped (0644 is fixed). ``gpg.dearmor`` converts an
-# armored key file already on the target host
-# to binary form, deliberately stateless (always yields). Operations are
-# async generators that receive an ``OpContext``, await facts, set
-# ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never
-# touch the host directly. Beside those ports live six reemote originals
-# covering the key lifecycle in the executing user's default keychain:
-# ``gpg.import_key`` (spool a key stream over scp, ``gpg --import`` it),
-# ``gpg.export_key`` (``gpg --export``/``--export-secret-keys`` to a file),
-# ``gpg.delete_key`` (``gpg --delete-keys``/``--delete-secret-and-public-keys``),
-# ``gpg.gen_key`` (batch ``gpg --gen-key`` without a passphrase),
-# ``gpg.trust`` (set one key's ownertrust via ``--import-ownertrust``) and
-# ``gpg.refresh_keys`` (``gpg --refresh-keys`` from the keyservers).
-# """
+# ``GpgKeyRemoveCommand``/``GpgKeyDeleteKeysCommand``/``GpgKeyEmptyCleanupCommand`` for
+# the removal half) and ``gpg.dearmor`` (``GpgDearmorCommand``). ``gpg.key`` installs
+# and removes keyring files from stream-only sources: a GPG key stream is spooled over
+# scp and installed as a keyring file (dearmored on the target when the content is
+# ASCII-armored), idempotent on the destination's existence (or, with ``keyid``, on the
+# in-namespace ``GpgKeyrings`` fact); ``present=False`` removes a whole keyring file or
+# selectively deletes keys from keyrings, pruning emptied binary keyrings. Its
+# ``keyserver`` fetch, URL download and ``mode`` parameter are deliberately dropped
+# (0644 is fixed). ``gpg.dearmor`` converts an armored key file already on the target
+# host to binary form, deliberately stateless (always yields). Operations are async
+# generators that receive an ``OpContext``, await facts, set
+# ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never touch the
+# host directly. """
 
 import hashlib
 import shlex
@@ -62,24 +44,42 @@ from ...hosts import Host
 
 
 class GpgKeyInfo(TypedDict):
-    """
+    """``GpgKeyInfo`` response fields.
+
+    Returned by [`GpgKey`][reemote.modules.gpg.gpg.GpgKey], [`GpgKeys`][reemote.modules.gpg.gpg.GpgKeys] and [`GpgSecretKeys`][reemote.modules.gpg.gpg.GpgSecretKeys].
+
     Attributes:
-        id: The key id (the last 16 hex digits of the fingerprint), the
+        id (str): The key id (the last 16 hex digits of the fingerprint), the
             identity a colon-record listing names the key under.
-        validity: GPG's validity letter for the key (``-`` unknown,
-            ``f`` fully trusted, ...), exactly as the colon record
-            prints it.
-        length: The key length in bits (e.g. 4096).
-        fingerprint: The full fingerprint, when a ``fpr`` record
-            attached one.
-        uid_hash: The hash of the user id, when a ``uid`` record
-            attached one.
-        uid: The user id string (name, comment and email), when a
-            ``uid`` record attached one.
-        subkeys: The key's subkeys as further ``GpgKeyInfo`` entries
-            (only the last ``sub``/``ssb`` record before the next
-            primary key is kept); present on primary keys, absent on
-            subkey entries.
+        validity (str): GPG's validity letter for the key (``-`` unknown, ``f``
+            fully trusted, ...), exactly as the colon record prints it.
+        length (int): The key length in bits (e.g. 4096).
+        fingerprint (str): The full fingerprint, when a ``fpr`` record attached one;
+            the key may be omitted when the value is absent.
+        uid_hash (str): The hash of the user id, when a ``uid`` record attached one;
+            the key may be omitted when the value is absent.
+        uid (str): The user id string (name, comment and email), when a ``uid``
+            record attached one; the key may be omitted when the value is absent.
+        subkeys (list['GpgKeyInfo']): The key's subkeys as further [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries
+            (only the last ``sub``/``ssb`` record before the next primary key is kept);
+            present on primary keys, absent on subkey entries.
+
+    Note: Implementation details
+        The shared key entry of [`GpgKey`][reemote.modules.gpg.gpg.GpgKey], [`GpgKeys`][reemote.modules.gpg.gpg.GpgKeys], [`GpgSecretKeys`][reemote.modules.gpg.gpg.GpgSecretKeys] and [`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings] -- one shape for
+          every gpg key-listing question, the same fields as apt's ``AptKey`` (whose fact
+          is the APT-flavored projection of the same colon records).
+
+        A TypedDict rather than a class instance: entries are ordinary dicts, so
+          equality against a literal dict works and ``json.dumps`` serializes them directly.
+          The optional fields are NotRequired because a colon-record stream may carry no
+          ``fpr``/``uid`` line for a key, and subkey entries never carry ``subkeys``.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``fingerprint``, ``uid_hash``, ``uid``, ``subkeys``) are
+          only present when the source output reports them.
     """
 
     # The shared key entry of ``GpgKey``, ``GpgKeys``, ``GpgSecretKeys`` and
@@ -109,20 +109,23 @@ def _parse_key_records(
 ) -> list[GpgKeyInfo]:
     """Parse ``gpg --with-colons`` records into key entries.
 
-    The colon-record parser behind the key listings (see
-    GnuPG's doc/DETAILS for the field values): a primary-key record
-    (``pub``, or ``sec`` for a secret listing) starts a new key
-    (``validity``, ``length`` as an int, ``id``), a subkey record (``sub`` /
-    ``ssb``) starts its subkey, and ``fpr``/``uid`` records attach the
-    ``fingerprint``, ``uid_hash`` and ``uid`` to whichever of the two is
-    current. Only the last subkey record before the next primary key is
-    kept. Blank lines and other record types
-    (``tru``, ...) are skipped, and records before the first primary key
-    are ignored. A record that stops short of the field positions read
-    below -- a listing whose output was cut mid-line -- is skipped as well,
-    so a truncated stream still reports every key it carried in full
-    instead of raising. Each key keeps its ``id`` and its subkeys stay a list
-    of their own ``GpgKeyInfo`` entries.
+    The colon-record parser behind the key listings (see GnuPG's doc/DETAILS for the
+      field values): a primary-key record (``pub``, or ``sec`` for a secret listing)
+      starts a new key (``validity``, ``length`` as an int, ``id``), a subkey record (``sub`` /
+      ``ssb``) starts its subkey, and ``fpr``/``uid`` records attach the ``fingerprint``,
+      ``uid_hash`` and ``uid`` to whichever of the two is current. Only the last subkey
+      record before the next primary key is kept. Blank lines and other record types
+      (``tru``, ...) are skipped, and records before the first primary key are ignored.
+      A record that stops short of the field positions read below -- a listing whose
+      output was cut mid-line -- is skipped as well, so a truncated stream still reports
+      every key it carried in full instead of raising. Each key keeps its ``id`` and
+      its subkeys stay a list of their own [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        key_record_type (str, optional): The ``key_record_type`` parameter. Defaults to 'pub'.
+        subkey_record_type (str, optional): The ``subkey_record_type`` parameter. Defaults to
+            'sub'.
     """
     keys: list[GpgKeyInfo] = []
     current_key: GpgKeyInfo | None = None
@@ -188,9 +191,11 @@ def _parse_key_records(
 def _copy_key_entries(entries: Iterable[GpgKeyInfo]) -> list[GpgKeyInfo]:
     """Copy key entries (and their subkey dicts) for a seam read.
 
-    Callers must never mutate simulated state, so every seam returning
-    ``GpgKeyInfo`` entries duplicates each entry dict and its ``subkeys``
-    list of dicts.
+    Callers must never mutate simulated state, so every seam returning [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries
+      duplicates each entry dict and its ``subkeys`` list of dicts.
+
+    Args:
+        entries (Iterable[GpgKeyInfo]): The ``entries`` parameter.
     """
     copies: list[GpgKeyInfo] = []
     for key in entries:
@@ -204,6 +209,8 @@ def _copy_key_entries(entries: Iterable[GpgKeyInfo]) -> list[GpgKeyInfo]:
 class GpgKey:
     """The GPG keys held in one key file on the target host.
 
+    Pass ``src`` to ``process`` (``ctx.facts.get(GpgKey, <src>)``).
+
     **Commands:**
 
     ```bash
@@ -212,16 +219,32 @@ class GpgKey:
 
     **Returns:**
 
-    ```python
-    list[GpgKeyInfo]
-    ```
+    `list[`[`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        ``gpg --with-colons <src>`` reads a key file (ASCII-armored or binary) without importing it, and
+          the colon records parse into [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries, for example::
+        [ { "id": "8D81803C0EBFCD88", "validity": "-", "length": 4096, "subkeys": [
+          {"id": "7EA0A9C3F273FCD8", "validity": "-", "length": 4096}, ], "uid_hash":
+          "", "uid": "Docker Release (CE deb) <docker@docker.com>", }, ]
+        ``src`` is a path on the TARGET host, shlex-quoted. The answer is the list of
+          typed entries, each carrying its ``id`` and its subkeys as a list (the
+          [`apt.AptKeys`][reemote.modules.apt.apt.AptKeys] retyping precedent). A URL branch -- ``(wget -O - <url> || curl -sSLf <url>) | gpg --with-colons`` fetching the key
+          target-side -- is deliberately dropped: a *fact gather* never fetches a URL (a
+          fact is a phase-unaware read, so a mid-gather download would break
+          determinism), so a ``src`` with a URL scheme raises ``ValueError`` (stream the key
+          through [`gpg.key`][reemote.modules.gpg.gpg.key] or [`gpg.import_key`][reemote.modules.gpg.gpg.import_key] instead, then read the installed file). An empty
+          ``src`` raises ``ValueError`` too. There is no command-existence gate on ``gpg``: a
+          missing ``gpg`` exits 127, which ``run_shell`` reports as ``CommandNotFoundError``; a missing or
+          unreadable file exits 2 with empty stdout, which reads as ``[]``.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``gpg --with-colons <src>`` reads a
@@ -260,8 +283,8 @@ class GpgKey:
     def command(cls, src: str) -> str:
         """Shell reading the key file at ``src`` with ``gpg --with-colons``.
 
-        The path is shlex-quoted; an empty path or one carrying a URL
-        scheme raises ``ValueError`` (the URL fetch branch is dropped).
+        The path is shlex-quoted; an empty path or one carrying a URL scheme raises
+          ``ValueError`` (the URL fetch branch is dropped).
         """
         if not src:
             raise ValueError("src must be a non-empty path on the target host")
@@ -274,7 +297,9 @@ class GpgKey:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[GpgKeyInfo]:
-        """Parse ``gpg --with-colons`` records into key entries. Pure and testable."""
+        """Parse ``gpg --with-colons`` records into key entries. Pure and testable.
+
+        """
         return _parse_key_records(output)
 
     @classmethod
@@ -295,15 +320,30 @@ class GpgKey:
 
 
 class GpgKeyring(TypedDict):
-    """
+    """``GpgKeyring`` response fields.
+
+    Returned by [`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings].
+
     Attributes:
-        path: The keyring file's path, exactly as the ``KEYRING:``
-            marker line names it.
-        format: The file's extension lowercased (``gpg``, ``kbx`` or
-            ``asc``), the format label.
-        keys: The keys the file holds, as ``GpgKeyInfo`` entries in
-            listing order; a keyring ``gpg`` could not read contributes
-            no entry at all rather than an empty list.
+        path (str): The keyring file's path, exactly as the ``KEYRING:`` marker line
+            names it.
+        format (str): The file's extension lowercased (``gpg``, ``kbx`` or ``asc``),
+            the format label.
+        keys (list[GpgKeyInfo]): The keys the file holds, as [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries in
+            listing order; a keyring ``gpg`` could not read contributes no entry at all
+            rather than an empty list.
+
+    Note: Implementation details
+        One keyring file ([`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings]' entry), as a plain dict.
+
+        The answer is the list of typed entries, each carrying its ``path`` and its
+          keys as a list (the same retyping as the key entries themselves).
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One keyring file (``GpgKeyrings``' entry), as a plain dict.
@@ -318,26 +358,46 @@ class GpgKeyring(TypedDict):
 
 
 class GpgKeyrings:
-    r"""The GPG keyring files found under given directories, with their keys.
+    """The GPG keyring files found under given directories, with their keys.
+
+    Pass ``directories`` to ``process`` (``ctx.facts.get(GpgKeyrings, <directories>)``).
 
     **Commands:**
 
     ```bash
-    find "<directories>" -type f \( -name '*.gpg' -o -name '*.kbx' \) 2>/dev/null -exec sh -c 'home=$(mktemp -d) || exit; trap "rm -rf \"$home\"" 0; echo "KEYRING:$1"; GNUPGHOME="$home" gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true' _ {} \; ; find "<directories>" -type f -name '*.asc' 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --with-colons "$1" 2>/dev/null || true' _ {} \;
+    find "<directories>" -type f \\( -name '*.gpg' -o -name '*.kbx' \\) 2>/dev/null -exec sh -c 'home=$(mktemp -d) || exit; trap "rm -rf \\"$home\\"" 0; echo "KEYRING:$1"; GNUPGHOME="$home" gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true' _ {} \\; ; find "<directories>" -type f -name '*.asc' 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --with-colons "$1" 2>/dev/null || true' _ {} \\;
     ```
 
     **Returns:**
 
-    ```python
-    list[GpgKeyring]
-    ```
+    `list[`[`GpgKeyring`][reemote.modules.gpg.gpg.GpgKeyring]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        Two ``find`` sweeps list every ``.gpg``/``.kbx`` binary keyring and every ``.asc``
+          armored keyring under ``directories``, each is read with ``gpg --with-colons`` behind a ``KEYRING:``
+          marker line, and each readable file becomes one [`GpgKeyring`][reemote.modules.gpg.gpg.GpgKeyring] entry, for example::
+        [ { "path": "/etc/apt/keyrings/docker.gpg", "format": "gpg", "keys": [ { "id":
+          "8D81803C0EBFCD88", "validity": "-", "length": 4096, "subkeys": [], "uid":
+          "Docker Release (CE deb) <docker@docker.com>", }, ], }, ]
+        ``directories`` is a sequence of paths (list or tuple -- a tuple keeps the argument
+          hashable for ``FactCache.get``, which [`gpg.key`][reemote.modules.gpg.gpg.key] relies on) or a single path string; an
+          empty sequence or string raises ``ValueError`` (an empty argument would silently
+          search the working directory). Entries keep the order the markers appeared in
+          -- binary keyrings first, then armored ones -- and a file ``gpg`` cannot read
+          contributes its marker only, which parses to no entry (the ``current_output`` guard). The
+          answer is the list of typed entries. This is the general-purpose keyring
+          inspection fact; [`apt.AptKeys`][reemote.modules.apt.apt.AptKeys] is the APT-flavored projection that flattens the same
+          sweep into one key list and drops the per-keyring paths and formats. There is
+          no command-existence gate on ``gpg``: a missing ``gpg`` is swallowed by each
+          exec's ``|| true`` and reads as ``[]``, while a missing ``find`` exits 127,
+          which ``run_shell`` reports as ``CommandNotFoundError``. Binary keyring reads use a temporary,
+          private ``GNUPGHOME`` so a host
 
+        Transport uses ``run_shell`` transport.
     """
 
     # Two ``find`` sweeps list every
@@ -389,15 +449,13 @@ class GpgKeyrings:
     def command(cls, directories: str | Sequence[str]) -> str:
         """Shell listing every keyring under ``directories`` with ``gpg``.
 
-        Two separate ``find``+``-exec`` calls avoid bash-specific syntax:
-        binary keyrings (``.gpg``, ``.kbx``) are read with ``--keyring`` /
-        ``--no-default-keyring`` under a temporary private ``GNUPGHOME`` (so
-        host-level ``use-keyboxd`` cannot hide them), armored keyrings
-        (``.asc``) are passed directly to ``gpg``. Each file's output is
-        prefixed with a ``KEYRING:`` marker line; a file ``gpg`` cannot read
-        contributes its marker only (the ``|| true`` swallows the failure). A
-        single string is treated as one directory; an empty argument raises
-        ``ValueError``.
+        Two separate ``find``+``-exec`` calls avoid bash-specific syntax: binary keyrings
+          (``.gpg``, ``.kbx``) are read with ``--keyring`` / ``--no-default-keyring`` under a temporary private
+          ``GNUPGHOME`` (so host-level ``use-keyboxd`` cannot hide them), armored keyrings (``.asc``) are
+          passed directly to ``gpg``. Each file's output is prefixed with a ``KEYRING:`` marker
+          line; a file ``gpg`` cannot read contributes its marker only (the ``|| true``
+          swallows the failure). A single string is treated as one directory; an empty
+          argument raises ``ValueError``.
         """
         if isinstance(directories, str):
             directories = [directories]
@@ -420,11 +478,10 @@ class GpgKeyrings:
     def parse(cls, output: Iterable[str]) -> list[GpgKeyring]:
         """Parse marker-grouped ``gpg --with-colons`` output into keyrings.
 
-        Each ``KEYRING:`` line starts a new keyring group whose colon
-        records are parsed by ``_parse_key_records``; the group's format
-        is the path's extension lowercased. Lines before the first marker
-        are ignored, and a keyring with a marker but no records (an
-        unreadable file) contributes no entry. Pure and testable.
+        Each ``KEYRING:`` line starts a new keyring group whose colon records are parsed by
+          ``_parse_key_records``; the group's format is the path's extension lowercased. Lines before the
+          first marker are ignored, and a keyring with a marker but no records (an
+          unreadable file) contributes no entry. Pure and testable.
         """
         keyrings: list[GpgKeyring] = []
         current_keyring: str | None = None
@@ -487,6 +544,8 @@ class GpgKeyrings:
 class GpgKeys:
     """The public GPG keys in the executing user's keychain, or one keyring file.
 
+    Pass ``keyring`` to ``process`` (``ctx.facts.get(GpgKeys, <keyring>)``).
+
     **Commands:**
 
     ```bash
@@ -495,16 +554,29 @@ class GpgKeys:
 
     **Returns:**
 
-    ```python
-    list[GpgKeyInfo]
-    ```
+    `list[`[`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``gpg --list-keys --with-colons`` lists the default keychain's public keys, and the colon records parse
+          into [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries, for example::
+        [ { "id": "3B4FE6ACC0B21F32", "validity": "-", "length": 4096, "subkeys": [],
+          "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32", "uid_hash":
+          "B7A02867A0C1D32B594B36C00E20C8C57E397748", "uid": "Ubuntu Archive Automatic
+          Signing Key (2012) <ftpmaster@ubuntu.com>", }, ]
+        A ``keyring`` path switches the listing to that one file (``--keyring <path> --no-default-keyring``, shlex-quoted);
+          None (the default) lists the executing user's default keychain -- elevate the
+          gather's host connection or point ``keyring`` at a file to inspect another user's
+          keys. The answer is the list of typed entries (the [`apt.AptKeys`][reemote.modules.apt.apt.AptKeys] retyping
+          precedent). There is no command-existence gate on ``gpg``: a missing ``gpg``
+          exits 127, which ``run_shell`` reports as ``CommandNotFoundError``; an empty keychain prints nothing
+          and reads as ``[]``.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``gpg --list-keys --with-colons``
@@ -536,7 +608,9 @@ class GpgKeys:
 
     @classmethod
     def command(cls, keyring: str | None = None) -> str:
-        """Shell listing the default keychain's keys, or one keyring file's."""
+        """Shell listing the default keychain's keys, or one keyring file's.
+
+        """
         if not keyring:
             return "gpg --list-keys --with-colons"
         return (
@@ -546,7 +620,9 @@ class GpgKeys:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[GpgKeyInfo]:
-        """Parse ``gpg --list-keys`` colon records into key entries. Pure and testable."""
+        """Parse ``gpg --list-keys`` colon records into key entries. Pure and testable.
+
+        """
         return _parse_key_records(output)
 
     @classmethod
@@ -566,6 +642,8 @@ class GpgKeys:
 class GpgSecretKeys:
     """The secret GPG keys in the executing user's keychain, or one keyring file.
 
+    Pass ``keyring`` to ``process`` (``ctx.facts.get(GpgSecretKeys, <keyring>)``).
+
     **Commands:**
 
     ```bash
@@ -574,16 +652,27 @@ class GpgSecretKeys:
 
     **Returns:**
 
-    ```python
-    list[GpgKeyInfo]
-    ```
+    `list[`[`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The secret-key twin of [`GpgKeys`][reemote.modules.gpg.gpg.GpgKeys] -- ``gpg --list-secret-keys --with-colons`` prints ``sec`` primary and ``ssb``
+          subkey records instead of ``pub``/``sub``, parsed by the same ``_parse_key_records`` with the
+          record types flipped, into the same [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries, for example::
+        [ { "id": "8D81803C0EBFCD88", "validity": "-", "length": 4096, "subkeys": [
+          {"id": "7EA0A9C3F273FCD8", "validity": "-", "length": 4096}, ], "uid_hash":
+          "", "uid": "Docker Release (CE deb) <docker@docker.com>", }, ]
+        Only key metadata is listed -- no secret key material ever leaves the host. A
+          ``keyring`` path switches the listing to that one file (``--keyring <path> --no-default-keyring``, shlex-quoted).
+          The answer is the list of typed entries. There is no command-existence gate on
+          ``gpg``: a missing ``gpg`` exits 127, which ``run_shell`` reports as ``CommandNotFoundError``; a
+          keychain with no secret keys prints nothing and reads as ``[]``.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # The secret-key twin of
@@ -615,7 +704,9 @@ class GpgSecretKeys:
 
     @classmethod
     def command(cls, keyring: str | None = None) -> str:
-        """Shell listing the default keychain's secret keys, or one file's."""
+        """Shell listing the default keychain's secret keys, or one file's.
+
+        """
         if not keyring:
             return "gpg --list-secret-keys --with-colons"
         return (
@@ -625,7 +716,9 @@ class GpgSecretKeys:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[GpgKeyInfo]:
-        """Parse ``sec``/``ssb`` colon records into key entries. Pure and testable."""
+        """Parse ``sec``/``ssb`` colon records into key entries. Pure and testable.
+
+        """
         return _parse_key_records(output, key_record_type="sec", subkey_record_type="ssb")
 
     @classmethod
@@ -657,16 +750,29 @@ _TRUST_LEVELS = {
 
 
 class GpgKeyTrust(TypedDict):
-    """
+    """``GpgKeyTrust`` response fields.
+
+    Returned by [`GpgTrust`][reemote.modules.gpg.gpg.GpgTrust].
+
     Attributes:
-        fingerprint: The full fingerprint of the key the ownertrust
-            assignment names.
-        ownertrust: The raw numeric trust value exactly as the export
-            line prints it (1-6; 5 and 6 both mean ultimate).
-        level: The trust level name for ``ownertrust`` (``unknown``,
-            ``never``, ``marginal``, ``full`` or ``ultimate``); an
-            unrecognized number maps to ``unknown`` while keeping the
-            raw value.
+        fingerprint (str): The full fingerprint of the key the ownertrust assignment
+            names.
+        ownertrust (int): The raw numeric trust value exactly as the export line
+            prints it (1-6; 5 and 6 both mean ultimate).
+        level (str): The trust level name for ``ownertrust`` (``unknown``, ``never``, ``marginal``,
+            ``full`` or ``ultimate``); an unrecognized number maps to ``unknown`` while keeping
+            the raw value.
+
+    Note: Implementation details
+        One ownertrust assignment ([`GpgTrust`][reemote.modules.gpg.gpg.GpgTrust]' entry), as a plain dict. ``level`` is the
+          comparison-friendly projection [`gpg.trust`][reemote.modules.gpg.gpg.trust] checks for idempotence, so ``5`` and
+          ``6`` both satisfy an ``ultimate`` request without rewriting the trustdb.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One ownertrust assignment (``GpgTrust``' entry), as a plain dict.
@@ -690,16 +796,23 @@ class GpgTrust:
 
     **Returns:**
 
-    ```python
-    list[GpgKeyTrust]
-    ```
+    `list[`[`GpgKeyTrust`][reemote.modules.gpg.gpg.GpgKeyTrust]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        [ { "fingerprint": "F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B", "ownertrust":
+          6, "level": "ultimate", }, ]
+        The numeric-to-level mapping (``_TRUST_LEVELS``) was verified against a local gpg 2.4.7
+          run: unknown=1, never=2, marginal=3, full=4 and ultimate=5 or 6 (a freshly
+          generated own key exports 6). Entries keep the export order; comment lines,
+          blank lines and lines whose trust field is not an integer are skipped. The
+          ``|| true`` guard swallows every gpg failure -- including a missing ``gpg`` (exit
+          127) -- so an unreadable or absent trust database reads as ``[]`` rather than
+          raising ``CommandNotFoundError``.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: ``gpg
@@ -728,7 +841,9 @@ class GpgTrust:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[GpgKeyTrust]:
-        """Parse ``FPR:N:`` ownertrust lines into trust entries. Pure and testable."""
+        """Parse ``FPR:N:`` ownertrust lines into trust entries. Pure and testable.
+
+        """
         entries: list[GpgKeyTrust] = []
         for raw in output:
             line = raw.strip()
@@ -763,29 +878,42 @@ class GpgTrust:
 
 
 class GpgKeyMetadata(TypedDict):
-    """
+    """``GpgKeyMetadata`` response fields.
+
+    Returned by [`GpgKeyDetails`][reemote.modules.gpg.gpg.GpgKeyDetails].
+
     Attributes:
-        id: The primary key's id (the last 16 hex digits of the
-            fingerprint).
-        fingerprint: The primary key's full fingerprint; ``""`` when the
+        id (str): The primary key's id (the last 16 hex digits of the fingerprint).
+        fingerprint (str): The primary key's full fingerprint; ``""`` when the
             listing carried no ``fpr`` record.
-        validity: GPG's validity letter for the key (``u`` ultimate,
-            ``f`` full, ``-`` unknown, ...), exactly as the colon record
-            prints it.
-        length: The primary key's length in bits (e.g. 4096).
-        algo: The public-key algorithm number as a string (``1`` RSA,
+        validity (str): GPG's validity letter for the key (``u`` ultimate, ``f``
+            full, ``-`` unknown, ...), exactly as the colon record prints it.
+        length (int): The primary key's length in bits (e.g. 4096).
+        algo (str): The public-key algorithm number as a string (``1`` RSA,
             ``22`` EdDSA, ...), exactly as the colon record prints it.
-        created: The creation date as a raw epoch-seconds string (e.g.
+        created (str): The creation date as a raw epoch-seconds string (e.g.
             ``"1794067588"``), kept raw so entries stay JSON-printable.
-        capabilities: The key's capability letters (e.g. ``escarESCA``),
-            exactly as the colon record prints them.
-        expires: The expiration date as a raw epoch-seconds string; absent
+        capabilities (str): The key's capability letters (e.g. ``escarESCA``), exactly as
+            the colon record prints them.
+        expires (str): The expiration date as a raw epoch-seconds string; absent
             when the key never expires (an empty colon field).
-        uids: Every user id string attached to the key, in listing order;
-            ``[]`` when the listing carried no ``uid`` records.
-        subkeys: The key's subkeys as ``GpgKeyInfo`` entries (only the last
-            ``sub`` record before the next primary key is kept, the shared
-            parser's convention).
+        uids (list[str]): Every user id string attached to the key, in listing
+            order; ``[]`` when the listing carried no ``uid`` records.
+        subkeys (list[GpgKeyInfo]): The key's subkeys as [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries (only the
+            last ``sub`` record before the next primary key is kept, the shared parser's
+            convention).
+
+    Note: Implementation details
+        One key's full metadata ([`GpgKeyDetails`][reemote.modules.gpg.gpg.GpgKeyDetails]' answer), as a plain dict. Dates stay raw
+          epoch strings rather than datetime objects so the whole dict serializes with
+          ``json.dumps`` directly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``expires``) are only present when the source
+          output reports them.
     """
 
     # One key's full metadata (``GpgKeyDetails``' answer), as a plain dict.
@@ -807,6 +935,8 @@ class GpgKeyMetadata(TypedDict):
 class GpgKeyDetails:
     """One key's full metadata from the executing user's keychain, or None.
 
+    Pass ``keyid`` to ``process`` (``ctx.facts.get(GpgKeyDetails, <keyid>)``).
+
     **Commands:**
 
     ```bash
@@ -815,16 +945,30 @@ class GpgKeyDetails:
 
     **Returns:**
 
-    ```python
-    GpgKeyMetadata | None
-    ```
+    [`GpgKeyMetadata`][reemote.modules.gpg.gpg.GpgKeyMetadata] | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        { "id": "3B2CE2047E4DBF5B", "fingerprint":
+          "F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B", "validity": "u", "length": 2048,
+          "algo": "1", "created": "1794067588", "capabilities": "escarESCA", "uids":
+          ["Trust Probe <probe@example.com>"], "subkeys": [], }
+        ``_parse_key_records`` reads the structural fields (id, validity, length, fingerprint,
+          subkeys) from the first primary key; the first ``pub`` record's fields
+          4/6/7/12 supply algo/created/expires/ capabilities and every ``uid`` record
+          contributes to ``uids`` (the shared parser keeps only the last one). A ``pub``
+          record cut short of field 12 -- a listing whose output ended mid-line --
+          contributes no metadata either, so the answer stays ``None`` instead of
+          raising. An empty keyid raises ``ValueError``; a keyid matching nothing prints no
+          records and reads as ``None``. The ``|| true`` guard swallows every gpg failure --
+          including a missing ``gpg`` (exit 127) -- so an absent key and an absent gpg
+          both read as ``None`` rather than raising ``CommandNotFoundError``.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # A reemote original: a targeted
@@ -862,8 +1006,7 @@ class GpgKeyDetails:
     def command(cls, keyid: str) -> str:
         """Shell listing one key's colon records, shlex-quoted.
 
-        An empty keyid raises ``ValueError`` (it would otherwise list the
-        whole keychain).
+        An empty keyid raises ``ValueError`` (it would otherwise list the whole keychain).
         """
         if not keyid:
             raise ValueError("keyid must be a non-empty key id or fingerprint")
@@ -871,7 +1014,9 @@ class GpgKeyDetails:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> GpgKeyMetadata | None:
-        """Parse one key's colon records into metadata, or None. Pure and testable."""
+        """Parse one key's colon records into metadata, or None. Pure and testable.
+
+        """
         lines = list(output)
         keys = _parse_key_records(lines)
         if not keys:
@@ -937,16 +1082,31 @@ class GpgKeyDetails:
 
 
 class GpgVerification(TypedDict):
-    """
+    """``GpgVerification`` response fields.
+
+    Returned by [`GpgVerify`][reemote.modules.gpg.gpg.GpgVerify].
+
     Attributes:
-        valid: True only when gpg reported a good signature (``GOODSIG``).
-        status: The deciding status line lowercased (``goodsig``,
-            ``badsig``, ``no_pubkey`` or ``errsig``), or ``error`` when no
-            recognized status line was printed at all.
-        keyid: The signing key's id as the status line names it; absent
-            when ``status`` is ``error``.
-        signer: The signing key's user id string; present only for
-            ``goodsig`` and ``badsig`` (the statuses that carry one).
+        valid (bool): True only when gpg reported a good signature (``GOODSIG``).
+        status (str): The deciding status line lowercased (``goodsig``, ``badsig``, ``no_pubkey``
+            or ``errsig``), or ``error`` when no recognized status line was printed at all.
+        keyid (str): The signing key's id as the status line names it; absent when
+            ``status`` is ``error``.
+        signer (str): The signing key's user id string; present only for ``goodsig`` and
+            ``badsig`` (the statuses that carry one); the key may be omitted when the value
+            is absent.
+
+    Note: Implementation details
+        [`GpgVerify`][reemote.modules.gpg.gpg.GpgVerify]'s answer, as a plain dict. ``valid`` is deliberately
+          signature-correctness only: a good signature from an untrusted key is still
+          ``valid=True`` (gpg's TRUST_* lines are not consulted).
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``keyid``, ``signer``) are only present when
+          the source output reports them.
     """
 
     # ``GpgVerify``'s answer, as a plain dict. ``valid`` is deliberately
@@ -962,6 +1122,8 @@ class GpgVerification(TypedDict):
 class GpgVerify:
     """The outcome of verifying a signature on the target host, read-only.
 
+    Pass ``signature`` (``str``) and ``file`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -970,16 +1132,26 @@ class GpgVerify:
 
     **Returns:**
 
-    ```python
-    GpgVerification
-    ```
+    [`GpgVerification`][reemote.modules.gpg.gpg.GpgVerification]
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        { "valid": True, "status": "goodsig", "keyid": "3B2CE2047E4DBF5B", "signer":
+          "Trust Probe <probe@example.com>", }
+        ``signature`` is a path on the TARGET host (shlex-quoted); an empty one raises
+          ``ValueError``. Without ``file`` the signature must be attached or cleartext; with it
+          the signature is detached over that file (also shlex-quoted). When several
+          status lines appear the deciding one is picked by precedence GOODSIG > BADSIG
+          > NO_PUBKEY > ERRSIG -- NO_PUBKEY wins over the ERRSIG that accompanies it
+          because the missing key is the actionable diagnosis. No recognized status line
+          at all reads as ``{"valid": False, "status": "error"}``; the ``|| true`` guard swallows every gpg failure --
+          including a missing ``gpg`` (exit 127) -- so that error answer also covers an
+          absent gpg, deliberately not raising ``CommandNotFoundError``.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original (verification is
@@ -1010,8 +1182,7 @@ class GpgVerify:
     def command(cls, signature: str, file: str | None = None) -> str:
         """Shell verifying ``signature`` (optionally detached over ``file``).
 
-        Both paths are shlex-quoted; an empty signature raises
-        ``ValueError``.
+        Both paths are shlex-quoted; an empty signature raises ``ValueError``.
         """
         if not signature:
             raise ValueError("signature must be a non-empty path on the target host")
@@ -1022,7 +1193,9 @@ class GpgVerify:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> GpgVerification:
-        """Parse ``[GNUPG:]`` status lines into a verification. Pure and testable."""
+        """Parse ``[GNUPG:]`` status lines into a verification. Pure and testable.
+
+        """
         found: dict[str, list[str]] = {}
         for raw in output:
             line = raw.strip()
@@ -1070,11 +1243,14 @@ class GpgVerify:
 def _matches_keyid(existing_key_id: str, clean_key: str) -> bool:
     """Whether an existing key id matches a cleaned (no 0x, uppercase) key id.
 
-    Supports every common GPG key
-    id form -- a short 8-char id is a suffix of the existing id, a long
-    16-char id matches exactly, a prefix matches the start, and a full
-    fingerprint ends with the existing id. Shared by ``gpg.key`` (install
-    idempotence and selective removal) and the keychain operations.
+    Supports every common GPG key id form -- a short 8-char id is a suffix of the
+      existing id, a long 16-char id matches exactly, a prefix matches the start, and a
+      full fingerprint ends with the existing id. Shared by [`gpg.key`][reemote.modules.gpg.gpg.key] (install idempotence
+      and selective removal) and the keychain operations.
+
+    Args:
+        existing_key_id (str): The ``existing_key_id`` parameter.
+        clean_key (str): The ``clean_key`` parameter.
     """
     existing_upper = existing_key_id.upper()
     return (
@@ -1086,7 +1262,11 @@ def _matches_keyid(existing_key_id: str, clean_key: str) -> bool:
 
 
 def _clean_keyid(keyid: str) -> str:
-    """Strip a ``0x``/``0X`` prefix and uppercase a key id."""
+    """Strip a ``0x``/``0X`` prefix and uppercase a key id.
+
+    Args:
+        keyid (str): The ``keyid`` parameter.
+    """
     return keyid.replace("0x", "").replace("0X", "").upper()
 
 
@@ -1094,37 +1274,48 @@ def _clean_keyid(keyid: str) -> str:
 
 
 def _key_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``gpg.key`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`gpg.key`][reemote.modules.gpg.gpg.key] uploads to.
 
-    The key stream is spooled inside a per-dest directory rather than at the
-    top level of ``/tmp``: the directory name is derived from the destination
-    keyring path's sha1 so two keys targeting different paths never share (and
-    clobber) one spool, while the same dest always yields the same name in both
-    phases -- the request sequence stays deterministic. The stream is spooled to
-    a fixed ``key.gpg`` file inside that directory, and the elevated install
-    ``rm -rf``s the whole directory afterwards, so no leftover lands in
-    ``/tmp``. The ``apt.key`` spool pattern, with a gpg-specific name so the two
-    operations never collide on one host. The name avoids *collisions*, not a
-    hostile local user: it is predictable, so on a multi-tenant host the ``/tmp``
-    spool is still a symlink-race exposure (the same trade-off the other
-    spool-and-install operations make).
+    The key stream is spooled inside a per-dest directory rather than at the top level
+      of ``/tmp``: the directory name is derived from the destination keyring path's sha1
+      so two keys targeting different paths never share (and clobber) one spool, while
+      the same dest always yields the same name in both phases -- the request sequence
+      stays deterministic. The stream is spooled to a fixed ``key.gpg`` file inside that
+      directory, and the elevated install ``rm -rf``s the whole directory afterwards, so no
+      leftover lands in ``/tmp``. The [`apt.key`][reemote.modules.apt.apt.key] spool pattern, with a gpg-specific name so
+      the two operations never collide on one host. The name avoids *collisions*, not a
+      hostile local user: it is predictable, so on a multi-tenant host the ``/tmp`` spool
+      is still a symlink-race exposure (the same trade-off the other spool-and-install
+      operations make).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-gpg-key-{digest}/key.gpg"
 
 
 class _KeyringFileExists:
-    """Whether a keyring file exists (gpg-local ``files.FileExists``).
+    """Whether a keyring file exists (gpg-local [`files.FileExists`][reemote.modules.files.files.FileExists]).
 
-    A private, in-namespace stand-in for ``files.FileExists``: ``gpg.key``
-    must learn whether the destination keyring file is already installed
-    (the no-keyid idempotence check) or still present (the whole-file
-    removal check), but the zero-cross-module-import invariant forbids
-    reaching into the ``files`` namespace -- the ``selinux._AutorelabelPending``
-    pattern. It reads the *same* ``existing_files`` seam ``files.FileExists``
-    reads (the store of existing paths) and runs the same ``test -e`` probe
-    on the real transport, whose non-zero exit on a missing file maps to
-    False, so only ``HostConnectionError`` can escape it.
+    A private, in-namespace stand-in for [`files.FileExists`][reemote.modules.files.files.FileExists]: [`gpg.key`][reemote.modules.gpg.gpg.key] must learn whether the
+      destination keyring file is already installed (the no-keyid idempotence check) or
+      still present (the whole-file removal check), but the zero-cross-module-import
+      invariant forbids reaching into the ``files`` namespace -- the ``selinux._AutorelabelPending`` pattern. It
+      reads the *same* ``existing_files`` seam [`files.FileExists`][reemote.modules.files.files.FileExists] reads (the store of existing paths) and runs
+      the same ``test -e`` probe on the real transport, whose non-zero exit on a missing
+      file maps to False, so only ``HostConnectionError`` can escape it.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_KeyringFileExists, <path>)``).
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     @classmethod
@@ -1143,18 +1334,20 @@ class _KeyringFileExists:
 class GpgKeyUploadCommand(TransferCommand):
     """Spool the GPG key stream to a ``/tmp`` path on the target host.
 
-    The first half of ``gpg.key``'s install and a *non-shell* descriptor: it
-    copies the IO-like key content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. The copy rides as the login user --
-    transfers are unprivileged, so the request's ``sudo`` does not apply to it
-    (and ``command_shell`` renders it without the prefix) -- which is why the
-    spool path is world-writable ``/tmp`` rather than a root-owned directory.
-    ``src`` is the IO-like object itself (never a path): ``OperationRequest``
-    compares it by identity, so a deploy must pass the *same* stream object in
-    every phase -- define it once (e.g. at module level), not inside the
-    generator.
+    The first half of [`gpg.key`][reemote.modules.gpg.gpg.key]'s install and a *non-shell* descriptor: it copies the
+      IO-like key content over the connection's scp channel via ``Host.upload_file`` rather than
+      running shell text, so it has no ``shell()`` and its loggable form is the ``__str__``
+      rendering ``command_shell`` falls back to. The copy rides as the login user -- transfers are
+      unprivileged, so the request's ``sudo`` does not apply to it (and ``command_shell`` renders
+      it without the prefix) -- which is why the spool path is world-writable ``/tmp``
+      rather than a root-owned directory. ``src`` is the IO-like object itself (never a
+      path): ``OperationRequest`` compares it by identity, so a deploy must pass the *same* stream
+      object in every phase -- define it once (e.g. at module level), not inside the
+      generator.
+
+    Yielded by [`key`][reemote.modules.gpg.gpg.key] when a change is planned.
+
+    Dataclass fields: ``src``, ``dest``.
     """
 
     src: IO[Any]  # IO-like GPG key content on the control machine
@@ -1177,23 +1370,25 @@ class GpgKeyUploadCommand(TransferCommand):
 class GpgKeyInstallCommand(Command):
     """Install the spooled key as a keyring file, then remove the spool file.
 
-    The second half of ``gpg.key``'s install and the elevated one: writing
-    under ``/etc/apt/keyrings/`` (or any system keyring directory) needs root,
-    so the request is flagged ``sudo=True`` and the whole sequence is wrapped
-    in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first
-    command of the ``&&`` chain and leave the cleanup running as the login
-    user, whereas ``sudo sh -c '...'`` runs every step as root, which can
-    always remove the login-user spool file. The sequence creates the
-    destination directory, then applies a content sniff when
-    ``dearmor`` is set: an ASCII-armored key (``BEGIN PGP PUBLIC KEY BLOCK``
-    in the bytes, regardless of any file extension) is converted to binary
-    form with ``gpg --batch --yes --dearmor`` (``--yes`` overwrites an
-    existing output, which ``--batch`` alone refuses), binary content is
-    copied verbatim;
-    ``dearmor=False`` copies unconditionally (the ``no_dearmor``
-    branch). Finally the keyring is chmod'ed ``0644`` (the fixed mode --
-    the ``mode`` parameter is deliberately dropped, the ``apt.key``
-    precedent) and the spool file removed. All paths are shell-quoted.
+    The second half of [`gpg.key`][reemote.modules.gpg.gpg.key]'s install and the elevated one: writing under ``/etc/apt/keyrings/``
+      (or any system keyring directory) needs root, so the request is flagged ``sudo=True``
+      and the whole sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix would
+      elevate only the first command of the ``&&`` chain and leave the cleanup running
+      as the login user, whereas ``sudo sh -c '...'`` runs every step as root, which can always
+      remove the login-user spool file. The sequence creates the destination directory,
+      then applies a content sniff when ``dearmor`` is set: an ASCII-armored key (``BEGIN PGP PUBLIC KEY BLOCK`` in
+      the bytes, regardless of any file extension) is converted to binary form with
+      ``gpg --batch --yes --dearmor`` (``--yes`` overwrites an existing output, which ``--batch`` alone refuses),
+      binary content is copied verbatim; ``dearmor=False`` copies unconditionally (the ``no_dearmor``
+      branch). Finally the keyring is chmod'ed ``0644`` (the fixed mode -- the ``mode``
+      parameter is deliberately dropped, the [`apt.key`][reemote.modules.apt.apt.key] precedent) and the spool file
+      removed. All paths are shell-quoted.
+
+    Yielded by [`key`][reemote.modules.gpg.gpg.key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``dearmor``.
     """
 
     spool: str  # where GpgKeyUploadCommand wrote the key stream
@@ -1224,11 +1419,16 @@ class GpgKeyInstallCommand(Command):
 class GpgKeyRemoveCommand(Command):
     """``rm -f <path>``: remove a whole keyring file.
 
-    The ``present=False`` direction of ``gpg.key`` without ``keyid`` (and
-    the all-keys-match removal of an armored ``.asc`` keyring, which cannot
-    be edited in-place). ``rm -f`` never fails on an absent file, but the
-    operation only yields it when the file exists, so an already-absent
-    keyring reports no change. The path is shell-quoted.
+    The ``present=False`` direction of [`gpg.key`][reemote.modules.gpg.gpg.key] without ``keyid`` (and the all-keys-match removal
+      of an armored ``.asc`` keyring, which cannot be edited in-place). ``rm -f`` never
+      fails on an absent file, but the operation only yields it when the file exists, so
+      an already-absent keyring reports no change. The path is shell-quoted.
+
+    Yielded by [`key`][reemote.modules.gpg.gpg.key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -1241,19 +1441,20 @@ class GpgKeyRemoveCommand(Command):
 class GpgKeyDeleteKeysCommand(Command):
     """``gpg --delete-keys`` against one explicit keyring file.
 
-    The selective-removal half of ``gpg.key``'s ``present=False`` with
-    ``keyid``: delete the named fingerprints from a binary keyring
-    (``--no-default-keyring --keyring`` scopes gpg to that one file, never
-    the user's keychain), with ``--batch --yes`` so no confirmation is
-    asked. The fingerprints are the full ones the ``GpgKeyrings`` fact
-    attached to the matching keys (gpg deletes by
-    fingerprint to avoid short-id collisions). A private temporary
-    ``GNUPGHOME`` (removed by a shell trap) keeps a host ``common.conf``
-    with ``use-keyboxd`` from making gpg ignore the explicit
-    ``--keyring``; the whole sequence is wrapped in ``sh -c`` so a
-    ``sudo``/``doas``-flagged request elevates every step. The
-    emptied-file pruning is the separate ``GpgKeyEmptyCleanupCommand``
-    that follows. The keyring path and fingerprints are shell-quoted.
+    The selective-removal half of [`gpg.key`][reemote.modules.gpg.gpg.key]'s ``present=False`` with ``keyid``: delete the named
+      fingerprints from a binary keyring (``--no-default-keyring --keyring`` scopes gpg to that one file, never the
+      user's keychain), with ``--batch --yes`` so no confirmation is asked. The fingerprints are
+      the full ones the [`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings] fact attached to the matching keys (gpg deletes by
+      fingerprint to avoid short-id collisions). A private temporary ``GNUPGHOME`` (removed by
+      a shell trap) keeps a host ``common.conf`` with ``use-keyboxd`` from making gpg ignore the
+      explicit ``--keyring``; the whole sequence is wrapped in ``sh -c`` so a
+      ``sudo``/``doas``-flagged request elevates every step. The emptied-file pruning is
+      the separate ``GpgKeyEmptyCleanupCommand`` that follows. The keyring path and fingerprints are
+      shell-quoted.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``keyring``, ``fingerprints``.
     """
 
     keyring: str
@@ -1274,16 +1475,18 @@ class GpgKeyDeleteKeysCommand(Command):
 class GpgKeyEmptyCleanupCommand(Command):
     """Remove a keyring file if the delete left it empty.
 
-    The second step of selective removal (the pruning command): list
-    the keyring's remaining keys and ``rm -f`` the file when no ``pub``
-    record survives. The listing runs under a private temporary
-    ``GNUPGHOME`` (removed by a shell trap) so a host ``common.conf`` with
-    ``use-keyboxd`` cannot make gpg ignore the explicit ``--keyring`` and
-    mistake a populated keyring for an empty one. Wrapped in ``sh -c``
-    because the pipeline's ``||`` and the temporary home's trap must run
-    at the same privilege as the listing -- a bare ``sudo`` prefix would
-    elevate only the ``gpg`` at the head of the pipe and leave the ``rm``
-    running as the login user. The keyring path is shell-quoted.
+    The second step of selective removal (the pruning command): list the keyring's
+      remaining keys and ``rm -f`` the file when no ``pub`` record survives. The listing
+      runs under a private temporary ``GNUPGHOME`` (removed by a shell trap) so a host ``common.conf``
+      with ``use-keyboxd`` cannot make gpg ignore the explicit ``--keyring`` and mistake a populated
+      keyring for an empty one. Wrapped in ``sh -c`` because the pipeline's ``||`` and
+      the temporary home's trap must run at the same privilege as the listing -- a bare
+      ``sudo`` prefix would elevate only the ``gpg`` at the head of the pipe and leave
+      the ``rm`` running as the login user. The keyring path is shell-quoted.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``keyring``.
     """
 
     keyring: str
@@ -1303,13 +1506,19 @@ class GpgKeyEmptyCleanupCommand(Command):
 def _keyring_removal_commands(keyring: GpgKeyring, keyids: list[str]) -> list[Command]:
     """Plan the selective removal of ``keyids`` from one keyring entry.
 
-    The shared selective-removal core: collect the fingerprints of the
-    matching keys (deduped,
-    in keyid order), then branch on the keyring format -- an armored
-    ``.asc`` file cannot be edited in-place, so partial matches raise
-    ``ValueError`` (the house validation exception) while an all-keys match
-    removes the whole file; a binary keyring gets the delete-keys command
-    plus the empty-file cleanup. No matches plans nothing.
+    The shared selective-removal core: collect the fingerprints of the matching keys
+      (deduped, in keyid order), then branch on the keyring format -- an armored ``.asc``
+      file cannot be edited in-place, so partial matches raise ``ValueError`` (the house
+      validation exception) while an all-keys match removes the whole file; a binary
+      keyring gets the delete-keys command plus the empty-file cleanup. No matches plans
+      nothing.
+
+    Args:
+        keyring (GpgKeyring): The ``keyring`` parameter.
+        keyids (list[str]): The ``keyids`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     fingerprints: list[str] = []
     for kid in keyids:
@@ -1352,45 +1561,44 @@ async def key(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (IO[Any] | None, optional): The key content as a seekable IO-like
-            object on the control machine (an ``io.BytesIO``/``io.StringIO``,
-            a file opened with ``open()``, ...), rewound to position 0 before
-            it is read; ASCII-armored and binary key content are both
-            accepted. Required for installation, unused for removal.
+        src (IO[Any] | None, optional): The key content as a seekable IO-like object
+            on the control machine (an ``io.BytesIO``/``io.StringIO``, a file opened with ``open()``,
+            ...), rewound to position 0 before it is read; ASCII-armored and binary key
+            content are both accepted. Required for installation, unused for removal.
             Defaults to None.
-        dest (str | None, optional): The keyring file path on the target
-            host. Required for installation; for removal it names the one
-            keyring to act on (the whole file without ``keyid``, selective
-            keys with it). Defaults to None.
-        keyid (str | list[str] | tuple[str, ...] | None, optional): Key id(s)
-            or fingerprint(s) (``0x`` prefixes accepted). Prefer tuples when
-            building requests via ``op()``, since ``OperationRequest`` kwargs
-            must stay hashable. With ``present=True`` they make the install
-            idempotent per key via ``GpgKeyrings``; with ``present=False``
-            they select the keys to delete from ``dest`` or from every
-            keyring under ``working_dirs``. Defaults to None.
-        present (bool, optional): Whether the key/keyring should be present
-            (True) or absent (False). Defaults to True.
-        working_dirs (list[str] | tuple[str, ...] | None, optional):
-            Directories to scan for keyrings when removing by ``keyid``
-            without ``dest`` (prefer tuples via ``op()``). Unused for
-            installation. Defaults to None.
-        dearmor (bool, optional): Whether to convert ASCII-armored key
-            content to binary form on install (the content is sniffed, not
-            the file extension); False copies the stream verbatim. Defaults
-            to True.
+        dest (str | None, optional): The keyring file path on the target host.
+            Required for installation; for removal it names the one keyring to act on
+            (the whole file without ``keyid``, selective keys with it). Defaults to None.
+        keyid (str | list[str] | tuple[str, ...] | None, optional): Key id(s) or
+            fingerprint(s) (``0x`` prefixes accepted). Prefer tuples when building
+            requests via ``op()``, since ``OperationRequest`` kwargs must stay hashable. With ``present=True``
+            they make the install idempotent per key via [`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings]; with ``present=False`` they
+            select the keys to delete from ``dest`` or from every keyring under ``working_dirs``.
+            Defaults to None.
+        present (bool, optional): Whether the key/keyring should be present (True)
+            or absent (False). Defaults to True.
+        working_dirs (list[str] | tuple[str, ...] | None, optional): Directories to
+            scan for keyrings when removing by ``keyid`` without ``dest`` (prefer tuples
+            via ``op()``). Unused for installation. Defaults to None.
+        dearmor (bool, optional): Whether to convert ASCII-armored key content to
+            binary form on install (the content is sniffed, not the file extension);
+            False copies the stream verbatim. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated gpg keyring commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated gpg keyring commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``GpgKeyUploadCommand``, ``GpgKeyInstallCommand``, ``GpgKeyRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -1445,6 +1653,15 @@ async def key(
         )
         ```
 
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings], ``_KeyringFileExists``.
+        Early-return gates skip yielding when ``not present`` or ``dest and (not keyids)`` or ``await ctx.facts.get(_KeyringFileExists, dest)`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``GpgKeyUploadCommand`` then ``GpgKeyInstallCommand`` then ``GpgKeyRemoveCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # ``gpg.key``: install and remove keyring files, stream-only sources.
@@ -1563,15 +1780,19 @@ async def key(
 class GpgDearmorCommand(Command):
     """Convert an armored key file on the target host to binary form.
 
-    The whole of ``gpg.dearmor``: create the destination directory,
-    ``gpg --batch --yes --dearmor -o <dest> <src>`` (``--yes`` overwrites
-    an existing output, which ``--batch`` alone refuses -- the stateless
-    operation converts on every run), then chmod the output
-    ``0644`` (the fixed mode -- the ``mode`` parameter is deliberately
-    dropped). Both paths are files already on the target host (no
-    transfer). Wrapped in ``sh -c`` so a ``sudo``-flagged request elevates
-    every step of the ``&&`` chain, not just the ``mkdir``. All paths are
-    shell-quoted.
+    The whole of [`gpg.dearmor`][reemote.modules.gpg.gpg.dearmor]: create the destination directory, ``gpg --batch --yes --dearmor -o <dest> <src>`` (``--yes``
+      overwrites an existing output, which ``--batch`` alone refuses -- the stateless
+      operation converts on every run), then chmod the output ``0644`` (the fixed mode --
+      the ``mode`` parameter is deliberately dropped). Both paths are files already on
+      the target host (no transfer). Wrapped in ``sh -c`` so a ``sudo``-flagged request
+      elevates every step of the ``&&`` chain, not just the ``mkdir``. All paths are
+      shell-quoted.
+
+    Yielded by [`dearmor`][reemote.modules.gpg.gpg.dearmor] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``, ``dest``.
     """
 
     src: str
@@ -1596,20 +1817,21 @@ async def dearmor(
     Args:
         ctx (OpContext): Execution context for the operation.
         src (str): Path of the ASCII-armored key file on the target host.
-        dest (str): Path of the binary key file to write on the target host;
-            its parent directory is created when missing.
+        dest (str): Path of the binary key file to write on the target host; its
+            parent directory is created when missing.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The dearmor command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The dearmor command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``GpgDearmorCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -1628,6 +1850,11 @@ async def dearmor(
         )
         ```
 
+    Note: Implementation details
+        Descriptors are constructed in code order (``GpgDearmorCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``gpg.dearmor``: convert an armored key file to binary form.
@@ -1662,20 +1889,22 @@ async def dearmor(
 
 
 def _import_spool_path(dest: str | None = None) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``gpg.import_key`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`gpg.import_key`][reemote.modules.gpg.gpg.import_key] uploads to.
 
-    The key stream is spooled inside a subdirectory of ``/tmp`` rather than at
-    its top level. With ``dest`` the directory name is derived from the
-    destination keyring path's sha1 (the ``_key_spool_path`` pattern), so two
-    imports targeting different keyrings never share (and clobber) one spool;
-    without it -- the key lands in the executing user's keychain, so there is
-    no path to hash -- the directory name is derived from a fixed sha1 constant
-    instead. Either way the name is identical across the prepare and apply
-    phases (a per-materialization temp name would diverge and trip the
-    determinism guard). The stream is spooled to a fixed ``import.gpg`` file
-    inside that directory, and the elevated import ``rm -rf``s the whole
-    directory afterwards, so no leftover lands in ``/tmp``. An import-specific
-    name so ``gpg.key`` and ``gpg.import_key`` never collide on one host.
+    The key stream is spooled inside a subdirectory of ``/tmp`` rather than at its top
+      level. With ``dest`` the directory name is derived from the destination keyring
+      path's sha1 (the ``_key_spool_path`` pattern), so two imports targeting different keyrings
+      never share (and clobber) one spool; without it -- the key lands in the executing
+      user's keychain, so there is no path to hash -- the directory name is derived from
+      a fixed sha1 constant instead. Either way the name is identical across the prepare
+      and apply phases (a per-materialization temp name would diverge and trip the
+      determinism guard). The stream is spooled to a fixed ``import.gpg`` file inside that
+      directory, and the elevated import ``rm -rf``s the whole directory afterwards, so no
+      leftover lands in ``/tmp``. An import-specific name so [`gpg.key`][reemote.modules.gpg.gpg.key] and [`gpg.import_key`][reemote.modules.gpg.gpg.import_key] never
+      collide on one host.
+
+    Args:
+        dest (str | None, optional): The ``dest`` parameter. Defaults to None.
     """
     seed = dest.encode() if dest else b"gpg.import_key"
     digest = hashlib.sha1(seed).hexdigest()[:16]
@@ -1684,15 +1913,17 @@ def _import_spool_path(dest: str | None = None) -> str:
 
 @dataclass(frozen=True)
 class GpgImportUploadCommand(TransferCommand):
-    """Spool the GPG key stream to a ``/tmp`` path for ``gpg.import_key``.
+    """Spool the GPG key stream to a ``/tmp`` path for [`gpg.import_key`][reemote.modules.gpg.gpg.import_key].
 
-    The first half of ``gpg.import_key`` and a *non-shell* descriptor, the
-    ``GpgKeyUploadCommand`` pattern: copy the IO-like key content over the
-    connection's scp channel via ``Host.upload_file``, unprivileged (the
-    request's ``sudo`` never applies to a transfer), logging via
-    ``__str__``. ``src`` is the IO-like object itself -- compared by
-    identity across phases, so a deploy must pass the same stream object
-    in every phase.
+    The first half of [`gpg.import_key`][reemote.modules.gpg.gpg.import_key] and a *non-shell* descriptor, the ``GpgKeyUploadCommand`` pattern: copy
+      the IO-like key content over the connection's scp channel via ``Host.upload_file``,
+      unprivileged (the request's ``sudo`` never applies to a transfer), logging via
+      ``__str__``. ``src`` is the IO-like object itself -- compared by identity across
+      phases, so a deploy must pass the same stream object in every phase.
+
+    Yielded by [`import_key`][reemote.modules.gpg.gpg.import_key] when a change is planned.
+
+    Dataclass fields: ``src``, ``dest``.
     """
 
     src: IO[Any]  # IO-like GPG key content on the control machine
@@ -1715,21 +1946,23 @@ class GpgImportUploadCommand(TransferCommand):
 class GpgImportCommand(Command):
     """``gpg --import`` the spooled key, then remove the spool file.
 
-    The second half of ``gpg.import_key``: ``gpg --batch --yes --import``
-    reads the spooled stream into the executing user's default keychain
-    (``--yes`` so an existing key is merged without a prompt), then the
-    spool file is removed. With ``keyring`` the import is scoped to that one
-    keyring file instead (``--no-default-keyring --keyring``, the
-    ``GpgKeyDeleteKeysCommand`` form): the destination directory is created,
-    gpg merges the key into the file -- additive, the keys already there
-    stay -- the file is chmod'ed ``0644`` (the fixed mode, the
-    ``GpgKeyInstallCommand`` precedent) and the spool removed. The import
-    uses a private, root-owned ``GNUPGHOME`` inside the spool directory so
-    a host ``common.conf`` with ``use-keyboxd`` cannot make gpg ignore the
-    explicit ``--keyring`` file. Wrapped in
-    ``sh -c`` so a ``sudo``-flagged request elevates every step of the
-    ``&&`` chain -- though the keychain operations normally run as the login
-    user, whose ``GNUPGHOME`` they act on. All paths are shell-quoted.
+    The second half of [`gpg.import_key`][reemote.modules.gpg.gpg.import_key]: ``gpg --batch --yes --import`` reads the spooled stream into the executing
+      user's default keychain (``--yes`` so an existing key is merged without a prompt),
+      then the spool file is removed. With ``keyring`` the import is scoped to that one
+      keyring file instead (``--no-default-keyring --keyring``, the ``GpgKeyDeleteKeysCommand`` form): the destination directory is
+      created, gpg merges the key into the file -- additive, the keys already there stay
+      -- the file is chmod'ed ``0644`` (the fixed mode, the ``GpgKeyInstallCommand`` precedent) and the
+      spool removed. The import uses a private, root-owned ``GNUPGHOME`` inside the spool
+      directory so a host ``common.conf`` with ``use-keyboxd`` cannot make gpg ignore the explicit
+      ``--keyring`` file. Wrapped in ``sh -c`` so a ``sudo``-flagged request elevates every
+      step of the ``&&`` chain -- though the keychain operations normally run as the
+      login user, whose ``GNUPGHOME`` they act on. All paths are shell-quoted.
+
+    Yielded by [`import_key`][reemote.modules.gpg.gpg.import_key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``keyring``.
     """
 
     spool: str  # where GpgImportUploadCommand wrote the key stream
@@ -1769,42 +2002,40 @@ async def import_key(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (IO[Any]): The key content as a seekable IO-like object on the
-            control machine (an ``io.BytesIO``/``io.StringIO``, a file
-            opened with ``open()``, ...), rewound to position 0 before it
-            is read; public and secret key material are both accepted.
-        keyid (str | None, optional): The key id or fingerprint (``0x``
-            prefix accepted) that makes the import idempotent: when the
-            keychain -- or ``dest``'s keyring -- already holds a matching
-            key, nothing is imported. Without it the import always runs.
-            Defaults to None.
-        secret (bool, optional): Whether ``keyid`` is checked against the
-            secret keys (``GpgSecretKeys``) instead of the public keys
-            (``GpgKeys``). Cannot be combined with ``dest``. Defaults to
-            False.
-        dest (str | None, optional): Path of a keyring file on the target
-            host to import into instead of the default keychain
-            (``--no-default-keyring --keyring``); its parent directory is
-            created when missing and the file is chmod'ed ``0644``. A
-            private ``GNUPGHOME`` inside the spool directory isolates the
-            import from a host ``use-keyboxd`` setting that would otherwise
-            ignore ``--keyring``. The
-            import is additive -- keys already in the file stay -- and with
-            ``keyid`` idempotence is decided against that file's
-            ``GpgKeyrings`` entry. Defaults to None (the executing user's
-            keychain).
+        src (IO[Any]): The key content as a seekable IO-like object on the control
+            machine (an ``io.BytesIO``/``io.StringIO``, a file opened with ``open()``, ...), rewound to
+            position 0 before it is read; public and secret key material are both
+            accepted.
+        keyid (str | None, optional): The key id or fingerprint (``0x`` prefix
+            accepted) that makes the import idempotent: when the keychain -- or
+            ``dest``'s keyring -- already holds a matching key, nothing is imported.
+            Without it the import always runs. Defaults to None.
+        secret (bool, optional): Whether ``keyid`` is checked against the secret keys
+            ([`GpgSecretKeys`][reemote.modules.gpg.gpg.GpgSecretKeys]) instead of the public keys ([`GpgKeys`][reemote.modules.gpg.gpg.GpgKeys]). Cannot be combined with
+            ``dest``. Defaults to False.
+        dest (str | None, optional): Path of a keyring file on the target host to
+            import into instead of the default keychain (``--no-default-keyring --keyring``); its parent directory
+            is created when missing and the file is chmod'ed ``0644``. A private ``GNUPGHOME``
+            inside the spool directory isolates the import from a host ``use-keyboxd`` setting
+            that would otherwise ignore ``--keyring``. The import is additive -- keys already
+            in the file stay -- and with ``keyid`` idempotence is decided against that
+            file's [`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings] entry. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated gpg import commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated gpg import commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``GpgImportUploadCommand``, ``GpgImportCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -1854,6 +2085,16 @@ async def import_key(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`GpgKeyrings`][reemote.modules.gpg.gpg.GpgKeyrings], ``fact_cls``.
+        Early-return gates skip yielding when ``entry and any((_matches_keyid(key['id'], clean_key) for key in entry['keys']))`` or ``any((_matches_keyid(key['id'], clean_key) for key in keys))`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``GpgImportUploadCommand`` then ``GpgImportCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # A reemote original (``gpg.key`` installs keyring *files* wholesale;
@@ -1931,14 +2172,18 @@ async def import_key(
 class GpgExportCommand(Command):
     """``gpg --export`` one key to a file on the target host.
 
-    The whole of ``gpg.export_key``: create the destination directory,
-    then ``gpg --batch --yes [--armor] --export <keyid>`` (or
-    ``--pinentry-mode loopback --export-secret-keys`` with ``secret``)
-    redirected into ``dest``. The redirect needs a shell, so the sequence
-    is wrapped in ``sh -c`` -- which also keeps a ``sudo``-flagged request
-    elevated across the whole chain. ``--pinentry-mode loopback`` makes a
-    passphrase-protected secret key fail fast instead of prompting (no
-    passphrase is ever passed). The keyid and paths are shell-quoted.
+    The whole of [`gpg.export_key`][reemote.modules.gpg.gpg.export_key]: create the destination directory, then ``gpg --batch --yes [--armor] --export <keyid>`` (or ``--pinentry-mode loopback --export-secret-keys``
+      with ``secret``) redirected into ``dest``. The redirect needs a shell, so the sequence
+      is wrapped in ``sh -c`` -- which also keeps a ``sudo``-flagged request elevated
+      across the whole chain. ``--pinentry-mode loopback`` makes a passphrase-protected secret key fail fast
+      instead of prompting (no passphrase is ever passed). The keyid and paths are
+      shell-quoted.
+
+    Yielded by [`export_key`][reemote.modules.gpg.gpg.export_key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``keyid``, ``dest``, ``armor``, ``secret``.
     """
 
     keyid: str
@@ -1974,27 +2219,27 @@ async def export_key(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        keyid (str): The key id, long id or fingerprint to export
-            (``0x`` prefixes accepted by gpg).
-        dest (str): Path of the export file to write on the target host;
-            its parent directory is created when missing.
-        armor (bool, optional): Whether to write ASCII-armored output
-            (``--armor``) instead of binary. Defaults to False.
-        secret (bool, optional): Whether to export the secret key
-            (``--export-secret-keys``) instead of the public key.
-            Defaults to False.
+        keyid (str): The key id, long id or fingerprint to export (``0x`` prefixes
+            accepted by gpg).
+        dest (str): Path of the export file to write on the target host; its parent
+            directory is created when missing.
+        armor (bool, optional): Whether to write ASCII-armored output (``--armor``)
+            instead of binary. Defaults to False.
+        secret (bool, optional): Whether to export the secret key (``--export-secret-keys``) instead
+            of the public key. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The export command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The export command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``GpgExportCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -2024,6 +2269,11 @@ async def export_key(
         )
         ```
 
+    Note: Implementation details
+        Descriptors are constructed in code order (``GpgExportCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original.
@@ -2065,13 +2315,17 @@ async def export_key(
 class GpgDeleteKeyCommand(Command):
     """``gpg --delete-keys`` one key from the executing user's keychain.
 
-    The whole of ``gpg.delete_key``: ``gpg --batch --yes --delete-keys
-    <fingerprint>`` (or ``--delete-secret-and-public-keys``, which removes
-    the secret *and* public halves, with ``secret``). The fingerprint is
-    the full one the keychain fact attached to the matching key -- gpg
-    deletes by fingerprint to avoid short-id collisions. A single gpg
-    invocation, so a bare ``sudo`` prefix elevates all of it. The
-    fingerprint is shell-quoted.
+    The whole of [`gpg.delete_key`][reemote.modules.gpg.gpg.delete_key]: ``gpg --batch --yes --delete-keys <fingerprint>`` (or ``--delete-secret-and-public-keys``, which removes the secret *and* public
+      halves, with ``secret``). The fingerprint is the full one the keychain fact attached
+      to the matching key -- gpg deletes by fingerprint to avoid short-id collisions. A
+      single gpg invocation, so a bare ``sudo`` prefix elevates all of it. The
+      fingerprint is shell-quoted.
+
+    Yielded by [`delete_key`][reemote.modules.gpg.gpg.delete_key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``fingerprint``, ``secret``.
     """
 
     fingerprint: str
@@ -2089,26 +2343,28 @@ async def delete_key(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        keyid (str): The key id, long id or fingerprint to delete (``0x``
-            prefixes accepted); resolved to the full fingerprint from the
-            keychain listing before deleting.
-        secret (bool, optional): Whether to delete the secret *and* public
-            key (``--delete-secret-and-public-keys``, looked up in
-            ``GpgSecretKeys``) instead of only the public key
-            (``--delete-keys``, looked up in ``GpgKeys``). Defaults to
-            False.
+        keyid (str): The key id, long id or fingerprint to delete (``0x`` prefixes
+            accepted); resolved to the full fingerprint from the keychain listing before
+            deleting.
+        secret (bool, optional): Whether to delete the secret *and* public key
+            (``--delete-secret-and-public-keys``, looked up in [`GpgSecretKeys`][reemote.modules.gpg.gpg.GpgSecretKeys]) instead of only the public key (``--delete-keys``,
+            looked up in [`GpgKeys`][reemote.modules.gpg.gpg.GpgKeys]). Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated gpg key-deletion commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated gpg key-deletion commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``GpgDeleteKeyCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -2134,6 +2390,14 @@ async def delete_key(
         )
         ```
 
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``fact_cls``.
+        Early-return gates skip yielding when ``entry is None`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``GpgDeleteKeyCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (``gpg.key``
@@ -2174,14 +2438,18 @@ async def delete_key(
 class GpgGenKeyCommand(Command):
     """``gpg --gen-key`` from a printf-fed batch parameter block.
 
-    The whole of ``gpg.gen_key``: ``printf '%s\\n' <batch lines> |
-    gpg --batch --gen-key`` generates one key from the Key-Type/Key-Length/
-    Name-Real/Name-Email/Expire-Date parameters plus ``%no-protection``
-    (the key is created without a passphrase -- no secret ever rides in a
-    plan or log). Every batch line is a hashable string field, so no
-    transfer is needed. Wrapped in ``sh -c`` because the pipeline's gpg
-    must run at the same privilege as a ``sudo``-flagged request's printf.
-    All parameter values are shell-quoted.
+    The whole of [`gpg.gen_key`][reemote.modules.gpg.gpg.gen_key]: ``printf '%s\\n' <batch lines> | gpg --batch --gen-key`` generates one key from the Key-Type/Key-Length/
+      Name-Real/Name-Email/Expire-Date parameters plus ``%no-protection`` (the key is created
+      without a passphrase -- no secret ever rides in a plan or log). Every batch line
+      is a hashable string field, so no transfer is needed. Wrapped in ``sh -c`` because
+      the pipeline's gpg must run at the same privilege as a ``sudo``-flagged request's
+      printf. All parameter values are shell-quoted.
+
+    Yielded by [`gen_key`][reemote.modules.gpg.gpg.gen_key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``real_name``, ``email``, ``algo``, ``length``, ``expire``.
     """
 
     real_name: str
@@ -2217,29 +2485,30 @@ async def gen_key(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        real_name (str): The key user id's real name (the ``Name-Real``
-            batch parameter).
-        email (str): The key user id's email address (the ``Name-Email``
-            batch parameter).
-        algo (str, optional): The key algorithm (the ``Key-Type`` batch
-            parameter, e.g. ``rsa``, ``eddsa``). Defaults to "rsa".
-        length (int, optional): The key length in bits (the ``Key-Length``
-            batch parameter). Defaults to 4096.
-        expire (str, optional): The key's expiry (the ``Expire-Date``
-            batch parameter: ``never``, a date, or a ``2y``-style
-            interval). Defaults to "never".
+        real_name (str): The key user id's real name (the ``Name-Real`` batch parameter).
+        email (str): The key user id's email address (the ``Name-Email`` batch parameter).
+        algo (str, optional): The key algorithm (the ``Key-Type`` batch parameter, e.g.
+            ``rsa``, ``eddsa``). Defaults to 'rsa'.
+        length (int, optional): The key length in bits (the ``Key-Length`` batch
+            parameter). Defaults to 4096.
+        expire (str, optional): The key's expiry (the ``Expire-Date`` batch parameter:
+            ``never``, a date, or a ``2y``-style interval). Defaults to 'never'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated gpg key-generation commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated gpg key-generation commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``GpgGenKeyCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -2270,6 +2539,14 @@ async def gen_key(
         )
         ```
 
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`GpgKeys`][reemote.modules.gpg.gpg.GpgKeys].
+        Early-return gates skip yielding when ``any((key.get('uid') == uid for key in keys))`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``GpgGenKeyCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original.
@@ -2324,12 +2601,16 @@ _TRUST_VALUES = {
 class GpgTrustCommand(Command):
     """``gpg --import-ownertrust`` one ``FPR:N:`` assignment.
 
-    The whole of ``gpg.trust``: ``printf '%s:%d:\\n' <fingerprint> <value> |
-    gpg --batch --import-ownertrust`` upserts one ownertrust assignment in
-    the executing user's trust database (the same ``FPR:N:`` line format
-    ``GpgTrust`` exports). Wrapped in ``sh -c`` because the pipeline's gpg
-    must run at the same privilege as a ``sudo``-flagged request's printf.
-    The fingerprint is shell-quoted.
+    The whole of [`gpg.trust`][reemote.modules.gpg.gpg.trust]: ``printf '%s:%d:\\n' <fingerprint> <value> | gpg --batch --import-ownertrust`` upserts one ownertrust assignment in the executing
+      user's trust database (the same ``FPR:N:`` line format [`GpgTrust`][reemote.modules.gpg.gpg.GpgTrust] exports). Wrapped in
+      ``sh -c`` because the pipeline's gpg must run at the same privilege as a
+      ``sudo``-flagged request's printf. The fingerprint is shell-quoted.
+
+    Yielded by [`trust`][reemote.modules.gpg.gpg.trust] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``fingerprint``, ``ownertrust``.
     """
 
     fingerprint: str
@@ -2351,22 +2632,24 @@ async def trust(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        fingerprint (str): The full fingerprint of the key whose
-            ownertrust is set.
-        level (str): The trust level: ``unknown``, ``never``, ``marginal``,
-            ``full`` or ``ultimate``.
+        fingerprint (str): The full fingerprint of the key whose ownertrust is set.
+        level (str): The trust level: ``unknown``, ``never``, ``marginal``, ``full`` or ``ultimate``.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated gpg ownertrust commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated gpg ownertrust commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``GpgTrustCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -2393,6 +2676,14 @@ async def trust(
         )
         ```
 
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`GpgTrust`][reemote.modules.gpg.gpg.GpgTrust].
+        Early-return gates skip yielding when ``any((entry['fingerprint'] == fingerprint and entry['level'] == level for entry in entries))`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``GpgTrustCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original -- the write side of
@@ -2435,12 +2726,17 @@ async def trust(
 class GpgRefreshKeysCommand(Command):
     """``gpg --refresh-keys`` from the configured keyservers.
 
-    The whole of ``gpg.refresh_keys``: ``gpg --batch --refresh-keys`` with
-    the named key ids, or every key in the executing user's keychain when
-    the tuple is empty. A network operation -- gpg contacts the configured
-    keyservers for updated key material (new uids, revocations, extended
-    expiry). A single gpg invocation, so a bare ``sudo`` prefix elevates
-    all of it. The key ids are shell-quoted.
+    The whole of [`gpg.refresh_keys`][reemote.modules.gpg.gpg.refresh_keys]: ``gpg --batch --refresh-keys`` with the named key ids, or every key in the
+      executing user's keychain when the tuple is empty. A network operation -- gpg
+      contacts the configured keyservers for updated key material (new uids,
+      revocations, extended expiry). A single gpg invocation, so a bare ``sudo`` prefix
+      elevates all of it. The key ids are shell-quoted.
+
+    Yielded by [`refresh_keys`][reemote.modules.gpg.gpg.refresh_keys] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``keyids``.
     """
 
     keyids: tuple[str, ...] = ()
@@ -2462,23 +2758,20 @@ async def refresh_keys(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        keyids (str | list[str] | tuple[str, ...] | None, optional): The key
-            id(s) or fingerprint(s) to refresh (``0x`` prefixes accepted).
-            Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. None refreshes
-            every key in the keychain. Defaults to None.
+        keyids (str | list[str] | tuple[str, ...] | None, optional): The key id(s)
+            or fingerprint(s) to refresh (``0x`` prefixes accepted). Prefer tuples when
+            building requests via ``op()``, since ``OperationRequest`` kwargs must stay hashable. None
+            refreshes every key in the keychain. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The refresh command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The refresh command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``GpgRefreshKeysCommand``.
 
     Examples:
+
         ```python
         from reemote import op, gpg
 
@@ -2497,6 +2790,11 @@ async def refresh_keys(
         )
         ```
 
+    Note: Implementation details
+        Descriptors are constructed in code order (``GpgRefreshKeysCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original -- the keyserver

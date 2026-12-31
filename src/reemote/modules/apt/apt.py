@@ -68,7 +68,7 @@ def _noninteractive_apt(command: str, wait_for_lock: bool | int = False) -> str:
         The deprecated ``--force-yes`` flag is deliberately not offered; the
         confdef/confold options answer package-configuration prompts without
         bypassing package-manager safety checks. Shared by operation command
-        descriptors and ``SimulateOperationWillChange``'s dry-run command.
+        descriptors and [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange]'s dry-run command.
     """
     args = ["DEBIAN_FRONTEND=noninteractive apt-get -y"]
     if wait_for_lock:
@@ -87,16 +87,16 @@ def _noninteractive_apt(command: str, wait_for_lock: bool | int = False) -> str:
 
 
 class AptPackageInfo(TypedDict):
-    """One package name with its versions, returned by ``AptPackages``, ``AptAutoremovable`` and ``AptHeldPackages``.
+    """One package name with its versions, returned by [`AptPackages`][reemote.modules.apt.apt.AptPackages], [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable] and [`AptHeldPackages`][reemote.modules.apt.apt.AptHeldPackages].
 
     Attributes:
         name (str): The package name, architecture suffixes (``libc6:i386``)
             intact, exactly as the underlying apt command prints it.
         versions (list[str]): The package's versions, de-duplicated and sorted,
             epoch prefixes (``5:24.0.7-1~ubuntu.22.04~jammy``) intact:
-            every installed version for ``AptPackages``, the single
-            bracketed ``Remv`` version for ``AptAutoremovable``, and
-            ``[]`` for ``AptHeldPackages`` (``apt-mark showhold`` prints
+            every installed version for [`AptPackages`][reemote.modules.apt.apt.AptPackages], the single
+            bracketed ``Remv`` version for [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable], and
+            ``[]`` for [`AptHeldPackages`][reemote.modules.apt.apt.AptHeldPackages] (``apt-mark showhold`` prints
             no version).
 
     Note: Implementation details
@@ -111,7 +111,7 @@ class AptPackageInfo(TypedDict):
 
 
 class AptBrokenPackage(TypedDict):
-    """One package in an incomplete or inconsistent dpkg state, returned by ``AptBrokenPackages``.
+    """One package in an incomplete or inconsistent dpkg state, returned by [`AptBrokenPackages`][reemote.modules.apt.apt.AptBrokenPackages].
 
     Attributes:
         name (str): The binary package name, architecture suffix intact.
@@ -147,7 +147,7 @@ class AptBrokenPackages:
 
     **Returns:**
 
-    [`list[AptBrokenPackage]`][reemote.modules.apt.apt.AptBrokenPackage]
+    `list[`[AptBrokenPackage][reemote.modules.apt.apt.AptBrokenPackage]`]`
 
     Raises:
         CommandNotFoundError: When ``dpkg-query`` is not found on the host (exit status 127).
@@ -259,12 +259,12 @@ class AptBrokenDependencies:
 
 
 class AptAutoremovable:
-    """Packages ``apt autoremove`` would remove, as a list of ``AptPackageInfo`` dicts.
+    """Packages ``apt autoremove`` would remove, as a list of [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] dicts.
 
     Read-only simulation via ``apt-get --just-print autoremove``; the fact
-    never removes anything. Unlike ``AptPackages`` (all installed packages),
+    never removes anything. Unlike [`AptPackages`][reemote.modules.apt.apt.AptPackages] (all installed packages),
     this lists only orphaned dependencies nothing still requires. To remove
-    them, yield ``apt.auto_remove`` explicitly.
+    them, yield [`apt.auto_remove`][reemote.modules.apt.apt.auto_remove] explicitly.
 
     **Commands:**
 
@@ -274,7 +274,7 @@ class AptAutoremovable:
 
     **Returns:**
 
-    [`list[AptPackageInfo]`][reemote.modules.apt.apt.AptPackageInfo]
+    `list[`[AptPackageInfo][reemote.modules.apt.apt.AptPackageInfo]`]`
 
     Raises:
         CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
@@ -422,10 +422,10 @@ class AptAutocleanPending:
 
 
 class AptHeldPackages:
-    """Packages marked as held with ``apt-mark hold``, as a sorted list of ``AptPackageInfo`` dicts.
+    """Packages marked as held with ``apt-mark hold``, as a sorted list of [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] dicts.
 
     Read-only; only hold marks are reported (not ``apt-mark auto``/``manual``
-    marks). To set or clear holds, yield ``apt.mark`` explicitly.
+    marks). To set or clear holds, yield [`apt.mark`][reemote.modules.apt.apt.mark] explicitly.
 
     **Commands:**
 
@@ -435,7 +435,7 @@ class AptHeldPackages:
 
     **Returns:**
 
-    [`list[AptPackageInfo]`][reemote.modules.apt.apt.AptPackageInfo]
+    `list[`[AptPackageInfo][reemote.modules.apt.apt.AptPackageInfo]`]`
 
     Raises:
         CommandNotFoundError: When ``apt-mark`` is not found on the host (exit status 127).
@@ -493,7 +493,7 @@ class AptHeldPackages:
 
 
 class AptKey(TypedDict):
-    """One GPG key entry, returned by ``AptKeys``.
+    """One GPG key entry, returned by [`AptKeys`][reemote.modules.apt.apt.AptKeys].
 
     Attributes:
         id (str): The key id (the last 16 hex digits of the fingerprint), the
@@ -508,7 +508,7 @@ class AptKey(TypedDict):
             attached one.
         uid (str): The user id string (name, comment and email), when a
             ``uid`` record attached one.
-        subkeys (list[AptKey]): Subkey entries as further ``AptKey`` dicts (at most one per
+        subkeys (list[AptKey]): Subkey entries as further [`AptKey`][reemote.modules.apt.apt.AptKey] dicts (at most one per
             primary key, the last ``sub`` record seen); present on primary
             keys (possibly ``[]``), absent on subkey entries.
 
@@ -529,13 +529,13 @@ class AptKey(TypedDict):
 
 
 def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
-    """Parse one keyring's ``gpg --with-colons`` records into ``AptKey`` dicts.
+    """Parse one keyring's ``gpg --with-colons`` records into [`AptKey`][reemote.modules.apt.apt.AptKey] dicts.
 
     Pure helper (see GnuPG's ``doc/DETAILS`` for colon field positions).
 
     Note: Implementation details
         A ``pub`` record flushes any pending subkey and previous primary key
-        and starts a new ``AptKey`` (``validity=bits[1]``, ``length=int(bits[2])``,
+        and starts a new [`AptKey`][reemote.modules.apt.apt.AptKey] (``validity=bits[1]``, ``length=int(bits[2])``,
         ``id=bits[4]``, ``subkeys=[]``). A ``sub`` record overwrites
         ``current_subkey`` with a fresh dict, so at most one subkey (the last
         ``sub`` seen for that primary key) survives and is appended to
@@ -610,7 +610,7 @@ def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
 
 
 class AptKeys:
-    r"""The GPG keys available to APT, as a list of ``AptKey`` dicts.
+    r"""The GPG keys available to APT, as a list of [`AptKey`][reemote.modules.apt.apt.AptKey] dicts.
 
     **Commands:**
 
@@ -628,7 +628,7 @@ class AptKeys:
 
     **Returns:**
 
-    [`list[AptKey]`][reemote.modules.apt.apt.AptKey]
+    `list[`[AptKey][reemote.modules.apt.apt.AptKey]`]`
 
     Raises:
         CommandNotFoundError: When ``find`` is not found on the host (exit status 127).
@@ -763,13 +763,13 @@ class AptKeys:
 
 
 class AptPackages:
-    """Installed apt packages, as a sorted list of ``AptPackageInfo`` dicts.
+    """Installed apt packages, as a sorted list of [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] dicts.
 
     Lists installed packages by exact package name (architecture suffixes
     such as ``libc6:i386`` intact). Virtual ``Provides:`` capabilities are not
-    listed. Related facts report what this one does not: ``AptHeldPackages``
-    (hold marks), ``AptPolicy`` (candidate version and repository origins),
-    ``AptUpgradable`` (pending version jumps) and ``AptAutoremovable``
+    listed. Related facts report what this one does not: [`AptHeldPackages`][reemote.modules.apt.apt.AptHeldPackages]
+    (hold marks), [`AptPolicy`][reemote.modules.apt.apt.AptPolicy] (candidate version and repository origins),
+    [`AptUpgradable`][reemote.modules.apt.apt.AptUpgradable] (pending version jumps) and [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable]
     (orphaned dependencies).
 
     **Commands:**
@@ -780,7 +780,7 @@ class AptPackages:
 
     **Returns:**
 
-    [`list[AptPackageInfo]`][reemote.modules.apt.apt.AptPackageInfo]
+    `list[`[AptPackageInfo][reemote.modules.apt.apt.AptPackageInfo]`]`
 
     Raises:
         CommandNotFoundError: When ``apt`` is not found on the host (exit status 127).
@@ -864,11 +864,11 @@ class _AptProvide(TypedDict):
 class _AptProvides:
     """Virtual capabilities provided by installed (``ii``) Debian packages.
 
-    Internal companion to ``AptPackages`` for ``apt.packages``:
+    Internal companion to [`AptPackages`][reemote.modules.apt.apt.AptPackages] for [`apt.packages`][reemote.modules.apt.apt.packages]:
     ``apt list --installed`` lists real package names only, so a capability an
     installed package declares in ``Provides:`` (such as Ubuntu's
     ``postgresql`` providing ``postgresql-contrib``) is otherwise invisible to
-    ``apt.packages`` and re-installed on every run.
+    [`apt.packages`][reemote.modules.apt.apt.packages] and re-installed on every run.
 
     **Commands:**
 
@@ -959,7 +959,9 @@ class _AptProvides:
 
 
 class AptPolicyVersion(TypedDict):
-    """One version-table row of an ``AptPolicy`` result.
+    """One version-table row.
+
+    Returned by [`AptPolicy`][reemote.modules.apt.apt.AptPolicy].
 
     Attributes:
         version (str): The version string, epoch prefixes (``5:24.0.7-1``)
@@ -983,7 +985,7 @@ class AptPolicyVersion(TypedDict):
 
 
 class AptPackagePolicy(TypedDict):
-    """One package's ``apt-cache policy`` answer, returned by ``AptPolicy``.
+    """One package's ``apt-cache policy`` answer, returned by [`AptPolicy`][reemote.modules.apt.apt.AptPolicy].
 
     Attributes:
         installed (str | None): The installed version, or None when apt prints
@@ -991,7 +993,7 @@ class AptPackagePolicy(TypedDict):
         candidate (str | None): The version ``apt install <package>`` would pick right
             now, or None when apt prints ``(none)`` (no installable
             version, e.g. every offering pinned below zero).
-        versions (list[AptPolicyVersion]): The version table as ``AptPolicyVersion`` dicts, in the
+        versions (list[AptPolicyVersion]): The version table as [`AptPolicyVersion`][reemote.modules.apt.apt.AptPolicyVersion] dicts, in the
             order apt prints them (highest-priority offering first).
 
     Note: Implementation details
@@ -1005,10 +1007,10 @@ class AptPackagePolicy(TypedDict):
 
 
 class AptPolicy:
-    """One package's install candidate and repository origins, as an ``AptPackagePolicy`` dict or ``None``.
+    """One package's install candidate and repository origins, as an [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy] dict or ``None``.
 
     Pass the package name to ``process`` (``ctx.facts.get(AptPolicy, "curl")``).
-    Unlike ``AptPackages`` (installed versions only), this also reports which
+    Unlike [`AptPackages`][reemote.modules.apt.apt.AptPackages] (installed versions only), this also reports which
     version ``apt install`` would select and which repositories offer it.
     Returns ``None`` for an unknown package (``apt-cache`` writes "Unable to
     locate package" to stderr, leaving stdout empty); a known but uninstalled
@@ -1079,7 +1081,7 @@ class AptPolicy:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> AptPackagePolicy | None:
-        """Parse ``apt-cache policy`` output into an ``AptPackagePolicy``.
+        """Parse ``apt-cache policy`` output into an [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy].
 
         The ``Installed:`` and ``Candidate:`` header values map ``(none)``
         to None; after the ``Version table:`` line each version row
@@ -1153,7 +1155,7 @@ class AptPolicy:
 
 
 class AptSource(TypedDict):
-    """One configured apt repository entry, returned by ``AptSources``.
+    """One configured apt repository entry, returned by [`AptSources`][reemote.modules.apt.apt.AptSources].
 
     Attributes:
         type (str): ``"deb"`` (binary packages) or ``"deb-src"`` (source packages).
@@ -1171,7 +1173,7 @@ class AptSource(TypedDict):
             path named by the ``#reemote-aptsource`` marker, e.g.
             ``"/etc/apt/sources.list.d/datadog.list"``); absent when no
             filename marker preceded it. Records *where* a repository is
-            configured (used by ``apt.repo`` to target removal); presence
+            configured (used by [`apt.repo`][reemote.modules.apt.apt.repo] to target removal); presence
             comparisons ignore it.
 
     Note: Implementation details
@@ -1192,7 +1194,7 @@ class AptSource(TypedDict):
 
 
 class AptSources:
-    """The configured apt sources, as a list of ``AptSource`` dicts.
+    """The configured apt sources, as a list of [`AptSource`][reemote.modules.apt.apt.AptSource] dicts.
 
     **Commands:**
 
@@ -1205,7 +1207,7 @@ class AptSources:
 
     **Returns:**
 
-    [`list[AptSource]`][reemote.modules.apt.apt.AptSource]
+    `list[`[AptSource][reemote.modules.apt.apt.AptSource]`]`
 
     Raises:
         CommandNotFoundError: When ``cat`` is not found on the host (exit status 127).
@@ -1442,10 +1444,10 @@ class AptSourcesFile:
 
     Pass the file path to ``process`` (``ctx.facts.get(AptSourcesFile, path)``).
     Reports the unparsed content of a single ``.list`` or ``.sources`` file,
-    whereas ``AptSources`` parses all repositories into ``AptSource`` dicts.
+    whereas [`AptSources`][reemote.modules.apt.apt.AptSources] parses all repositories into [`AptSource`][reemote.modules.apt.apt.AptSource] dicts.
     An existing but empty file returns ``""`` (distinct from ``None`` for a
     missing file), which lets ``apt.sources_file(present=False)`` remove an
-    empty leftover and ``apt.repo`` compute file edits.
+    empty leftover and [`apt.repo`][reemote.modules.apt.apt.repo] compute file edits.
 
     **Commands:**
 
@@ -1511,7 +1513,7 @@ class AptSourcesFile:
 class AptUpdateStamp:
     """The mtime of apt's ``update-success-stamp`` file, or ``None`` when missing.
 
-    Read-only; gates cache freshness in ``apt.update`` and ``apt.packages``
+    Read-only; gates cache freshness in [`apt.update`][reemote.modules.apt.apt.update] and [`apt.packages`][reemote.modules.apt.apt.packages]
     when ``cache_valid_time`` is set. A missing or unreadable stamp returns
     ``None``, so callers treat the cache as stale and refresh it.
 
@@ -1590,7 +1592,7 @@ class AptUpdateStamp:
 
 
 class AptPackageUpgrade(TypedDict):
-    """One pending package upgrade, returned by ``AptUpgradable``.
+    """One pending package upgrade, returned by [`AptUpgradable`][reemote.modules.apt.apt.AptUpgradable].
 
     Attributes:
         name (str): The package name, architecture suffixes (``libc6:i386``)
@@ -1603,7 +1605,7 @@ class AptPackageUpgrade(TypedDict):
 
     Note: Implementation details
         Plain ``TypedDict`` dicts. The ``installed`` and ``candidate`` key
-        names match ``AptPackagePolicy`` so the two facts' answers line up.
+        names match [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy] so the two facts' answers line up.
     """
 
     name: str
@@ -1612,10 +1614,10 @@ class AptPackageUpgrade(TypedDict):
 
 
 class AptUpgradable:
-    """Packages with a pending upgrade, as a sorted list of ``AptPackageUpgrade`` dicts.
+    """Packages with a pending upgrade, as a sorted list of [`AptPackageUpgrade`][reemote.modules.apt.apt.AptPackageUpgrade] dicts.
 
     Lists every package ``apt upgrade`` would move, with both ends of each
-    version jump. Unlike ``AptPackages`` (installed only) or ``AptPolicy``
+    version jump. Unlike [`AptPackages`][reemote.modules.apt.apt.AptPackages] (installed only) or [`AptPolicy`][reemote.modules.apt.apt.AptPolicy]
     (one package at a time), this audits pending version changes in one pass;
     ``apt.packages(latest=True)`` reads it to gate per-package upgrades.
 
@@ -1627,7 +1629,7 @@ class AptUpgradable:
 
     **Returns:**
 
-    [`list[AptPackageUpgrade]`][reemote.modules.apt.apt.AptPackageUpgrade]
+    `list[`[AptPackageUpgrade][reemote.modules.apt.apt.AptPackageUpgrade]`]`
 
     Raises:
         CommandNotFoundError: When ``apt`` is not found on the host (exit status 127).
@@ -1639,7 +1641,7 @@ class AptUpgradable:
         (modeled on ``AptPackages.PACKAGE_REGEX`` with an ``[upgradable from:``
         tail), keeping ``:arch`` suffixes and epoch prefixes while skipping
         the ``Listing...`` header and noise lines. The row's source-info and
-        architecture columns are dropped (``AptPolicy`` reports offering
+        architecture columns are dropped ([`AptPolicy`][reemote.modules.apt.apt.AptPolicy] reports offering
         repositories). ``parse`` maps group 2 to ``candidate`` and group 3 to
         ``installed`` in a name-keyed dict (last row per name wins) and sorts
         by name:
@@ -1705,7 +1707,7 @@ class AptUpgradable:
 
 
 class DebPackageInfo(TypedDict):
-    """The name and version of a ``.deb`` file or installed package, returned by ``DebPackage``.
+    """The name and version of a ``.deb`` file or installed package, returned by [`DebPackage`][reemote.modules.apt.apt.DebPackage].
 
     Attributes:
         name (str): The package name from the ``Package:`` control field.
@@ -1714,7 +1716,7 @@ class DebPackageInfo(TypedDict):
 
     Note: Implementation details
         Plain ``TypedDict`` dicts. The ``Info`` suffix is used because the
-        bare ``DebPackage`` name is the fact class.
+        bare [`DebPackage`][reemote.modules.apt.apt.DebPackage] name is the fact class.
     """
 
     name: str
@@ -1729,7 +1731,7 @@ class DebPackage:
     existing file ending in ``.deb``, its archive metadata is read; otherwise
     the installed package database is queried. Returns ``None`` when neither
     answers (or when ``dpkg`` is missing, which ``|| true`` masks).
-    ``apt.deb`` reads this for file metadata and compares against ``AptPackages``.
+    [`apt.deb`][reemote.modules.apt.apt.deb] reads this for file metadata and compares against [`AptPackages`][reemote.modules.apt.apt.AptPackages].
 
     **Commands:**
 
@@ -1787,7 +1789,7 @@ class DebPackage:
     def parse(cls, output: Iterable[str]) -> DebPackageInfo | None:
         """Parse ``dpkg``'s ``Package:``/``Version:`` control fields.
 
-        Returns a ``DebPackageInfo`` from the matching lines (each line
+        Returns a [`DebPackageInfo`][reemote.modules.apt.apt.DebPackageInfo] from the matching lines (each line
         stripped first, so ``dpkg -I``'s tab-indented fields parse), or
         None when either field is missing -- an unknown name or an absent
         ``.deb`` file. Pure and testable.
@@ -1828,7 +1830,7 @@ class DebPackage:
 
 
 class AptSimulationDict(TypedDict):
-    """Proposed change counts from a dry-run ``apt-get``, returned by ``SimulateOperationWillChange``.
+    """Proposed change counts from a dry-run ``apt-get``, returned by [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange].
 
     Attributes:
         upgraded (int): Packages the simulated operation would upgrade.
@@ -1886,8 +1888,8 @@ class SimulateOperationWillChange:
         and skips banners, progress and ``Inst``/``Conf``/``Remv`` rows.
         Returning ``None`` on a missing summary line lets callers branch on
         a value instead of exception control flow (e.g. running the real
-        command anyway). ``apt.dist_upgrade`` uses these counts to catch
-        newly-installed and removed packages too, which ``AptUpgradable``
+        command anyway). [`apt.dist_upgrade`][reemote.modules.apt.apt.dist_upgrade] uses these counts to catch
+        newly-installed and removed packages too, which [`AptUpgradable`][reemote.modules.apt.apt.AptUpgradable]
         cannot see.
 
         ```python
@@ -1962,11 +1964,11 @@ class DebInstallCommand(Command):
     """``dpkg --force-confdef --force-confold -i <src>``: install a ``.deb``.
 
     ``src`` is shell-quoted. ``ignore_deps_errors`` appends
-    ``2> /dev/null || true`` for the first pass of ``apt.deb``'s install
+    ``2> /dev/null || true`` for the first pass of [`apt.deb`][reemote.modules.apt.apt.deb]'s install
     sequence, which tolerates unmet dependencies so the following
     ``AptInstallFixCommand`` can resolve them; the final pass leaves it off so
     a still-broken package fails fast (``CommandError``). Requires root
-    elevation (``sudo=True``). Yielded by ``apt.deb``.
+    elevation (``sudo=True``). Yielded by [`apt.deb`][reemote.modules.apt.apt.deb].
 
     Note: Implementation details
         Frozen dataclass subclassing ``Command``; only ``shell()`` is
@@ -1993,8 +1995,8 @@ class DebInstallCommand(Command):
 class AptInstallFixCommand(Command):
     """``apt-get ... install -f``: resolve a ``.deb``'s unmet dependencies.
 
-    The middle pass of ``apt.deb``'s install sequence (also yielded standalone
-    by ``apt.fix_broken``), between the tolerant and the final ``dpkg -i``.
+    The middle pass of [`apt.deb`][reemote.modules.apt.apt.deb]'s install sequence (also yielded standalone
+    by [`apt.fix_broken`][reemote.modules.apt.apt.fix_broken]), between the tolerant and the final ``dpkg -i``.
     ``wait_for_lock`` adds the ``DPkg::Lock::Timeout`` option (``True`` -> 60s,
     an int -> that many seconds). Requires root elevation.
 
@@ -2014,7 +2016,7 @@ class AptInstallFixCommand(Command):
 class AptRemoveCommand(Command):
     """``apt-get ... remove <names>``: remove installed packages by name.
 
-    The ``present=False`` direction of ``apt.deb`` and ``apt.packages``.
+    The ``present=False`` direction of [`apt.deb`][reemote.modules.apt.apt.deb] and [`apt.packages`][reemote.modules.apt.apt.packages].
     ``packages`` are shell-quoted; ``wait_for_lock`` adds the
     ``DPkg::Lock::Timeout`` option. ``purge`` switches the verb to
     ``apt-get purge`` (``apt.packages(purge=True)``), removing configuration
@@ -2077,7 +2079,7 @@ async def deb(
             as the request label. Defaults to None.
         version (str | None, optional): The version the ``package`` hint pins
             to -- a literal version or a glob pattern (``16.*``) matched the
-            ``apt.packages`` way. Without it any installed version of
+            [`apt.packages`][reemote.modules.apt.apt.packages] way. Without it any installed version of
             ``package`` satisfies the request; with it only that version does.
             Requires ``package``. Defaults to None.
         update_cache (bool, optional): Refresh the package index with
@@ -2089,7 +2091,7 @@ async def deb(
             here: a package change always forces the refresh, because a fresh
             ``AptUpdateStamp`` predates the change and gating on it would skip
             the refresh exactly when it is needed. The stamp is never
-            consulted (unlike ``apt.update`` and ``apt.packages``). Defaults to 0.
+            consulted (unlike [`apt.update`][reemote.modules.apt.apt.update] and [`apt.packages`][reemote.modules.apt.apt.packages]). Defaults to 0.
         **kwargs: Additional keyword arguments.
 
     **Commands yielded:**
@@ -2108,7 +2110,7 @@ async def deb(
     ``AptUpdateCommand`` when ``update_cache=True``. On removal of an
     installed matching package, yields ``AptRemoveCommand`` (then
     ``AptUpdateCommand`` if ``update_cache=True``). When the file is absent
-    and ``package`` is given, presence is checked against ``AptPackages``
+    and ``package`` is given, presence is checked against [`AptPackages`][reemote.modules.apt.apt.AptPackages]
     with ``version`` (if set) matched via ``_pin_satisfied_by_any``.
 
     Raises:
@@ -2164,7 +2166,7 @@ async def deb(
     Note: Implementation details
         Both validation checks run inside the generator body on first
         iteration, not at ``op()`` call time. The generator reads
-        ``DebPackage(src)`` and ``AptPackages`` before branching: when the
+        ``DebPackage(src)`` and [`AptPackages`][reemote.modules.apt.apt.AptPackages] before branching: when the
         file answers it is authoritative (``installed_name`` is set only if
         the file's exact version is in the installed ``versions`` list); only
         when ``info is None`` does it fall back to ``package`` (and optional
@@ -2173,7 +2175,7 @@ async def deb(
         make ``present=True`` plan a ``dpkg -i`` on a missing file (which
         apply would fail on) and ``present=False`` miss an installed package.
         When ``info is None`` and no ``package`` hint is given, ``process``
-        re-reads ``DebPackage`` at apply phase anyway because facts are
+        re-reads [`DebPackage`][reemote.modules.apt.apt.DebPackage] at apply phase anyway because facts are
         cached per phase and re-fetched when the operation re-runs after
         staging, but the plan phase reports the honest no-op immediately.
         ``AptInstallFixCommand`` and ``AptRemoveCommand`` receive ``deb``'s
@@ -2276,7 +2278,7 @@ async def deb(
 class AptDistUpgradeCommand(Command):
     """``apt-get ... dist-upgrade``: upgrade every package, resolving deps.
 
-    Yielded by ``apt.dist_upgrade`` (and its ``shell()`` is elevated by the
+    Yielded by [`apt.dist_upgrade`][reemote.modules.apt.apt.dist_upgrade] (and its ``shell()`` is elevated by the
     driver's ``sudo``/``su`` handling). Uses ``_noninteractive_apt``, which sets
     ``DEBIAN_FRONTEND=noninteractive`` and passes ``-y`` with the
     ``--force-confdef`` and ``--force-confold`` dpkg options plus
@@ -2303,9 +2305,9 @@ async def dist_upgrade(
     """Upgrade all apt packages with ``dist-upgrade``, resolving dependencies.
 
     Simulates ``dist-upgrade`` first and skips when the simulation reports all
-    zero counts. Unlike ``apt.upgrade``, ``dist-upgrade`` may install new
+    zero counts. Unlike [`apt.upgrade`][reemote.modules.apt.apt.upgrade], ``dist-upgrade`` may install new
     dependencies and remove conflicting packages. This operation never passes
-    ``--autoremove``; use ``apt.auto_remove`` to remove orphaned dependencies.
+    ``--autoremove``; use [`apt.auto_remove`][reemote.modules.apt.apt.auto_remove] to remove orphaned dependencies.
     Pass ``sudo=True`` (or ``su=True``) because upgrading writes the root-owned
     dpkg database.
 
@@ -2322,7 +2324,7 @@ async def dist_upgrade(
     DEBIAN_FRONTEND=noninteractive apt-get -y ... dist-upgrade
     ```
 
-    One ``AptDistUpgradeCommand`` when ``SimulateOperationWillChange`` for
+    One ``AptDistUpgradeCommand`` when [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] for
     ``"dist-upgrade"`` reports non-zero counts or returns ``None`` (failed
     simulation runs the real command anyway). Skips with no change when every
     simulation count -- including ``not_upgraded`` -- is zero.
@@ -2345,7 +2347,7 @@ async def dist_upgrade(
         ```
 
     Note: Implementation details
-        Reads ``SimulateOperationWillChange`` with key ``"dist-upgrade"`` and
+        Reads [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] with key ``"dist-upgrade"`` and
         tests ``changes is not None and not any(changes.values())`` for the
         no-op gate, so a non-zero ``not_upgraded`` count alone triggers the
         command. ``None`` (no summary line matched) yields the command with
@@ -2374,7 +2376,7 @@ async def dist_upgrade(
 class AptAutoRemoveCommand(Command):
     """``apt-get ... autoremove``: remove no-longer-needed dependencies.
 
-    Yielded by ``apt.auto_remove`` when ``AptAutoremovable`` is non-empty.
+    Yielded by [`apt.auto_remove`][reemote.modules.apt.apt.auto_remove] when [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable] is non-empty.
     Rendered via ``_noninteractive_apt`` with noninteractive frontend, ``-y``,
     ``confdef``/``confold`` options and the optional ``DPkg::Lock::Timeout``
     from ``wait_for_lock`` (``True`` -> 60s, int -> seconds).
@@ -2393,7 +2395,7 @@ async def auto_remove(
 ) -> AsyncGenerator[Command]:
     """Remove transitive dependencies that are no longer needed.
 
-    Reads ``AptAutoremovable`` and runs ``apt-get autoremove`` only when
+    Reads [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable] and runs ``apt-get autoremove`` only when
     orphaned dependencies exist, so a converged host reports no change.
     Standalone cleanup that does not upgrade packages. Pass ``sudo=True`` (or
     ``su=True``) because removing packages needs root.
@@ -2411,7 +2413,7 @@ async def auto_remove(
     DEBIAN_FRONTEND=noninteractive apt-get -y ... autoremove
     ```
 
-    One ``AptAutoRemoveCommand`` when ``AptAutoremovable`` returns a non-empty
+    One ``AptAutoRemoveCommand`` when [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable] returns a non-empty
     list; nothing otherwise.
 
     Raises:
@@ -2432,8 +2434,8 @@ async def auto_remove(
         ```
 
     Note: Implementation details
-        ``AptAutoremovable`` simulates ``apt-get --just-print autoremove`` and
-        returns sorted ``AptPackageInfo`` entries; a non-empty list yields
+        [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable] simulates ``apt-get --just-print autoremove`` and
+        returns sorted [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] entries; a non-empty list yields
         ``AptAutoRemoveCommand(wait_for_lock=wait_for_lock)`` with the sorted
         package names joined into ``ctx.reason`` (deterministic across phases),
         and an empty list sets ``ctx.reason = "no autoremovable packages"``.
@@ -2460,8 +2462,8 @@ class AptCleanCommand(Command):
     configured repository. Neither form changes installed packages, and
     ``shell()`` renders the bare ``apt-get clean``/``apt-get autoclean`` (no
     ``-y``, noninteractive env or lock-timeout wrapper) -- flag the yielding
-    request ``sudo=True`` to clear root-owned archives. Yielded by ``apt.clean``
-    and ``apt.autoclean``.
+    request ``sudo=True`` to clear root-owned archives. Yielded by [`apt.clean`][reemote.modules.apt.apt.clean]
+    and [`apt.autoclean`][reemote.modules.apt.apt.autoclean].
     """
 
     autoclean: bool = False
@@ -2480,7 +2482,7 @@ async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     Removes retrieved ``.deb`` files from apt's archives (including the
     ``partial`` directory) without uninstalling packages. The operation is
     stateless: it always reports ``ctx.changed = True`` and yields the command.
-    Use ``apt.autoclean`` to remove only obsolete archives, or skip this
+    Use [`apt.autoclean`][reemote.modules.apt.apt.autoclean] to remove only obsolete archives, or skip this
     operation when nothing needs cleaning. Pass ``sudo=True`` to clear
     root-owned archives.
 
@@ -2522,8 +2524,8 @@ async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
 async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     """Remove cached apt package files that are no longer downloadable.
 
-    Unlike ``apt.clean``, keeps cached files still downloadable from a
-    configured repository. ``AptAutocleanPending`` simulates the cleanup first:
+    Unlike [`apt.clean`][reemote.modules.apt.apt.clean], keeps cached files still downloadable from a
+    configured repository. [`AptAutocleanPending`][reemote.modules.apt.apt.AptAutocleanPending] simulates the cleanup first:
     a clean cache is a no-op, while proposed deletions run ``apt-get autoclean``
     and report a change. Pass ``sudo=True`` for the real cleanup; the read-only
     simulation retries elevated on its own only if apt denies archive access.
@@ -2538,7 +2540,7 @@ async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     apt-get autoclean
     ```
 
-    One ``AptCleanCommand(autoclean=True)`` when ``AptAutocleanPending`` is
+    One ``AptCleanCommand(autoclean=True)`` when [`AptAutocleanPending`][reemote.modules.apt.apt.AptAutocleanPending] is
     ``True``; nothing otherwise.
 
     Raises:
@@ -2555,7 +2557,7 @@ async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         ```
 
     Note: Implementation details
-        ``AptAutocleanPending`` parses ``LC_ALL=C apt-get --simulate autoclean``
+        [`AptAutocleanPending`][reemote.modules.apt.apt.AptAutocleanPending] parses ``LC_ALL=C apt-get --simulate autoclean``
         for ``Del`` rows (escalating once via ``run_shell_privileged_auto`` on a
         permission-denied non-zero exit). ``False`` sets ``ctx.reason`` to
         ``"no obsolete cached apt packages"`` without yielding.
@@ -2576,7 +2578,7 @@ async def fix_broken(
 ) -> AsyncGenerator[Command]:
     """Repair broken packages and unsatisfied apt dependencies.
 
-    Reads ``AptBrokenPackages`` and ``AptBrokenDependencies`` and runs
+    Reads [`AptBrokenPackages`][reemote.modules.apt.apt.AptBrokenPackages] and [`AptBrokenDependencies`][reemote.modules.apt.apt.AptBrokenDependencies] and runs
     ``apt-get install -f`` only when either reports a problem. A healthy host
     is a no-op, so repeating the operation converges. Pass ``sudo=True``
     because dependency repair changes installed packages.
@@ -2616,9 +2618,9 @@ async def fix_broken(
 
     Note: Implementation details
         Reads both facts on every run; ``ctx.reason`` names broken package names
-        (from ``AptBrokenPackages``) and/or ``"broken dependencies"`` joined by
+        (from [`AptBrokenPackages`][reemote.modules.apt.apt.AptBrokenPackages]) and/or ``"broken dependencies"`` joined by
         ``"; "`` inside ``"apt repair needed (...)"``. ``AptInstallFixCommand``
-        is shared with ``apt.deb``'s three-step install sequence.
+        is shared with [`apt.deb`][reemote.modules.apt.apt.deb]'s three-step install sequence.
     """
 
     broken = await ctx.facts.get(AptBrokenPackages)
@@ -2645,7 +2647,7 @@ class AptBuildDepCommand(Command):
     ``command_phrase`` returns ``build-dep <quoted-package>``, used both for
     ``shell()`` via ``_noninteractive_apt`` (noninteractive frontend, ``-y``,
     ``confdef``/``confold`` options and ``wait_for_lock``'s lock timeout) and as
-    the ``SimulateOperationWillChange`` lookup key in ``apt.build_dep``.
+    the [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] lookup key in [`apt.build_dep`][reemote.modules.apt.apt.build_dep].
     """
 
     package: str
@@ -2653,7 +2655,7 @@ class AptBuildDepCommand(Command):
 
     @property
     def command_phrase(self) -> str:
-        """The matching ``SimulateOperationWillChange`` cache key."""
+        """The matching [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] cache key."""
         return f"build-dep {shlex.quote(self.package)}"
 
     def shell(self) -> str:
@@ -2673,7 +2675,7 @@ async def build_dep(
     Runs ``apt-get build-dep`` only when its dry run proposes package changes,
     unless an index refresh is required first. The target must have source
     repositories (``deb-src``) enabled; this operation does not add them (see
-    ``apt.sources_file`` with ``types="deb-src"``). Pass ``sudo=True`` because
+    [`apt.sources_file`][reemote.modules.apt.apt.sources_file] with ``types="deb-src"``). Pass ``sudo=True`` because
     build-dep installs packages.
 
     Args:
@@ -2727,9 +2729,9 @@ async def build_dep(
         is compared against the controller's naive UTC clock (strictly less than
         ``cache_valid_time`` seconds). A stale/missing stamp yields
         ``AptUpdateCommand`` and ``AptBuildDepCommand`` immediately and returns,
-        skipping ``SimulateOperationWillChange`` because ``materialize`` collects
+        skipping [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] because ``materialize`` collects
         all commands before running any, so the simulation would read pre-refresh
-        indexes. Otherwise ``SimulateOperationWillChange`` is queried with
+        indexes. Otherwise [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] is queried with
         ``command.command_phrase`` and gated only on ``upgraded``,
         ``newly_installed`` and ``removed`` (ignoring ``not_upgraded`` so unrelated
         held-back packages do not cause perpetual changes). ``changes is None``
@@ -2790,7 +2792,7 @@ async def build_dep(
 
 
 def _key_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``apt.key`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`apt.key`][reemote.modules.apt.apt.key] uploads to.
 
     The key stream is spooled inside a per-dest directory rather than at the
     top level of ``/tmp``: the directory name is derived from the resolved
@@ -2819,7 +2821,7 @@ def _clean_keyid(keyid: str) -> str:
 
 
 def _matches_keyid(entry: AptKey, clean_key: str) -> bool:
-    """Whether one ``AptKeys`` entry is the key ``clean_key`` names.
+    """Whether one [`AptKeys`][reemote.modules.apt.apt.AptKeys] entry is the key ``clean_key`` names.
 
     Compares the normalized (uppercase) ``clean_key`` against the primary key's
     ``id`` and ``fingerprint`` (when present) and every subkey's ``id`` and
@@ -2849,7 +2851,7 @@ def _matches_keyid(entry: AptKey, clean_key: str) -> bool:
 class AptKeyUploadCommand(TransferCommand):
     """Spool the GPG key stream to a ``/tmp`` path on the target host.
 
-    The first half of ``apt.key`` and a *non-shell* descriptor: it copies the
+    The first half of [`apt.key`][reemote.modules.apt.apt.key] and a *non-shell* descriptor: it copies the
     IO-like key content over the connection's scp channel via
     ``Host.upload_file`` rather than running shell text, so it has no
     ``shell()`` and its loggable form is the ``__str__`` rendering
@@ -2891,7 +2893,7 @@ class AptKeyUploadCommand(TransferCommand):
 class AptKeyInstallCommand(Command):
     """Install the spooled key as a binary keyring file, then remove the spool.
 
-    The elevated second half of ``apt.key`` (yield with ``sudo=True``).
+    The elevated second half of [`apt.key`][reemote.modules.apt.apt.key] (yield with ``sudo=True``).
     ``shell()`` wraps an ``&&`` chain in ``sh -c`` so every step runs elevated:
     create the destination directory, sniff the spool content for
     ``BEGIN PGP PUBLIC KEY BLOCK`` (ASCII-armored keys are dearmored with
@@ -2965,7 +2967,7 @@ async def key(
             non-empty.
         keyid (str | None, optional): Key id or fingerprint (8-hex short id,
             16-hex long id or 40-hex fingerprint; ``0x`` prefix and case
-            ignored) making the install idempotent: if ``AptKeys`` finds a
+            ignored) making the install idempotent: if [`AptKeys`][reemote.modules.apt.apt.AptKeys] finds a
             matching key in any apt keyring directory, nothing is yielded.
             When ``None`` or blank, the install is stateless and runs every
             time (the stream's key id is not parsed on the controller and
@@ -3038,7 +3040,7 @@ async def key(
 
     Note: Implementation details
         The ``keyid`` gate cleans ``keyid`` via ``_clean_keyid`` and queries
-        ``AptKeys`` (searches ``/etc/apt/keyrings``, ``/usr/share/keyrings`` and
+        [`AptKeys`][reemote.modules.apt.apt.AptKeys] (searches ``/etc/apt/keyrings``, ``/usr/share/keyrings`` and
         ``/etc/apt/trusted.gpg.d``) with ``_matches_keyid``, comparing primary
         and subkey ids and fingerprints. An empty/whitespace ``keyid`` bypasses
         the fact read. ``dest`` existence is not used as a gate because the
@@ -3134,7 +3136,7 @@ async def mark(
     """Hold packages back from upgrades, or release held ones.
 
     Manages ``apt-mark`` hold marks only (not ``apt-mark auto``/``manual``
-    installation-reason marks). Idempotent on ``AptHeldPackages``: only names
+    installation-reason marks). Idempotent on [`AptHeldPackages`][reemote.modules.apt.apt.AptHeldPackages]: only names
     not yet in the desired hold state are marked, and an empty delta is a no-op.
     Package names are compared verbatim against ``apt-mark showhold`` output, so
     multi-arch packages must include ``:arch`` (e.g. ``"libc6:i386"``) when that
@@ -3192,7 +3194,7 @@ async def mark(
 
     Note: Implementation details
         Normalizes a bare ``str`` to a one-element tuple and short-circuits
-        empty requests before reading ``AptHeldPackages``. Converts the fact's
+        empty requests before reading [`AptHeldPackages`][reemote.modules.apt.apt.AptHeldPackages]. Converts the fact's
         entries to a ``held_names`` set and filters ``requested`` in requested
         order (duplicates in ``requested`` are kept in the yielded tuple if
         repeated, though ``apt-mark`` tolerates them). Takes no
@@ -3273,8 +3275,8 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
     """Whether any of a package's installed ``versions`` satisfies a ``pin``.
 
-    Presence helper for ``apt.packages`` over the per-name ``versions`` lists
-    of ``AptPackages``: any matching installed version satisfies the pin, so
+    Presence helper for [`apt.packages`][reemote.modules.apt.apt.packages] over the per-name ``versions`` lists
+    of [`AptPackages`][reemote.modules.apt.apt.AptPackages]: any matching installed version satisfies the pin, so
     a wildcard pin like ``nodejs=16.*`` converges on the second pass instead
     of reinstalling every run.
     """
@@ -3285,9 +3287,9 @@ def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
 class AptUpdateCommand(Command):
     """``apt-get update``: refresh the package lists.
 
-    Yielded by ``apt.update``, ``apt.packages(update=True)`` and the
-    ``update_cache=True`` paths of ``apt.deb``, ``apt.key``, ``apt.ppa``,
-    ``apt.repo`` and ``apt.sources_file``. Renders the bare ``apt-get update``
+    Yielded by [`apt.update`][reemote.modules.apt.apt.update], ``apt.packages(update=True)`` and the
+    ``update_cache=True`` paths of [`apt.deb`][reemote.modules.apt.apt.deb], [`apt.key`][reemote.modules.apt.apt.key], [`apt.ppa`][reemote.modules.apt.apt.ppa],
+    [`apt.repo`][reemote.modules.apt.apt.repo] and [`apt.sources_file`][reemote.modules.apt.apt.sources_file]. Renders the bare ``apt-get update``
     (no ``DEBIAN_FRONTEND`` or ``-y`` wrapper, since ``update`` is
     non-interactive) with ``-o DPkg::Lock::Timeout=N`` inserted when
     ``wait_for_lock`` is set (``True`` -> 60s, an int -> that many seconds).
@@ -3305,7 +3307,7 @@ class AptUpdateCommand(Command):
 class AptUpgradeCommand(Command):
     """``apt-get ... upgrade``: upgrade every upgradable package.
 
-    Yielded by ``apt.packages(upgrade=True)`` and ``apt.upgrade`` when the
+    Yielded by ``apt.packages(upgrade=True)`` and [`apt.upgrade`][reemote.modules.apt.apt.upgrade] when the
     simulation proposes changes (or fails). Rendered via ``_noninteractive_apt``
     with noninteractive frontend, ``-y``, ``confdef``/``confold`` options and
     ``wait_for_lock``'s ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int
@@ -3323,7 +3325,7 @@ class AptUpgradeCommand(Command):
 class AptInstallCommand(Command):
     """``apt-get ... install <packages>``: install (or upgrade) packages.
 
-    Yielded by ``apt.packages`` for installs (``to_install``) and ``latest=True``
+    Yielded by [`apt.packages`][reemote.modules.apt.apt.packages] for installs (``to_install``) and ``latest=True``
     per-package upgrades (``to_upgrade``). Renders ``apt-get install`` via
     ``_noninteractive_apt`` followed by optional ``-t <default_release>``,
     ``--no-install-recommends``, ``--allow-downgrades`` and verbatim
@@ -3334,7 +3336,7 @@ class AptInstallCommand(Command):
         Package names and ``default_release`` are shell-quoted so a wildcard
         pin (``nodejs=16.*``) reaches apt unexpanded by the remote shell and apt
         resolves the pattern against its package lists, whereas ``extra_args``
-        is intentionally appended unquoted. ``apt.packages`` passes
+        is intentionally appended unquoted. [`apt.packages`][reemote.modules.apt.apt.packages] passes
         ``extra_args=None`` on the ``to_upgrade`` (``latest=True``) call while
         keeping ``default_release``, ``no_recommends``,
         ``allow_downgrades`` and ``wait_for_lock``.
@@ -3381,7 +3383,7 @@ async def packages(
 ) -> AsyncGenerator[Command]:
     """Install, remove or upgrade apt packages, and optionally refresh indexes.
 
-    Presence is checked against ``AptPackages`` (and ``Provides:`` capabilities
+    Presence is checked against [`AptPackages`][reemote.modules.apt.apt.AptPackages] (and ``Provides:`` capabilities
     of installed packages), so only missing packages are installed. Supports
     ``<pkg>=<version>`` pins including wildcard patterns like ``nodejs=16.*``.
     Pass ``sudo=True`` (or ``su=True``) for install, upgrade, removal or index
@@ -3401,7 +3403,7 @@ async def packages(
         present (bool, optional): Whether the packages should be installed
             (``True``) or removed (``False``). Defaults to True.
         latest (bool, optional): With ``present=True``, also upgrade installed,
-            **unpinned** requested packages that ``AptUpgradable`` reports a
+            **unpinned** requested packages that [`AptUpgradable`][reemote.modules.apt.apt.AptUpgradable] reports a
             pending upgrade for, using ``apt-get install <names>`` (not a full
             system upgrade). Pinned specs (including wildcard pins) are never
             in the ``latest`` set; converged packages are not touched. Ignored
@@ -3411,7 +3413,7 @@ async def packages(
             unless ``cache_valid_time`` is positive. Defaults to False.
         upgrade (bool, optional): Run ``apt-get upgrade`` (noninteractive,
             without ``--autoremove``) before package changes, gated on
-            ``SimulateOperationWillChange`` proposing changes (or failing).
+            [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] proposing changes (or failing).
             Defaults to False.
         no_recommends (bool, optional): Add ``--no-install-recommends`` to
             install and ``latest`` upgrade commands. Defaults to False.
@@ -3511,16 +3513,16 @@ async def packages(
     Note: Implementation details
         Fact reads happen inside the generator before commands execute, so
         ``update=True`` or ``upgrade=True`` followed by ``packages=...`` in the
-        same call checks ``AptPackages`` against pre-command state (split index
+        same call checks [`AptPackages`][reemote.modules.apt.apt.AptPackages] against pre-command state (split index
         refresh and install into separate ``yield op(...)`` requests when the
         install depends on the refreshed index). ``latest`` reads
-        ``AptUpgradable`` only when at least one requested package is already
+        [`AptUpgradable`][reemote.modules.apt.apt.AptUpgradable] only when at least one requested package is already
         installed and unpinned, and builds ``AptInstallCommand`` with
         ``extra_args=None``. The ``upgrade=True`` simulation gate uses
         ``not any(changes.values())``, so a non-zero ``not_upgraded`` count
-        alone triggers ``apt-get upgrade`` (unlike ``apt.build_dep``).
+        alone triggers ``apt-get upgrade`` (unlike [`apt.build_dep`][reemote.modules.apt.apt.build_dep]).
         Virtual ``Provides:`` matching queries ``_AptProvides`` only for
-        package names missed by ``AptPackages``; ``removal_specs`` maps a
+        package names missed by [`AptPackages`][reemote.modules.apt.apt.AptPackages]; ``removal_specs`` maps a
         virtual capability on removal to all matching providing package names
         (deduplicated, in provider order) and passes those to
         ``AptRemoveCommand``. ``default_release``, ``no_recommends``,
@@ -3812,9 +3814,9 @@ async def upgrade(
     """Upgrade all upgradable apt packages with ``apt-get upgrade``.
 
     Simulates ``upgrade`` first and skips when all proposed counts are zero.
-    Unlike ``apt.dist_upgrade``, never installs new dependencies or removes
+    Unlike [`apt.dist_upgrade`][reemote.modules.apt.apt.dist_upgrade], never installs new dependencies or removes
     conflicting packages, and never passes ``--autoremove`` (use
-    ``apt.auto_remove`` to remove orphaned dependencies separately). Pass
+    [`apt.auto_remove`][reemote.modules.apt.apt.auto_remove] to remove orphaned dependencies separately). Pass
     ``sudo=True`` (or ``su=True``) because upgrading writes the dpkg database.
 
     Args:
@@ -3830,7 +3832,7 @@ async def upgrade(
     DEBIAN_FRONTEND=noninteractive apt-get -y ... upgrade
     ```
 
-    One ``AptUpgradeCommand`` when ``SimulateOperationWillChange`` for
+    One ``AptUpgradeCommand`` when [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] for
     ``"upgrade"`` reports non-zero counts or returns ``None`` (failed
     simulation runs the real command anyway). Skips with no change when every
     simulation count -- including ``not_upgraded`` -- is zero.
@@ -3853,7 +3855,7 @@ async def upgrade(
         ```
 
     Note: Implementation details
-        Uses the same ``SimulateOperationWillChange`` gate as ``apt.dist_upgrade``
+        Uses the same [`SimulateOperationWillChange`][reemote.modules.apt.apt.SimulateOperationWillChange] gate as [`apt.dist_upgrade`][reemote.modules.apt.apt.dist_upgrade]
         (key ``"upgrade"`` and ``changes is not None and not any(changes.values())``),
         so a non-zero ``not_upgraded`` count alone triggers the command, and
         ``changes is None`` runs the real command so apt reports the true
@@ -3886,7 +3888,7 @@ def _ppa_owner_name(src: str) -> str | None:
     ``src`` is the full ``ppa:`` token ``apt-add-repository`` takes; strips
     the ``ppa:`` prefix and surrounding ``/`` to get the ``owner/repo`` path
     the PPA's sources URL is keyed on. Returns ``None`` for tokens without a
-    ``ppa:`` prefix or without an ``owner/repo`` slash, which ``apt.ppa``
+    ``ppa:`` prefix or without an ``owner/repo`` slash, which [`apt.ppa`][reemote.modules.apt.apt.ppa]
     treats as unresolvable for presence checks (stateless always-change).
     """
     if not src.startswith("ppa:"):
@@ -3915,7 +3917,7 @@ def _source_is_ppa(url: str, owner_name: str) -> bool:
 class AptPpaCommand(Command):
     """``apt-add-repository -y [--remove] <src>``: add or remove a PPA.
 
-    The mutation ``apt.ppa`` yields. ``src`` (the full ``ppa:user/repo`` name)
+    The mutation [`apt.ppa`][reemote.modules.apt.apt.ppa] yields. ``src`` (the full ``ppa:user/repo`` name)
     is shell-quoted; ``present=False`` inserts ``--remove`` to drop the
     repository instead of adding it. ``shell()`` renders
     ``apt-add-repository -y [--remove] <src>`` without a lock-timeout or
@@ -3945,7 +3947,7 @@ async def ppa(
 
     Requires ``apt-add-repository`` (from the ``software-properties-common``
     package) on the target host; this operation does not install it. Presence
-    is checked against ``AptSources`` by matching the PPA's Launchpad archive
+    is checked against [`AptSources`][reemote.modules.apt.apt.AptSources] by matching the PPA's Launchpad archive
     URL, so adding an existing PPA or removing an absent one is a no-op.
     ``apt-add-repository`` manages the PPA's sources entry, signing key and
     distro codename itself. Pass ``sudo=True`` (or ``su=True``) because it
@@ -4008,12 +4010,12 @@ async def ppa(
         ```
 
     Note: Implementation details
-        Reads ``AptSources`` unconditionally, then computes ``owner_name`` via
+        Reads [`AptSources`][reemote.modules.apt.apt.AptSources] unconditionally, then computes ``owner_name`` via
         ``_ppa_owner_name(src)``. When ``owner_name`` is not ``None``, presence
         is ``any(_source_is_ppa(s["url"], owner_name) for s in sources)`` and a
         matching ``present`` returns early with ``ctx.reason`` set. When
         ``owner_name`` is ``None``, the presence branches are skipped entirely
-        and the operation falls through to always-change. ``AptSources`` uses
+        and the operation falls through to always-change. [`AptSources`][reemote.modules.apt.apt.AptSources] uses
         shell/``cat`` reads rather than ``apt-cache``, so fact gathering works
         even without ``apt-add-repository`` installed. ``apt-add-repository``
         is invoked directly instead of editing sources text because it also
@@ -4061,9 +4063,9 @@ def _repo_line_pattern(line: str) -> str:
 
 
 def _repo_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``apt.repo`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`apt.repo`][reemote.modules.apt.apt.repo] uploads to.
 
-    Derived from the managed sources file path's sha1, because ``apt.repo``
+    Derived from the managed sources file path's sha1, because [`apt.repo`][reemote.modules.apt.apt.repo]
     can edit *several* distinct files in one request (``/etc/apt/sources.list``
     or any number of ``/etc/apt/sources.list.d/<filename>.list``) and edits
     targeting different files must never clobber each other's spool. The content is spooled to a fixed ``repo`` file inside that
@@ -4121,13 +4123,13 @@ def _remove_repo_line(content: str | None, line: str) -> str:
 
 
 def _same_repository(a: AptSource, b: AptSource) -> bool:
-    """Whether two ``AptSource`` entries name the same repository.
+    """Whether two [`AptSource`][reemote.modules.apt.apt.AptSource] entries name the same repository.
 
     Compares the five semantic keys (``type``, ``url``, ``distribution``,
     ``components``, ``options``) and ignores ``filename`` (which file the
     entry was read from), so a repository is considered present regardless
-    of which sources file or format defines it. Used by ``apt.repo`` and
-    ``apt.sources_file``.
+    of which sources file or format defines it. Used by [`apt.repo`][reemote.modules.apt.apt.repo] and
+    [`apt.sources_file`][reemote.modules.apt.apt.sources_file].
     """
     return (
         a["type"] == b["type"]
@@ -4142,7 +4144,7 @@ def _same_repository(a: AptSource, b: AptSource) -> bool:
 class AptRepoUploadCommand(TransferCommand):
     """Spool the transformed sources content to a ``/tmp`` path on the target.
 
-    The first half of ``apt.repo``'s write and a *non-shell* descriptor: it
+    The first half of [`apt.repo`][reemote.modules.apt.apt.repo]'s write and a *non-shell* descriptor: it
     copies the content over the connection's scp channel via
     ``Host.upload_file`` rather than running shell text, so it has no
     ``shell()`` and its loggable form is the ``__str__`` rendering
@@ -4176,8 +4178,8 @@ class AptRepoUploadCommand(TransferCommand):
 class AptRepoInstallCommand(Command):
     """Install the spooled sources file ``0644``, then remove the spool file.
 
-    The elevated second half of ``apt.repo``'s write (and also yielded by
-    ``apt.repo`` removals that rewrite a file rather than unlink it); yield
+    The elevated second half of [`apt.repo`][reemote.modules.apt.apt.repo]'s write (and also yielded by
+    [`apt.repo`][reemote.modules.apt.apt.repo] removals that rewrite a file rather than unlink it); yield
     with ``sudo=True``. ``shell()`` wraps an ``&&`` chain in ``sh -c`` to
     create the destination directory (``sources.list.d`` may not exist yet),
     ``cp`` the spool over the target, set mode ``0644`` and ``rm -rf`` the
@@ -4273,10 +4275,10 @@ async def repo(
       ``filename`` points at a different drop-in file that does not hold it.
     - ``present=False`` edits only line-based files; a repository defined
       only inside a deb822 ``.sources`` stanza is left untouched and named
-      in the no-op ``ctx.reason`` (use ``apt.sources_file`` for deb822 files).
+      in the no-op ``ctx.reason`` (use [`apt.sources_file`][reemote.modules.apt.apt.sources_file] for deb822 files).
 
     Raises:
-        ValueError: When ``src`` has bracketed options containing a token without ``=`` (parsing ``src`` with ``AptSources``).
+        ValueError: When ``src`` has bracketed options containing a token without ``=`` (parsing ``src`` with [`AptSources`][reemote.modules.apt.apt.AptSources]).
         CommandNotFoundError: When a command on the host is not found during apply (exit status 127).
         CommandError: When a host command exits non-zero during apply.
         HostConnectionError: When the SSH connection to the host fails.
@@ -4321,7 +4323,7 @@ async def repo(
         already appears verbatim in the file). ``present=False`` collects the
         fact's ``filename`` values for matching entries (in fact order,
         deduplicated), narrows to ``[path]`` when ``filename`` is given, reads
-        each candidate with ``AptSourcesFile`` and applies ``_remove_repo_line``;
+        each candidate with [`AptSourcesFile`][reemote.modules.apt.apt.AptSourcesFile] and applies ``_remove_repo_line``;
         targets whose transformed text is unchanged are skipped, and non-empty
         residue keeps a file as a rewrite while whitespace-only residue for a
         path other than ``/etc/apt/sources.list`` maps to ``None`` content and
@@ -4420,7 +4422,7 @@ async def repo(
 
 
 def _sources_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool file path ``apt.sources_file`` uploads to.
+    """The deterministic ``/tmp`` spool file path [`apt.sources_file`][reemote.modules.apt.apt.sources_file] uploads to.
 
     Returns ``/tmp/reemote-apt-sources-file-<sha1[:16]>/sources`` for the
     target path ``dest`` (the ``.sources`` file or a URL-managed ``.asc``
@@ -4436,7 +4438,7 @@ def _sources_spool_path(dest: str) -> str:
 
 
 def _as_list(val: str | list[str] | tuple[str, ...] | None) -> list[str]:
-    """Normalize a multi-value ``apt.sources_file`` field to a list.
+    """Normalize a multi-value [`apt.sources_file`][reemote.modules.apt.apt.sources_file] field to a list.
 
     ``None`` reads as ``[]``, a bare string splits on whitespace (so
     ``"deb deb-src"`` becomes two entries) and a list or tuple is copied
@@ -4461,7 +4463,7 @@ def _fetch_url_bytes(url: str) -> bytes:
     Opens the URL with ``urllib.request.urlopen`` from the **control**
     machine (not the target host) sending ``User-Agent: _FETCH_USER_AGENT``,
     so downloads work when only the control side has internet egress and
-    the host needs no ``curl`` or ``wget``. Blocking: ``apt.sources_file``
+    the host needs no ``curl`` or ``wget``. Blocking: [`apt.sources_file`][reemote.modules.apt.apt.sources_file]
     runs it via ``asyncio.to_thread``. An unreachable URL or non-2xx
     response raises ``urllib.error.URLError`` or ``urllib.error.HTTPError``
     (both ``OSError`` subclasses). Tests monkeypatch this function to stay
@@ -4476,7 +4478,7 @@ def _fetch_url_bytes(url: str) -> bytes:
 class AptSourcesFileUploadCommand(TransferCommand):
     """Upload generated sources or key text to a ``/tmp`` spool path.
 
-    Non-shell ``TransferCommand`` yielded by ``apt.sources_file``.
+    Non-shell ``TransferCommand`` yielded by [`apt.sources_file`][reemote.modules.apt.apt.sources_file].
     Copies ``content`` (UTF-8 encoded) over scp
     via ``Host.upload_file`` into ``dest`` after an unprivileged ``mkdir -p``
     of the parent directory. Because ``content`` is a plain ``str`` computed
@@ -4513,7 +4515,7 @@ class AptSourcesFileUploadCommand(TransferCommand):
 class AptSourcesFileInstallCommand(Command):
     """Install a spooled sources file or armored key ``0644``, then clean up.
 
-    Elevated second half of ``apt.sources_file`` writes (including URL
+    Elevated second half of [`apt.sources_file`][reemote.modules.apt.apt.sources_file] writes (including URL
     ``signed_by`` key installs). ``shell()`` wraps an ``&&`` chain of
     ``mkdir -p``, ``cp``, ``chmod 0644`` and ``rm -rf`` in ``sh -c`` so a ``sudo``
     request elevates every step. Unlike ``AptKeyInstallCommand``
@@ -4551,9 +4553,9 @@ class AptSourcesFileRemoveCommand(Command):
     """``rm -f <path>``: delete a sources file or a managed keyring.
 
     Renders ``rm -f <quoted-path>``. Yielded by ``apt.sources_file(present=False)``
-    (only when ``AptSourcesFile`` reports the target present; for URL
+    (only when [`AptSourcesFile`][reemote.modules.apt.apt.AptSourcesFile] reports the target present; for URL
     ``signed_by`` also for existing ``/etc/apt/keyrings/<filename>.asc`` and
-    ``.gpg`` keyrings) and by ``apt.repo`` for ``.list`` files left empty.
+    ``.gpg`` keyrings) and by [`apt.repo`][reemote.modules.apt.apt.repo] for ``.list`` files left empty.
     ``rm -f`` tolerates an absent path; deleting under ``/etc/apt`` needs
     ``sudo=True`` (or ``su=True``).
     """
@@ -4612,7 +4614,7 @@ async def sources_file(
             installed unmodified as text at
             ``/etc/apt/keyrings/<filename>.asc`` (mode ``0644``) and
             ``Signed-By:`` points there; binary ``.gpg`` bodies are rejected
-            (use ``apt.key`` and pass its destination path here instead).
+            (use [`apt.key`][reemote.modules.apt.apt.key] and pass its destination path here instead).
             On ``present=False``, URL-managed keyrings
             (``<filename>.asc`` and ``<filename>.gpg``) are removed **only
             when this ``signed_by`` URL is passed again** -- omitting it
@@ -4647,7 +4649,7 @@ async def sources_file(
     **Caller caveats:**
 
     - Presence checks repository identity (type, URI, suite, components and
-      ``arch``/``signed-by`` options via ``AptSources``) across **all**
+      ``arch``/``signed-by`` options via [`AptSources`][reemote.modules.apt.apt.AptSources]) across **all**
       sources files, not the text of ``dest``: matching repositories already
       configured in another file, or extra stanzas/comments in ``dest``,
       still count as converged for the sources file. A URL key is compared
@@ -4694,15 +4696,15 @@ async def sources_file(
 
     Note: Implementation details
         Normalizes multi-value arguments through ``_as_list`` and expands
-        ``type`` x ``uri`` x ``suite`` into ``AptSource`` dicts compared with
-        ``_same_repository`` over ``AptSources`` (so ``filename`` differences
+        ``type`` x ``uri`` x ``suite`` into [`AptSource`][reemote.modules.apt.apt.AptSource] dicts compared with
+        ``_same_repository`` over [`AptSources`][reemote.modules.apt.apt.AptSources] (so ``filename`` differences
         and extra ``.sources`` stanzas do not count as drift). ``present=True``
         validates ``uris_list`` and ``suites_list`` before fetching a URL key
         via ``asyncio.to_thread(_fetch_url_bytes, key_url)``; ``key_content``
         comes from ``data.decode("utf-8")`` checked for the PGP marker. Key
         currency is ``ctx.facts.get(AptSourcesFile, keyring) != key_content``
         (armored text read by the raw-file fact parses to zero deb822 entries
-        in ``AptSources``, so the shared read-back fact is harmless). The
+        in [`AptSources`][reemote.modules.apt.apt.AptSources], so the shared read-back fact is harmless). The
         deb822 body is ``Types:``/``URIs:``/``Suites:`` plus optional
         ``Components:``, ``Architectures:`` and ``Signed-By:`` joined with
         single spaces and terminated by ``\\n``. ``present=False`` never
@@ -4879,6 +4881,7 @@ __all__ = [
     "AptSourcesFileRemoveCommand",
     "AptSourcesFileUploadCommand",
     "AptUpdateCommand",
+    "AptUpdateStamp",
     "AptUpgradable",
     "AptUpgradeCommand",
     "DebInstallCommand",

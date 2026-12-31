@@ -51,7 +51,9 @@ from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 
 
 class _ReadDenied:
-    """Sentinel for a root read neither local nor passwordless sudo could make."""
+    """Sentinel for a root read neither local nor passwordless sudo could make.
+
+    """
 
 
 _DENIED = _ReadDenied()
@@ -72,14 +74,25 @@ _EMPTY_VIEWS = frozenset({"", "{}", "[]", "null"})
 
 
 class _UnreadableFile:
-    """Sentinel for a netplan file the reading identity cannot open."""
+    """Sentinel for a netplan file the reading identity cannot open.
+
+    """
 
 
 _UNREADABLE = _UnreadableFile()
 
 
 async def _root_read(host: Host, command: str) -> str | _ReadDenied:
-    """Run the cheap probe, preserving missing-binary and denial outcomes."""
+    """Run the cheap probe, preserving missing-binary and denial outcomes.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+    """
     shell = f"{command} || sudo -n {command}"
     result = await host.run_shell_result(shell)
     if result.exit_status != 0:
@@ -104,13 +117,21 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
 
 
 def _netplan_text(output: Iterable[str]) -> str | None:
-    """Join command output into the fact's text answer, or None when empty."""
+    """Join command output into the fact's text answer, or None when empty.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     text = "\n".join(output).strip()
     return None if text in _EMPTY_VIEWS else text
 
 
 def _dedent(lines: list[str]) -> list[str]:
-    """Strip the block's common leading indentation from every line."""
+    """Strip the block's common leading indentation from every line.
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
+    """
     indents = [len(line) - len(line.lstrip()) for line in lines if line.strip()]
     base = min(indents) if indents else 0
     return [line[base:] if line.strip() else line for line in lines]
@@ -119,12 +140,16 @@ def _dedent(lines: list[str]) -> list[str]:
 def _yaml_node(text: str, key: str) -> str | None:
     """Project a dotted key path out of block-style YAML text.
 
-    The seam holds the whole-document text ``netplan get`` prints, so a keyed
-    read of the fact has to answer from it the way the CLI does: a scalar leaf
-    returns its value (quotes stripped), a mapping or sequence returns its block
-    re-indented at zero, and a key that is not present returns ``None``. Only the
-    block style the netplan generator emits is modelled -- flow collections are
-    returned verbatim. Pure and testable.
+    The seam holds the whole-document text ``netplan get`` prints, so a keyed read of the fact
+      has to answer from it the way the CLI does: a scalar leaf returns its value
+      (quotes stripped), a mapping or sequence returns its block re-indented at zero,
+      and a key that is not present returns ``None``. Only the block style the netplan
+      generator emits is modelled -- flow collections are returned verbatim. Pure and
+      testable.
+
+    Args:
+        text (str): The ``text`` parameter.
+        key (str): The ``key`` parameter.
     """
     lines = [
         line
@@ -174,6 +199,8 @@ def _yaml_node(text: str, key: str) -> str | None:
 class NetplanConfig:
     """The merged netplan configuration as YAML text, or None when empty.
 
+    Pass ``key`` to ``process`` (``ctx.facts.get(NetplanConfig, <key>)``).
+
     **Commands:**
 
     ```bash
@@ -182,15 +209,32 @@ class NetplanConfig:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``netplan get --json`` does not exist upstream -- only ``netplan info`` and
+        ``netplan status`` speak JSON -- so this fact returns the merged document
+        exactly as the CLI prints it instead of a parsed dict (no YAML library enters
+        the base library, and a caller who wants a dict can parse the text itself).
+        ``key`` is the dotted path the CLI accepts (``network.renderer``,
+        ``ethernets.eth0.addresses``); None dumps the whole document.
+        The read is two-tier, like the firewall facts: netplan reads root-owned
+        ``0600`` files, so the login user typically gets a refusal rather than an empty
+        document. The cheap ``netplan get || sudo -n netplan get`` probe runs first; a
+        denial re-reads through the inventory-selected escalation tool, and a host that
+        can elevate with nothing answers ``None`` (unobservable) rather than leaking a
+        sentinel. An empty view -- no files, or a document that renders as ``{}`` --
+        also reads as ``None``, so "nothing configured" and "nothing readable" share one
+        answer and a caller never compares ``"{}"``.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # The proposal's ``netplan get --json`` does not exist upstream -- only
@@ -217,8 +261,8 @@ class NetplanConfig:
     def command(cls, key: str | None = None) -> str:
         """Shell reading one dotted key path, or the whole document when None.
 
-        The key is ``shlex``-quoted, so a path carrying shell metacharacters is
-        a literal lookup and never executed.
+        The key is ``shlex``-quoted, so a path carrying shell metacharacters is a literal
+          lookup and never executed.
         """
         if key is None:
             return cls.COMMAND
@@ -279,15 +323,28 @@ class NetplanRenderer:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The renderer fact exists because it is the one scalar worth asking for before
+        touching a host: a ``NetworkManager`` box (desktop Ubuntu) and a ``networkd`` box
+        (server Ubuntu) behave very differently when a config is applied, and the deploy
+        examples read this before applying anything. Delegates to
+        [`NetplanConfig`][reemote.modules.netplan.netplan.NetplanConfig] for both tiers
+        -- one seam store, one elevation path. Netplan's own output for a scalar may
+        print it bare, as a one-item sequence (``- networkd``) or quoted, so ``parse``
+        takes the first content row and strips a list dash and matching quotes. A host
+        with no renderer set (netplan then defaults to ``networkd``) reads as None.
+
+        Transport delegates to [`NetplanConfig`][reemote.modules.netplan.netplan.NetplanConfig], which uses ``run_shell_result`` for the unprivileged ``_root_read`` probe and ``run_shell_privileged_auto`` for the elevated re-read. ``parse`` works by returning
+          ``None`` when input is empty or unmatched.
     """
 
     # The proposal's third fact, kept because it is the one scalar worth asking
@@ -336,6 +393,8 @@ class NetplanRenderer:
 class NetplanFiles:
     """The sorted netplan YAML file paths in a configuration directory.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(NetplanFiles, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -344,15 +403,25 @@ class NetplanFiles:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The file listing keeps its shape. Two things are worth
+          knowing: the generator only reads ``*.yaml``, so ``.yml`` rows are reported as
+          what is *on disk* rather than what is *in effect* (``config`` refuses a ``.yml``
+          target for exactly that reason); and the default ``/etc/netplan`` directory is
+          world-readable while its files are not, so ``find`` needs no elevation and
+          deliberately swallows a missing directory (``2>/dev/null``, and the pipe keeps a
+          missing ``find`` from failing the read) -- which is why this fact raises no
+          ``CommandNotFoundError``. Files are numbered by convention (``10``, ``50``, ``60``...) and
+          merged in lexicographic order, so the sorted list is also the merge order.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The proposal's file listing, kept verbatim in shape. Two things are worth
@@ -368,7 +437,9 @@ class NetplanFiles:
 
     @classmethod
     def command(cls, path: str = "/etc/netplan") -> str:
-        """Shell listing the YAML files one directory level below ``path``."""
+        """Shell listing the YAML files one directory level below ``path``.
+
+        """
         quoted = shlex.quote(path)
         return (
             f"find {quoted} -maxdepth 1 -type f "
@@ -406,6 +477,8 @@ class NetplanFiles:
 class NetplanFile:
     """The raw text of one netplan YAML file, or None when it is absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(NetplanFile, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -414,15 +487,30 @@ class NetplanFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The [`files.FileContents`][reemote.modules.files.files.FileContents] / ``SysctlFile`` marker-then-cat pattern in-namespace (the
+          zero-cross-module-import invariant): the marker tells an existing-but-empty
+          file (``""``) from a missing one (None), and the ``UNREADABLE`` arm tells a file the
+          reading identity cannot open from both -- which is the normal state here,
+          since netplan ships ``0600`` root-owned files. So the read is two-tier like
+          [`files.FileContents`][reemote.modules.files.files.FileContents]: an unreadable file is re-read through the inventory-selected
+          escalation tool, and a host that cannot elevate at all (or a run-as identity
+          still refused) reports the file as absent rather than leaking a sentinel. That
+          is the honest answer for the content-idempotence read: ``config`` cannot compare
+          what it wants to write against bytes it cannot see, so it writes. The compound
+          self-wraps in ``sh -c`` because ``sudo``/``doas`` exec their argument directly and
+          would elevate only the leading ``test``. : Marker printed before the
+          ``cat``'d content, only when ``test -e`` : passes, so ``process`` can tell an
+          existing (possibly empty) file from a : missing one (no marker on stdout).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The ``files.FileContents`` / ``SysctlFile`` marker-then-cat pattern
@@ -451,7 +539,9 @@ class NetplanFile:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing ``MARKER`` then the file's content, only if it exists."""
+        """Shell printing ``MARKER`` then the file's content, only if it exists.
+
+        """
         quoted = shlex.quote(path)
         inner = (
             f'test -e {quoted} && {{ printf "{cls.MARKER}\\n"; '
@@ -511,16 +601,18 @@ class NetplanFile:
 def _spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool path ``config`` uploads to.
 
-    The ``SysctlFileUploadCommand``/``SystemdFileUploadCommand`` pattern: one
-    spool per managed file, named from ``sha1(dest)[:16]`` rather than fixed, so
-    the path stays identical across the two deploy phases (a per-materialization
-    temp name would diverge and trip the determinism guard) while two managed
-    netplan files never clobber one another's upload. The content lands *inside*
-    a sha1-derived ``/tmp`` directory that the elevated install ``rm -rf``s
-    afterwards, so no leftover file stays in ``/tmp``. The directory is still
-    world-writable ``/tmp`` because the *unprivileged* scp writes it -- transfers
-    never elevate -- and on a multi-tenant host that spool remains a symlink-race
-    exposure, the trade-off every spool-and-install operation here makes.
+    The ``SysctlFileUploadCommand``/``SystemdFileUploadCommand`` pattern: one spool per managed file, named from ``sha1(dest)[:16]`` rather
+      than fixed, so the path stays identical across the two deploy phases (a
+      per-materialization temp name would diverge and trip the determinism guard) while
+      two managed netplan files never clobber one another's upload. The content lands
+      *inside* a sha1-derived ``/tmp`` directory that the elevated install ``rm -rf``s
+      afterwards, so no leftover file stays in ``/tmp``. The directory is still
+      world-writable ``/tmp`` because the *unprivileged* scp writes it -- transfers never
+      elevate -- and on a multi-tenant host that spool remains a symlink-race exposure,
+      the trade-off every spool-and-install operation here makes.
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
 
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
@@ -531,16 +623,18 @@ def _spool_path(dest: str) -> str:
 class NetplanFileUploadCommand(TransferCommand):
     """Spool netplan YAML content to a ``/tmp`` path on the target.
 
-    The first half of ``config``'s write direction and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. The content is the rendered YAML the
-    operation writes (a plain ``str`` -- hashable and identical across phases),
-    wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides as
-    the login user (transfers are unprivileged, so the request's ``sudo`` does
-    not apply), which is why the spool is world-writable ``/tmp`` and not the
-    root-owned ``/etc/netplan``.
+    The first half of ``config``'s write direction and a *non-shell* descriptor: it
+      copies the content over the connection's scp channel via ``Host.upload_file`` rather than
+      running shell text, so it has no ``shell()`` and its loggable form is the ``__str__``
+      rendering ``command_shell`` falls back to. The content is the rendered YAML the operation
+      writes (a plain ``str`` -- hashable and identical across phases), wrapped in a
+      fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user (transfers
+      are unprivileged, so the request's ``sudo`` does not apply), which is why the spool
+      is world-writable ``/tmp`` and not the root-owned ``/etc/netplan``.
+
+    Yielded by [`config`][reemote.modules.netplan.netplan.config] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the YAML text the operation writes
@@ -562,20 +656,24 @@ class NetplanFileUploadCommand(TransferCommand):
 class NetplanFileInstallCommand(Command):
     """Install the spooled file with ``mode`` (and optional owner), clean up.
 
-    The second half of ``config``'s write direction and the elevated one:
-    writing under ``/etc/netplan`` needs root, so the request is flagged
-    ``sudo=True`` and the whole sequence is wrapped in ``sh -c`` -- a bare
-    ``sudo`` prefix would elevate only the first command of the ``&&`` chain and
-    leave the cleanup running as the login user, whereas ``sudo sh -c '...'``
-    runs every step as root. The sequence creates the parent directory
-    (``mkdir -p`` -- a host may have no ``/etc/netplan`` yet), copies the spooled
-    content over the target, applies the owner (``user`` and ``group`` render the
-    ``InstallCommand`` shapes: a user alone or a ``user:group`` pair ``chown``, a
-    group alone ``chgrp``, neither skipped so the file stays root-owned), chmods
-    it and removes the whole spool directory. The ``chown`` precedes the
-    ``chmod`` on purpose -- chowing clears setuid/setgid bits, so the requested
-    mode must land last. All paths and the owner spec are shell-quoted; the mode
-    is the canonical octal-digit int the operation normalised it to.
+    The second half of ``config``'s write direction and the elevated one: writing under
+      ``/etc/netplan`` needs root, so the request is flagged ``sudo=True`` and the whole sequence is
+      wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
+      of the ``&&`` chain and leave the cleanup running as the login user, whereas
+      ``sudo sh -c '...'`` runs every step as root. The sequence creates the parent directory
+      (``mkdir -p`` -- a host may have no ``/etc/netplan`` yet), copies the spooled content over the
+      target, applies the owner (``user`` and ``group`` render the ``InstallCommand`` shapes: a user
+      alone or a ``user:group`` pair ``chown``, a group alone ``chgrp``, neither skipped so the
+      file stays root-owned), chmods it and removes the whole spool directory. The
+      ``chown`` precedes the ``chmod`` on purpose -- chowing clears setuid/setgid bits, so
+      the requested mode must land last. All paths and the owner spec are shell-quoted;
+      the mode is the canonical octal-digit int the operation normalised it to.
+
+    Yielded by [`config`][reemote.modules.netplan.netplan.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``mode``, ``user``, ``group``.
     """
 
     spool: str  # where NetplanFileUploadCommand wrote the content
@@ -606,11 +704,17 @@ class NetplanFileInstallCommand(Command):
 class NetplanFileRemoveCommand(Command):
     """``rm -f <path>``: delete a netplan config file.
 
-    The removal mutation ``absent`` yields when the ``NetplanFile`` fact reports
-    the file present. ``rm -f`` tolerates an absent path, and deleting under
-    ``/etc`` needs root, so flag the request ``sudo=True`` (or ``su=True``). The
-    path is shell-quoted. Removing the file does not withdraw its effect from the
-    running stack -- yield ``apply`` afterwards (or reboot) to do that.
+    The removal mutation ``absent`` yields when the [`NetplanFile`][reemote.modules.netplan.netplan.NetplanFile] fact reports the file
+      present. ``rm -f`` tolerates an absent path, and deleting under ``/etc`` needs root,
+      so flag the request ``sudo=True`` (or ``su=True``). The path is shell-quoted. Removing the
+      file does not withdraw its effect from the running stack -- yield ``apply``
+      afterwards (or reboot) to do that.
+
+    Yielded by [`absent`][reemote.modules.netplan.netplan.absent] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -623,13 +727,16 @@ class NetplanFileRemoveCommand(Command):
 class NetplanGenerateCommand(Command):
     """``netplan generate``: validate and render the configuration on disk.
 
-    The safety step ``config`` yields after a changed write. It parses every
-    ``/etc/netplan/*.yaml`` file, reports schema and syntax errors, and writes
-    the backend's own configuration (a ``.network`` file for ``networkd``, a key
-    file for ``NetworkManager``) into ``/run`` -- it does *not* touch addresses,
-    routes or name servers on the live system. So a malformed file fails the
-    deploy before anything that can cut the SSH session is applied. Needs root:
-    flag the request ``sudo=True``.
+    The safety step ``config`` yields after a changed write. It parses every ``/etc/netplan/*.yaml``
+      file, reports schema and syntax errors, and writes the backend's own configuration
+      (a ``.network`` file for ``networkd``, a key file for ``NetworkManager``) into ``/run`` -- it does *not*
+      touch addresses, routes or name servers on the live system. So a malformed file
+      fails the deploy before anything that can cut the SSH session is applied. Needs
+      root: flag the request ``sudo=True``.
+
+    Yielded by [`config`][reemote.modules.netplan.netplan.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
     """
 
     def shell(self) -> str:
@@ -640,15 +747,20 @@ class NetplanGenerateCommand(Command):
 class NetplanApplyCommand(Command):
     """``netplan apply``, or ``netplan try --timeout <n>``.
 
-    The live mutation ``apply`` yields, and the only command in this namespace
-    that can drop the connection. ``netplan apply`` activates the rendered
-    configuration immediately and unconditionally. ``netplan try`` instead stages
-    it and rolls the previous configuration back unless the change is confirmed
-    -- by pressing Enter on the host, or by a ``SIGUSR1``/``SIGINT``, which an
-    operator can send over a *second*, out-of-band channel -- so a mistake on the
-    interface carrying this SSH session heals itself after ``timeout`` seconds
-    (netplan's own default is 120). The timeout is a plain positive integer
-    rendered unquoted; needs root either way, so flag the request ``sudo=True``.
+    The live mutation ``apply`` yields, and the only command in this namespace that can
+      drop the connection. ``netplan apply`` activates the rendered configuration immediately and
+      unconditionally. ``netplan try`` instead stages it and rolls the previous configuration
+      back unless the change is confirmed -- by pressing Enter on the host, or by a
+      ``SIGUSR1``/``SIGINT``, which an operator can send over a *second*, out-of-band channel
+      -- so a mistake on the interface carrying this SSH session heals itself after
+      ``timeout`` seconds (netplan's own default is 120). The timeout is a plain positive
+      integer rendered unquoted; needs root either way, so flag the request ``sudo=True``.
+
+    Yielded by [`apply`][reemote.modules.netplan.netplan.apply] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``use_try``, ``timeout``.
     """
 
     use_try: bool = False
@@ -674,42 +786,42 @@ async def config(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        path (str): The config file to manage. Must end in ``.yaml``: the
-            netplan generator only reads that extension, so any other name
-            would sit on disk and never take effect.
+        path (str): The config file to manage. Must end in ``.yaml``: the netplan
+            generator only reads that extension, so any other name would sit on disk and
+            never take effect.
         content (str): The YAML text to write, verbatim (no trailing-newline
             normalization, no reformatting). Render templates and dump dicts
-            control-side -- the base library imports no YAML library, and
-            ``op()`` rejects unhashable arguments anyway.
-        mode (str, optional): Octal-digit permission string for the file.
-            Defaults to "0600", netplan's own expectation: world-readable
-            files can carry Wi-Fi psks and other secrets, and the CLI warns
-            about them.
-        user (str | None, optional): Owner to ``chown`` to. Defaults to None
-            (root, what the elevated ``cp`` leaves).
-        group (str | None, optional): Group to ``chown``/``chgrp`` to.
-            Defaults to None (root).
-        validate (bool, optional): Run ``netplan generate`` after a *changed*
-            write, so a malformed file fails the deploy without ever reaching
-            the live stack. Defaults to True.
+            control-side -- the base library imports no YAML library, and ``op()``
+            rejects unhashable arguments anyway.
+        mode (str, optional): Octal-digit permission string for the file. Defaults
+            to '0600'.
+        user (str | None, optional): Owner to ``chown`` to. Defaults to None.
+        group (str | None, optional): Group to ``chown``/``chgrp`` to. Defaults to None.
+        validate (bool, optional): Run ``netplan generate`` after a *changed* write, so a
+            malformed file fails the deploy without ever reaching the live stack.
+            Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + elevated install (+ ``netplan generate``)
-            when the content differs, nothing when the file already holds it.
+    **Commands yielded:**
 
-    Raises:
-        TypeError: If ``content`` is not a string.
-        ValueError: If ``mode`` is not octal digits or ``path`` is not a
-            ``.yaml`` file.
-
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    netplan generate
     ```
 
+    The spool transfer + elevated install (+ ``netplan generate``) when the content differs,
+      nothing when the file already holds it.
+
+    Descriptor types yielded on changes: ``NetplanFileUploadCommand``, ``NetplanFileInstallCommand``, ``NetplanGenerateCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, netplan
 
@@ -758,6 +870,16 @@ async def config(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NetplanFile`][reemote.modules.netplan.netplan.NetplanFile].
+        Early-return gates skip yielding when ``current == content`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``NetplanFileUploadCommand`` then ``NetplanFileInstallCommand`` then ``NetplanGenerateCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # The proposal's single write operation, in the spool-and-install family
@@ -824,16 +946,23 @@ async def absent(ctx: OpContext, path: str, **kwargs: Any) -> AsyncGenerator[Com
         path (str): The config file to delete.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The ``rm -f`` when the file exists, nothing when it does not.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    rm -f
     ```
 
+    The ``rm -f`` when the file exists, nothing when it does not.
+
+    Descriptor types yielded on changes: ``NetplanFileRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, netplan
 
@@ -847,6 +976,15 @@ async def absent(ctx: OpContext, path: str, **kwargs: Any) -> AsyncGenerator[Com
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NetplanFile`][reemote.modules.netplan.netplan.NetplanFile].
+        Early-return gates skip yielding when ``current is None`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``NetplanFileRemoveCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The proposal's removal half, gated by ``NetplanFile`` like ``sysctl.conf``'s
@@ -875,28 +1013,31 @@ async def apply(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        use_try (bool, optional): Run ``netplan try --timeout <timeout>`` instead
-            of ``netplan apply``: the change rolls back automatically unless
-            confirmed on the host (or via ``SIGUSR1``/``SIGINT`` from a second
-            channel), which is the safe form when editing the interface carrying
-            this SSH session. Defaults to False.
-        timeout (int, optional): Seconds ``netplan try`` waits for confirmation.
-            Defaults to 30.
+        use_try (bool, optional): Run ``netplan try --timeout <timeout>`` instead of ``netplan apply``: the change rolls
+            back automatically unless confirmed on the host (or via ``SIGUSR1``/``SIGINT`` from
+            a second channel), which is the safe form when editing the interface
+            carrying this SSH session. Defaults to False.
+        timeout (int, optional): Seconds ``netplan try`` waits for confirmation. Defaults to
+            30.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The apply (or try) command, always -- the operation is stateless.
+    **Commands yielded:**
 
-    Raises:
-        ValueError: If ``timeout`` is not a positive integer.
-
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    netplan try --timeout <timeout>
+    netplan apply
+    netplan try
     ```
 
+    The apply (or try) command, always -- the operation is stateless.
+
+    Descriptor types yielded on changes: ``NetplanApplyCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+
     Examples:
+
         ```python
         from reemote import op, netplan
 
@@ -914,6 +1055,12 @@ async def apply(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``NetplanApplyCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # **Non-idempotent** by design, like ``dnf.makecache``: it reads no fact,

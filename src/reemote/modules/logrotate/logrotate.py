@@ -1,14 +1,13 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Logrotate facts and operations.
-
-The public facts inspect the installed version, parsed configuration and rotation
-state. Operations manage one drop-in rule, validate configuration, force a
-rotation and reconcile the systemd timer. Like every module namespace, this one
-imports nothing from its siblings: configuration reads share the ``remote_files``
-SimulatedHost seam and timer reads share the systemd simulation stores.
-"""
+# Logrotate facts and operations.
+#
+# The public facts inspect the installed version, parsed configuration and rotation
+# state. Operations manage one drop-in rule, validate configuration, force a rotation
+# and reconcile the systemd timer. Like every module namespace, this one imports
+# nothing from its siblings: configuration reads share the ``remote_files``
+# SimulatedHost seam and timer reads share the systemd simulation stores.
 
 import hashlib
 import io
@@ -34,21 +33,35 @@ _ENDSCRIPT = re.compile(r"^\s*endscript\s*$", re.MULTILINE)
 
 
 class LogrotateRule(TypedDict):
-    """Attributes:
+    """``LogrotateRule`` response fields.
 
-    source: Configuration file containing this rule.
-    paths: Quoted log path patterns from the rule header.
-    frequency: Rotation frequency, or None when the rule does not set one.
-    rotate: Retention count, or None when the rule does not set one.
-    compress: Whether compression is enabled.
-    delaycompress: Whether compression is delayed by one cycle.
-    missingok: Whether missing log files are ignored.
-    notifempty: Whether empty log files are skipped.
-    create: ``create`` mode, owner and group, or None when absent.
-    sharedscripts: Whether scripts run once for the whole rule.
-    prerotate: Prerotate script text, or None when absent.
-    postrotate: Postrotate script text, or None when absent.
-    directives: Other active directives, preserved as stripped source lines.
+    Returned by [`LogrotateConfig`][reemote.modules.logrotate.logrotate.LogrotateConfig].
+
+    Attributes:
+        source (str): Configuration file containing this rule.
+        paths (list[str]): Quoted log path patterns from the rule header.
+        frequency (str | None): Rotation frequency, or None when the rule does not
+            set one.
+        rotate (int | None): Retention count, or None when the rule does not set
+            one.
+        compress (bool): Whether compression is enabled.
+        delaycompress (bool): Whether compression is delayed by one cycle.
+        missingok (bool): Whether missing log files are ignored.
+        notifempty (bool): Whether empty log files are skipped.
+        create (list[str] | None): ``create`` mode, owner and group, or None when
+            absent.
+        sharedscripts (bool): Whether scripts run once for the whole rule.
+        prerotate (str | None): Prerotate script text, or None when absent.
+        postrotate (str | None): Postrotate script text, or None when absent.
+        directives (list[str]): Other active directives, preserved as stripped
+            source lines.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     source: str
@@ -67,15 +80,31 @@ class LogrotateRule(TypedDict):
 
 
 class LogrotateStatusEntry(TypedDict):
-    """Attributes:
+    """``LogrotateStatusEntry`` response fields.
 
-    last_rotated: Normalized ISO-like timestamp from the state file.
+    Returned by [`LogrotateStatus`][reemote.modules.logrotate.logrotate.LogrotateStatus].
+
+    Attributes:
+        last_rotated (str): Normalized ISO-like timestamp from the state file.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     last_rotated: str
 
 
 def _empty_rule(source: str, paths: list[str]) -> LogrotateRule:
+    """Run the ``logrotate._empty_rule`` helper.
+
+    Args:
+        source (str): The ``source`` parameter.
+        paths (list[str]): The ``paths`` parameter.
+    """
     return {
         "source": source,
         "paths": paths,
@@ -94,6 +123,12 @@ def _empty_rule(source: str, paths: list[str]) -> LogrotateRule:
 
 
 def _parse_config_text(source: str, text: str) -> list[LogrotateRule]:
+    """Run the ``logrotate._parse_config_text`` helper.
+
+    Args:
+        source (str): The ``source`` parameter.
+        text (str): The ``text`` parameter.
+    """
     rules: list[LogrotateRule] = []
     current: LogrotateRule | None = None
     script_name: str | None = None
@@ -160,7 +195,11 @@ def _parse_config_text(source: str, text: str) -> list[LogrotateRule]:
 
 
 def _config_records(output: Iterable[str]) -> list[tuple[str, str]]:
-    """Decode the NUL-delimited path/content records emitted by the fact."""
+    """Decode the NUL-delimited path/content records emitted by the fact.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     parts = "".join(output).split("\0")
     if parts and parts[-1] == "":
         parts.pop()
@@ -181,16 +220,16 @@ class LogrotateVersion:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The guard makes a missing binary an absent value rather than a failed gather.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # A reemote original: pyinfra has no dedicated logrotate fact. The guard
@@ -219,21 +258,24 @@ class LogrotateConfig:
     **Commands:**
 
     ```bash
-    for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+    for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\x00' "$f"; cat -- "$f"; printf '\x00'; }; done 2>/dev/null || true
     ```
 
     **Returns:**
 
-    ```python
-    list[LogrotateRule]
-    ```
+    `list[`[`LogrotateRule`][reemote.modules.logrotate.logrotate.LogrotateRule]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        One round trip reads the main file and every regular drop-in; NUL separators
+          avoid collisions with marker-like config text. Global directives and malformed
+          blocks are ignored. Unknown directives inside a rule remain visible in ``directives``
+          rather than being lost. Sorting decoded records keeps rule order independent
+          of the remote shell's locale and matches the SimulatedHost projection.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results.
     """
 
     # A reemote original. One round trip reads the main file and every regular
@@ -286,16 +328,16 @@ class LogrotateStatus:
 
     **Returns:**
 
-    ```python
-    dict[str, LogrotateStatusEntry]
-    ```
+    `dict[str, `[`LogrotateStatusEntry`][reemote.modules.logrotate.logrotate.LogrotateStatusEntry]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The version header and malformed rows are skipped; both date-only and older
+          timestamp spellings normalize to ISO-like text.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by tokenizing with ``shlex.split``.
     """
 
     # A reemote original. The version header and malformed rows are skipped;
@@ -332,7 +374,19 @@ class LogrotateStatus:
 
 
 class _RuleFile:
-    """Raw managed drop-in text, distinguishing an absent file from empty."""
+    """Raw managed drop-in text, distinguishing an absent file from empty.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_RuleFile, <path>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+    """
 
     MARKER = "#reemote-logrotate-file"
 
@@ -353,6 +407,21 @@ class _RuleFile:
 
 
 class _TimerState:
+    """Read the ``_TimerState`` host fact.
+
+    **Commands:**
+
+    ```bash
+    systemctl is-active logrotate.timer 2>/dev/null || true
+    ```
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     COMMAND = "systemctl is-active logrotate.timer 2>/dev/null || true"
 
     @classmethod
@@ -369,6 +438,21 @@ class _TimerState:
 
 
 class _TimerEnabled:
+    """Read the ``_TimerEnabled`` host fact.
+
+    **Commands:**
+
+    ```bash
+    systemctl is-enabled logrotate.timer 2>/dev/null || true
+    ```
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     COMMAND = "systemctl is-enabled logrotate.timer 2>/dev/null || true"
 
     @classmethod
@@ -387,11 +471,25 @@ class _TimerEnabled:
 
 
 def _spool_path(dest: str) -> str:
+    """Run the ``logrotate._spool_path`` helper.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-logrotate-{digest}/logrotate.conf"
 
 
 def _validate_path(value: str, label: str) -> None:
+    """Run the ``logrotate._validate_path`` helper.
+
+    Args:
+        value (str): The ``value`` parameter.
+        label (str): The ``label`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not value.startswith("/") or "\0" in value or "\n" in value or "\r" in value:
         raise ValueError(f"{label} must be an absolute single-line path")
 
@@ -409,6 +507,21 @@ def _render_rule(
     prerotate: str | None,
     postrotate: str | None,
 ) -> str:
+    """Run the ``logrotate._render_rule`` helper.
+
+    Args:
+        paths (tuple[str, ...]): The ``paths`` parameter.
+        frequency (str): The ``frequency`` parameter.
+        rotate (int): The ``rotate`` parameter.
+        compress (bool): The ``compress`` parameter.
+        delaycompress (bool): The ``delaycompress`` parameter.
+        missingok (bool): The ``missingok`` parameter.
+        notifempty (bool): The ``notifempty`` parameter.
+        create (tuple[str, str, str] | None): The ``create`` parameter.
+        sharedscripts (bool): The ``sharedscripts`` parameter.
+        prerotate (str | None): The ``prerotate`` parameter.
+        postrotate (str | None): The ``postrotate`` parameter.
+    """
     header = " ".join(shlex.quote(path) for path in paths)
     lines = [f"{header} {{", f"    {frequency}", f"    rotate {rotate}"]
     for enabled, directive in (
@@ -436,7 +549,12 @@ def _render_rule(
 
 @dataclass(frozen=True)
 class LogrotateUploadCommand(TransferCommand):
-    """Spool one rendered logrotate rule in a private ``/tmp`` directory."""
+    """Spool one rendered logrotate rule in a private ``/tmp`` directory.
+
+    Yielded by [`rule`][reemote.modules.logrotate.logrotate.rule] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
+    """
 
     content: str
     dest: str
@@ -467,16 +585,21 @@ class LogrotateUploadCommand(TransferCommand):
 class LogrotateValidateCommand(Command):
     """Run ``logrotate -d`` against a staged or installed configuration.
 
-    With ``copy_check`` the file is first copied to a sibling ``.check`` path
-    and validated there. The driver elevates every shell descriptor of a
-    ``sudo``/``doas`` request, and logrotate refuses (with a non-zero exit
-    from 3.21 onward, silently ignoring the file before that) to read a
-    configuration owned by a non-root user; the spooled upload file is
-    login-user-owned, so an elevated pre-install validation of the spool
-    directly fails on newer logrotate. The copy is created by the running
-    user -- root under elevation, so it passes the ownership check, while an
-    unelevated request skips the check altogether -- and is removed whatever
-    the validator reports.
+    With ``copy_check`` the file is first copied to a sibling ``.check`` path and validated
+      there. The driver elevates every shell descriptor of a ``sudo``/``doas`` request,
+      and logrotate refuses (with a non-zero exit from 3.21 onward, silently ignoring
+      the file before that) to read a configuration owned by a non-root user; the
+      spooled upload file is login-user-owned, so an elevated pre-install validation of
+      the spool directly fails on newer logrotate. The copy is created by the running
+      user -- root under elevation, so it passes the ownership check, while an
+      unelevated request skips the check altogether -- and is removed whatever the
+      validator reports.
+
+    Yielded by [`rule`][reemote.modules.logrotate.logrotate.rule] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``config_file``, ``copy_check``.
     """
 
     config_file: str
@@ -496,7 +619,14 @@ class LogrotateValidateCommand(Command):
 
 @dataclass(frozen=True)
 class LogrotateInstallCommand(Command):
-    """Install a spooled logrotate rule as root-owned mode ``0644``."""
+    """Install a spooled logrotate rule as root-owned mode ``0644``.
+
+    Yielded by [`rule`][reemote.modules.logrotate.logrotate.rule] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
+    """
 
     spool: str
     dest: str
@@ -515,7 +645,14 @@ class LogrotateInstallCommand(Command):
 
 @dataclass(frozen=True)
 class LogrotateRemoveCommand(Command):
-    """Remove one managed logrotate drop-in."""
+    """Remove one managed logrotate drop-in.
+
+    Yielded by [`rule`][reemote.modules.logrotate.logrotate.rule] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``config_file``.
+    """
 
     config_file: str
 
@@ -525,7 +662,14 @@ class LogrotateRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class LogrotateRotateCommand(Command):
-    """Force one rotation, optionally using an explicit state file."""
+    """Force one rotation, optionally using an explicit state file.
+
+    Yielded by [`rotate`][reemote.modules.logrotate.logrotate.rotate] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``config_file``, ``state``.
+    """
 
     config_file: str
     state: str | None = None
@@ -540,7 +684,14 @@ class LogrotateRotateCommand(Command):
 
 @dataclass(frozen=True)
 class LogrotateServiceCommand(Command):
-    """Start, stop, enable or disable the logrotate systemd timer."""
+    """Start, stop, enable or disable the logrotate systemd timer.
+
+    Yielded by [`service`][reemote.modules.logrotate.logrotate.service] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``unit``.
+    """
 
     action: str
     unit: str
@@ -573,39 +724,48 @@ async def rule(
         ctx (OpContext): Execution context for the operation.
         paths (tuple[str, ...]): Absolute log paths or glob patterns.
         config_file (str, optional): Drop-in path to manage. Defaults to
-            "/etc/logrotate.d/reemote".
-        frequency (str, optional): Rotation interval. Defaults to "daily".
+            '/etc/logrotate.d/reemote'.
+        frequency (str, optional): Rotation interval. Defaults to 'daily'.
         rotate (int, optional): Number of old logs to retain. Defaults to 7.
         compress (bool, optional): Compress rotated logs. Defaults to True.
-        delaycompress (bool, optional): Delay compression one cycle. Defaults
-            to True.
+        delaycompress (bool, optional): Delay compression one cycle. Defaults to
+            True.
         missingok (bool, optional): Ignore missing logs. Defaults to True.
         notifempty (bool, optional): Skip empty logs. Defaults to True.
-        create (tuple[str, str, str] | None, optional): Mode, owner and group
-            for recreated logs. Defaults to None.
-        sharedscripts (bool, optional): Run scripts once per rule. Defaults to
-            True.
-        prerotate (str | None, optional): Script run before rotation. Defaults
-            to None.
-        postrotate (str | None, optional): Script run after rotation. Defaults
-            to None.
-        present (bool, optional): Create or remove the drop-in. Defaults to
-            True.
-        validate (bool, optional): Validate staged content with ``logrotate
-            -d`` before installation. Defaults to True.
+        create (tuple[str, str, str] | None, optional): Mode, owner and group for
+            recreated logs. Defaults to None.
+        sharedscripts (bool, optional): Run scripts once per rule. Defaults to True.
+        prerotate (str | None, optional): Script run before rotation. Defaults to
+            None.
+        postrotate (str | None, optional): Script run after rotation. Defaults to
+            None.
+        present (bool, optional): Create or remove the drop-in. Defaults to True.
+        validate (bool, optional): Validate staged content with ``logrotate -d`` before
+            installation. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Spool, optional validation and install commands when the
-            desired content differs, or a removal command when present is
-            False and the file exists.
+    **Commands yielded:**
 
-    **Raises:**
+    Spool, optional validation and install commands when the desired content differs,
+      or a removal command when present is False and the file exists.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LogrotateUploadCommand``, ``LogrotateInstallCommand``, ``LogrotateRemoveCommand``, ``LogrotateValidateCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_RuleFile``.
+        Early-return gates skip yielding when ``not present`` or ``current == content`` or ``current is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LogrotateUploadCommand`` then ``LogrotateInstallCommand`` then ``LogrotateRemoveCommand``
+          then ``LogrotateValidateCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original: pyinfra has no logrotate operation to mirror. The
@@ -692,19 +852,20 @@ async def validate(
     Args:
         ctx (OpContext): Execution context for the operation.
         config_file (str, optional): Configuration file to check. Defaults to
-            "/etc/logrotate.conf".
+            '/etc/logrotate.conf'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The debug validation command, always (the operation is
-            stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The debug validation command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``LogrotateValidateCommand``.
 
+    Note: Implementation details
+        Descriptors are constructed in code order (``LogrotateValidateCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original and intentionally stateless: every request runs the
@@ -727,20 +888,22 @@ async def rotate(
     Args:
         ctx (OpContext): Execution context for the operation.
         config_file (str, optional): Configuration file to rotate. Defaults to
-            "/etc/logrotate.conf".
+            '/etc/logrotate.conf'.
         state (str | None, optional): Explicit state file passed with ``-s``.
-            Defaults to None (logrotate's default state path).
+            Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The forced rotation command, always (the operation is
-            stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The forced rotation command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``LogrotateRotateCommand``.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``LogrotateRotateCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original and intentionally non-idempotent. ``-f`` bypasses the
@@ -766,22 +929,31 @@ async def service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        running (bool, optional): Whether the timer should be active. Defaults
-            to True.
+        running (bool, optional): Whether the timer should be active. Defaults to
+            True.
         enabled (bool, optional): Whether the timer should be enabled on boot.
             Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated systemctl start/stop and enable/disable commands,
-            only when the timer state differs.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated systemctl start/stop and enable/disable commands, only when the timer
+      state differs.
 
-    ```python
-    HostConnectionError, TypeError
-    ```
+    Descriptor types yielded on changes: ``LogrotateServiceCommand``.
 
+    Raises:
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_TimerState``, ``_TimerEnabled``.
+        Descriptors are constructed in code order (``LogrotateServiceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original. This operation intentionally targets systemd only;

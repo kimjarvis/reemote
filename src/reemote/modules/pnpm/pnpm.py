@@ -37,12 +37,20 @@ from ...hosts import Host
 
 
 def _scope_key(directory: str | None) -> str:
-    """Key one pnpm package tree in the simulated host's package store."""
+    """Key one pnpm package tree in the simulated host's package store.
+
+    Args:
+        directory (str | None): The ``directory`` parameter.
+    """
     return "global" if directory is None else f"directory={directory}"
 
 
 def _split_version(package: str) -> tuple[str, str | None]:
-    """Split reemote's ``<pkg>=<version>`` spelling at the last equals sign."""
+    """Split reemote's ``<pkg>=<version>`` spelling at the last equals sign.
+
+    Args:
+        package (str): The ``package`` parameter.
+    """
     name, separator, version = package.rpartition("=")
     return (name, version) if separator else (package, None)
 
@@ -50,9 +58,8 @@ def _split_version(package: str) -> tuple[str, str | None]:
 def _pnpm_package_spec(package: str) -> str:
     """Translate a reemote pin into pnpm's ``<pkg>@<version>`` token.
 
-    pyinfra's pnpm operation accepts ``@`` pins directly; reemote's package
-    operations share the ``=`` spelling. ``latest`` is pnpm's default dist-tag,
-    so it becomes an unpinned name, preserving pyinfra's idempotence rule.
+    Args:
+        package (str): The ``package`` parameter.
     """
     name, version = _split_version(package)
     if version is None or version == "latest":
@@ -61,7 +68,11 @@ def _pnpm_package_spec(package: str) -> str:
 
 
 def _pnpm_split_spec(token: str) -> tuple[str, str | None]:
-    """Split pnpm's native package token without cutting a scoped name."""
+    """Split pnpm's native package token without cutting a scoped name.
+
+    Args:
+        token (str): The ``token`` parameter.
+    """
     name, separator, version = token.rpartition("@")
     if not separator or not name:
         return token, None
@@ -69,7 +80,11 @@ def _pnpm_split_spec(token: str) -> tuple[str, str | None]:
 
 
 def _pnpm_command(directory: str | None, *arguments: str) -> str:
-    """Build a quoted pnpm invocation in the global or project scope."""
+    """Build a quoted pnpm invocation in the global or project scope.
+
+    Args:
+        directory (str | None): The ``directory`` parameter.
+    """
     if directory is None:
         parts = ["pnpm", "--global"]
     else:
@@ -84,12 +99,20 @@ def _pnpm_command(directory: str | None, *arguments: str) -> str:
 
 
 def _pnpm_shell_command(command: str) -> str:
-    """Self-wrap a compound pnpm command so elevation covers the whole shell."""
+    """Self-wrap a compound pnpm command so elevation covers the whole shell.
+
+    Args:
+        command (str): The ``command`` parameter.
+    """
     return f"sh -c {shlex.quote(command)}"
 
 
 def _pnpm_json_projects(output: Iterable[str]) -> list[dict]:
-    """Decode pnpm's JSON project array, ignoring surrounding warning lines."""
+    """Decode pnpm's JSON project array, ignoring surrounding warning lines.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     text = "\n".join(output)
     start = text.find("[")
     if start == -1:
@@ -104,7 +127,11 @@ def _pnpm_json_projects(output: Iterable[str]) -> list[dict]:
 
 
 def _pnpm_json_object(output: Iterable[str]) -> dict:
-    """Decode a JSON object, ignoring surrounding reporter warnings."""
+    """Decode a JSON object, ignoring surrounding reporter warnings.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     text = "\n".join(output)
     start = text.find("{")
     if start < 0:
@@ -120,11 +147,26 @@ def _pnpm_json_object(output: Iterable[str]) -> dict:
 
 
 class PnpmPackageInfo(TypedDict):
-    """
+    """``PnpmPackageInfo`` response fields.
+
+    Returned by [`PnpmPackages`][reemote.modules.pnpm.pnpm.PnpmPackages].
+
     Attributes:
-        name: The package name exactly as pnpm spells it, scoped names included.
-        version: The installed version pnpm reports. Linked local packages keep
-            pnpm's ``link:<path>`` value rather than a semantic version.
+        name (str): The package name exactly as pnpm spells it, scoped names
+            included.
+        version (str): The installed version pnpm reports. Linked local packages
+            keep pnpm's ``link:<path>`` value rather than a semantic version.
+
+    Note: Implementation details
+        One declared pnpm package at one version. A TypedDict keeps the answer
+          JSON-printable and directly comparable with a literal dict, like every other
+          package-list fact in reemote.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One declared pnpm package at one version. A TypedDict keeps the answer
@@ -136,7 +178,11 @@ class PnpmPackageInfo(TypedDict):
 
 
 class PnpmPackages:
-    """The installed pnpm packages, as ``PnpmPackageInfo`` entries.
+    """The installed pnpm packages, as [`PnpmPackageInfo`][reemote.modules.pnpm.pnpm.PnpmPackageInfo] entries.
+
+    Pass ``directory`` to ``process`` (``ctx.facts.get(PnpmPackages, <directory>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
 
     **Commands:**
 
@@ -147,15 +193,28 @@ class PnpmPackages:
 
     **Returns:**
 
-    ```python
-    list[PnpmPackageInfo]
-    ```
+    `list[`[`PnpmPackageInfo`][reemote.modules.pnpm.pnpm.PnpmPackageInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``unsavedDependencies`` is deliberately excluded: pnpm reports packages present in
+          node_modules but absent from the manifest there, while pnpm add/remove operate
+          on declared dependencies. Duplicate name/version pairs collapse and entries
+          are sorted by name and version.
+        The reader also ignores warning lines around the JSON document and malformed
+          project/dependency records. Privilege flags make a read address the same
+          global/project tree as the operation's write. Elevated compound probes
+          self-wrap in ``sh -c`` so sudo/doas do not bind only their leading shell
+          builtin. The fourth pnpm group, ``unsavedDependencies``, is excluded.
+
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates. ``parse`` works by sorting results,
+          deduplicating entries.
     """
 
     # Mirrors pyinfra's ``pnpm.PnpmPackages``: the same global/project commands,
@@ -186,7 +245,9 @@ class PnpmPackages:
 
     @classmethod
     def command(cls, directory: str | None = None) -> str:
-        """Shell listing one pnpm tree's declared direct dependencies."""
+        """Shell listing one pnpm tree's declared direct dependencies.
+
+        """
         if directory is None:
             return "pnpm --global list --depth=0 --json"
         quoted = shlex.quote(directory)
@@ -194,7 +255,9 @@ class PnpmPackages:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PnpmPackageInfo]:
-        """Parse pnpm's project array into sorted, unique package entries."""
+        """Parse pnpm's project array into sorted, unique package entries.
+
+        """
         packages: set[tuple[str, str]] = set()
         for project in _pnpm_json_projects(output):
             for field in cls.DEPENDENCY_FIELDS:
@@ -249,14 +312,24 @@ class PnpmPackages:
 
 
 class PnpmOutdatedInfo(TypedDict):
-    """
+    """``PnpmOutdatedInfo`` response fields.
+
+    Returned by [`PnpmOutdated`][reemote.modules.pnpm.pnpm.PnpmOutdated].
+
     Attributes:
-        name: The dependency name exactly as pnpm spells it.
-        current: The version currently installed or recorded by pnpm.
-        wanted: The newest version satisfying the manifest's declared range.
-        latest: The newest version published under the latest dist-tag.
-        dependency_type: The manifest group reporting the dependency.
-        is_deprecated: Whether pnpm marks the installed package deprecated.
+        name (str): The dependency name exactly as pnpm spells it.
+        current (str): The version currently installed or recorded by pnpm.
+        wanted (str): The newest version satisfying the manifest's declared range.
+        latest (str): The newest version published under the latest dist-tag.
+        dependency_type (str): The manifest group reporting the dependency.
+        is_deprecated (bool): Whether pnpm marks the installed package deprecated.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -270,6 +343,10 @@ class PnpmOutdatedInfo(TypedDict):
 class PnpmOutdated:
     """Packages with pending registry updates or deprecations in one project.
 
+    Pass ``directory`` to ``process`` (``ctx.facts.get(PnpmOutdated, <directory>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -278,15 +355,23 @@ class PnpmOutdated:
 
     **Returns:**
 
-    ```python
-    list[PnpmOutdatedInfo]
-    ```
+    `list[`[`PnpmOutdatedInfo`][reemote.modules.pnpm.pnpm.PnpmOutdatedInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Mirrors the registry query used by Ansible's ``community.general.pnpm`` ``state=latest`` path. pnpm exits
+          1 when dependencies are outdated, which is a successful fact answer rather
+          than a command failure; the shell wrapper normalizes only that status and
+          preserves 127 for ``CommandNotFoundError``. Deprecation-only rows are retained with ``current == latest`` so
+          callers can distinguish them from version updates.
+
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates. ``parse`` works by sorting results.
     """
 
     # Mirrors the registry query used by Ansible's ``community.general.pnpm``
@@ -298,7 +383,9 @@ class PnpmOutdated:
 
     @classmethod
     def command(cls, directory: str) -> str:
-        """Shell listing one project's outdated dependencies as JSON."""
+        """Shell listing one project's outdated dependencies as JSON.
+
+        """
         return (
             f"cd {shlex.quote(directory)} && {{ pnpm outdated --format json; "
             'status=$?; if [ "$status" -eq 1 ]; then exit 0; fi; '
@@ -307,7 +394,9 @@ class PnpmOutdated:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PnpmOutdatedInfo]:
-        """Parse pnpm's outdated JSON object into sorted, complete entries."""
+        """Parse pnpm's outdated JSON object into sorted, complete entries.
+
+        """
         decoded = _pnpm_json_object(output)
         entries: list[PnpmOutdatedInfo] = []
         for name, value in decoded.items():
@@ -385,6 +474,10 @@ class PnpmOutdated:
 class PnpmModulesUpToDate:
     """Whether a project's installed modules match its current lockfile.
 
+    Pass ``directory`` to ``process`` (``ctx.facts.get(PnpmModulesUpToDate, <directory>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -393,15 +486,24 @@ class PnpmModulesUpToDate:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        This does not prove that package.json agrees with the lockfile. The compound
+          command needs no pnpm executable and always prints a marker, so a missing tool
+          is not an error; missing files simply compare unequal. Elevated reads use the
+          same identity as the install and self-wrap the compound probe in ``sh -c`` so
+          sudo/doas elevate the entire comparison. : Marker printed when the two
+          lockfiles compare equal.
+
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # Mirrors pyinfra's ``pnpm.PnpmModulesUpToDate``: pnpm records the lockfile
@@ -418,7 +520,9 @@ class PnpmModulesUpToDate:
 
     @classmethod
     def command(cls, directory: str) -> str:
-        """Shell comparing the project and installed pnpm lockfiles."""
+        """Shell comparing the project and installed pnpm lockfiles.
+
+        """
         current = posixpath.join(directory, "pnpm-lock.yaml")
         installed = posixpath.join(directory, "node_modules/.pnpm/lock.yaml")
         return (
@@ -428,7 +532,9 @@ class PnpmModulesUpToDate:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """Read the first output line as pnpm's up-to-date marker."""
+        """Read the first output line as pnpm's up-to-date marker.
+
+        """
         lines = iter(output)
         first = next(lines, "")
         return first.strip() == cls.UP_TO_DATE_MARKER
@@ -476,15 +582,15 @@ class PnpmVersion:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors pyinfra's ``pnpm.PnpmVersion``, including its empty-string default
@@ -496,7 +602,9 @@ class PnpmVersion:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str:
-        """Join and strip pnpm's version output."""
+        """Join and strip pnpm's version output.
+
+        """
         return "".join(output).strip()
 
     @classmethod
@@ -535,7 +643,14 @@ __all__ = [
 
 @dataclass(frozen=True)
 class PnpmInstallCommand(Command):
-    """Add packages globally or as dependencies of one project."""
+    """Add packages globally or as dependencies of one project.
+
+    Yielded by [`packages`][reemote.modules.pnpm.pnpm.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``directory``, ``dev``.
+    """
 
     packages: tuple[str, ...]
     directory: str | None = None
@@ -551,7 +666,14 @@ class PnpmInstallCommand(Command):
 
 @dataclass(frozen=True)
 class PnpmUpdateCommand(Command):
-    """Upgrade installed packages to their latest published versions."""
+    """Upgrade installed packages to their latest published versions.
+
+    Yielded by [`packages`][reemote.modules.pnpm.pnpm.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``directory``.
+    """
 
     packages: tuple[str, ...]
     directory: str | None = None
@@ -562,7 +684,14 @@ class PnpmUpdateCommand(Command):
 
 @dataclass(frozen=True)
 class PnpmRemoveCommand(Command):
-    """Remove packages globally or from one project."""
+    """Remove packages globally or from one project.
+
+    Yielded by [`packages`][reemote.modules.pnpm.pnpm.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``directory``.
+    """
 
     packages: tuple[str, ...]
     directory: str | None = None
@@ -573,7 +702,14 @@ class PnpmRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class PnpmProjectInstallCommand(Command):
-    """Install all dependencies declared by one project's manifest."""
+    """Install all dependencies declared by one project's manifest.
+
+    Yielded by [`install`][reemote.modules.pnpm.pnpm.install] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``directory``, ``frozen_lockfile``, ``ignore_scripts``, ``package_import_method``.
+    """
 
     directory: str
     frozen_lockfile: bool | None = None
@@ -595,7 +731,14 @@ class PnpmProjectInstallCommand(Command):
 
 @dataclass(frozen=True)
 class PnpmProjectUpdateCommand(Command):
-    """Upgrade every outdated direct dependency in one pnpm project."""
+    """Upgrade every outdated direct dependency in one pnpm project.
+
+    Yielded by [`update`][reemote.modules.pnpm.pnpm.update] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``directory``.
+    """
 
     directory: str
 
@@ -605,7 +748,14 @@ class PnpmProjectUpdateCommand(Command):
 
 @dataclass(frozen=True)
 class PnpmRunCommand(Command):
-    """Run one package.json script inside a project."""
+    """Run one package.json script inside a project.
+
+    Yielded by [`run`][reemote.modules.pnpm.pnpm.run] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``script``, ``directory``, ``args``, ``if_present``.
+    """
 
     script: str
     directory: str
@@ -634,28 +784,43 @@ async def packages(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional): Packages
-            to ensure, spelled as bare names or ``<pkg>=<version>`` pins.
-            Prefer tuples when building requests via ``op()``, since request
-            kwargs must stay hashable. Defaults to None.
-        present (bool, optional): Whether the packages should be installed.
-            Defaults to True.
+        packages (str | list[str] | tuple[str, ...] | None, optional): Packages to
+            ensure, spelled as bare names or ``<pkg>=<version>`` pins. Prefer tuples when building
+            requests via ``op()``, since request kwargs must stay hashable. Defaults to
+            None.
+        present (bool, optional): Whether the packages should be installed. Defaults
+            to True.
         latest (bool, optional): Whether to update installed packages without a
             pinned version. Defaults to False.
-        directory (str | None, optional): Project directory to manage, or None
-            for pnpm's global tree. Defaults to None.
+        directory (str | None, optional): Project directory to manage, or None for
+            pnpm's global tree. Defaults to None.
         dev (bool, optional): Add packages as development dependencies. Requires
             ``directory``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated pnpm package commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated pnpm package commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PnpmInstallCommand``, ``PnpmRemoveCommand``, ``PnpmUpdateCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PnpmPackages`][reemote.modules.pnpm.pnpm.PnpmPackages].
+        Early-return gates skip yielding when ``packages is None`` or ``not requested`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``no packages requested``; ``no packages requested``), and
+          ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``PnpmInstallCommand`` then ``PnpmRemoveCommand`` then ``PnpmUpdateCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # pyinfra ``pnpm.packages`` parity, with reemote's ``<pkg>=<version>`` input
@@ -744,23 +909,33 @@ async def install(
     Args:
         ctx (OpContext): Execution context for the operation.
         directory (str): Project directory holding package.json and pnpm-lock.yaml.
-        frozen_lockfile (bool | None, optional): Fail rather than update an
-            outdated lockfile when true, or permit the update when false.
-            Defaults to None, leaving pnpm's CI-dependent default unchanged.
-        ignore_scripts (bool, optional): Do not run project or dependency
-            lifecycle scripts. Defaults to False.
-        package_import_method (Literal["auto", "clone", "copy", "hardlink"] | None, optional):
-            How pnpm places packages into node_modules. Defaults to None.
+        frozen_lockfile (bool | None, optional): Fail rather than update an outdated
+            lockfile when true, or permit the update when false. Defaults to None.
+        ignore_scripts (bool, optional): Do not run project or dependency lifecycle
+            scripts. Defaults to False.
+        package_import_method (Literal['auto', 'clone', 'copy', 'hardlink'] | None, optional): How
+            pnpm places packages into node_modules. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated pnpm project install command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated pnpm project install command.
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PnpmProjectInstallCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PnpmModulesUpToDate`][reemote.modules.pnpm.pnpm.PnpmModulesUpToDate].
+        Early-return gates skip yielding when ``await ctx.facts.get(PnpmModulesUpToDate, directory=directory, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``PnpmProjectInstallCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``pnpm.install`` parity: skip only when the installed lockfile is
@@ -801,14 +976,25 @@ async def update(
         directory (str): Project directory holding package.json and pnpm-lock.yaml.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The project-wide pnpm update command when versions are outdated.
+    **Commands yielded:**
 
-    **Raises:**
+    The project-wide pnpm update command when versions are outdated.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PnpmProjectUpdateCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PnpmOutdated`][reemote.modules.pnpm.pnpm.PnpmOutdated].
+        Early-return gates skip yielding when ``not pending`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``PnpmProjectUpdateCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Ansible ``community.general.pnpm`` ``state=latest`` parity for the
@@ -849,18 +1035,21 @@ async def run(
         directory (str): Project directory holding package.json.
         args (str | list[str] | tuple[str, ...] | None, optional): Arguments to
             append after the script name. Defaults to None.
-        if_present (bool, optional): Succeed quietly when the script does not
-            exist. Defaults to False.
+        if_present (bool, optional): Succeed quietly when the script does not exist.
+            Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The pnpm run command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The pnpm run command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``PnpmRunCommand``.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``PnpmRunCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``pnpm.run`` parity: non-idempotent, so this always yields. pnpm

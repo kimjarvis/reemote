@@ -17,7 +17,12 @@ the [`files`](files.md) module first.
         - ComposeProjects
         - ComposeProjectServices
         - ComposeRenderedConfig
+        - ComposeServicesReady
         - ComposeVersion
+        - compose
+        - pull_or_build
+        - service_exec
+        - up_check
 
 `ComposeProjects` returns raw rows from `docker compose ls --all --format json`,
 including stopped projects. `ComposeProjectServices` returns raw `ps` rows for a
@@ -42,17 +47,6 @@ name passes through untouched. Pass the request's `sudo`, `su` or
 `doas` flag when the fact must inspect the same Docker identity as an elevated
 mutation. Elevated and unprivileged facts use separate simulated stores.
 Every fact has a deep-copying `SimulatedHost` seam for offline tests.
-
-## Operations
-
-::: reemote.modules.docker_compose_v2.docker_compose_v2
-    options:
-      show_root_heading: false
-      members:
-        - compose
-        - pull_or_build
-        - service_exec
-        - up_check
 
 `compose` always runs `up -d` for `present=True`; Compose itself decides which
 services need changing. With `present=False`, it reads project and service state

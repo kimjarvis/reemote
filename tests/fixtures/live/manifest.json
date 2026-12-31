@@ -988,6 +988,58 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "quadlet.QuadletGeneratedUnits": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "quadlet.QuadletGeneratorPath": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "quadlet.QuadletLint": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "quadlet.QuadletUnits": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "quadlet.UserLingerEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "ruff.RuffCheckIssues": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ruff.RuffFormatDiff": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ruff.RuffPath": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ruff.RuffVersion": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "rustup.RustupComponents": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "rustup.RustupDefaultToolchain": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "rustup.RustupTargets": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "rustup.RustupToolchains": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "selinux.Booleans": {
       "status": "enabled",
       "tier": "isolated"
@@ -1204,6 +1256,50 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "step_ca.StepCaCertInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "step_ca.StepCaConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "step_ca.StepCaInitialized": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "step_ca.StepCaVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "step_ca.StepCliVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "sysctl.Sysctl": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "sysctl.SysctlFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "sysctl.SysctlFiles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "sysctl_d.SysctlDropInConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "sysctl_d.SysctlDropInFiles": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "sysctl_d.SysctlEffective": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "systemd.SystemdDependencies": {
       "status": "enabled",
       "tier": "isolated"
@@ -1256,6 +1352,66 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "systemd_journald.JournaldConfig": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_journald.JournaldDiskUsage": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd_journald.JournaldStorageMode": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_journald.JournaldVerifyStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd_networkd.NetworkdConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd_networkd.NetworkdLinks": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd_networkd.NetworkdUnitFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd_networkd.NetworkdUnits": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "tailscale.TailscaleIPs": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "tailscale.TailscalePeerCount": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "tailscale.TailscalePrefs": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "tailscale.TailscaleStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "ufw.UfwApplications": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ufw.UfwRules": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ufw.UfwStatus": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "uv.AvailablePythons": {
       "status": "enabled",
       "tier": "isolated"
@@ -1273,6 +1429,26 @@
       "tier": "isolated"
     },
     "uv.Tools": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "wireguard.WireguardConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "wireguard.WireguardInterfaces": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "wireguard.WireguardPeers": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "wireguard.WireguardPublicKey": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "wireguard.WireguardServiceState": {
       "status": "enabled",
       "tier": "system-wide"
     },
@@ -2079,6 +2255,58 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "quadlet.directory": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "quadlet.prune": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "quadlet.service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "quadlet.unit": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "quadlet.validate": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "ruff.check": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ruff.config": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "ruff.fix": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ruff.format": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ruff.installed": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "rustup.components": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "rustup.targets": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "rustup.toolchains": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "selinux.autorelabel": {
       "status": "enabled",
       "tier": "system-wide"
@@ -2199,6 +2427,54 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "step_ca.configure_service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "step_ca.ensure_directories": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "step_ca.ensure_provisioner": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "step_ca.ensure_user": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "step_ca.initialize_ca": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "step_ca.install_binaries": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "sysctl.conf": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "sysctl.setting": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "sysctl_d.file": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "sysctl_d.prune": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "sysctl_d.reload": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "sysctl_d.setting": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "systemd.daemon_reload": {
       "status": "enabled",
       "tier": "system-wide"
@@ -2235,6 +2511,76 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "systemd_journald.config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_journald.flush": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_journald.persistent": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_journald.rotate": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_journald.vacuum": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_networkd.link_state": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_networkd.network_unit": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_networkd.reconfigure_links": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd_networkd.reload": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "tailscale.configure_ip_forwarding": {
+      "status": "enabled",
+      "tier": "system-wide",
+      "families": [
+        "Ubuntu"
+      ]
+    },
+    "tailscale.ensure_connection_state": {
+      "status": "enabled",
+      "tier": "system-wide",
+      "families": [
+        "Ubuntu"
+      ]
+    },
+    "ufw.default_policy": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ufw.logging": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ufw.reset": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ufw.rule": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "ufw.state": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "uv.packages": {
       "status": "enabled",
       "tier": "isolated"
@@ -2258,6 +2604,26 @@
     "uv.venv": {
       "status": "enabled",
       "tier": "isolated"
+    },
+    "wireguard.configure_interface": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "wireguard.ensure_keypair": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "wireguard.install_wireguard": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "wireguard.manage_service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "wireguard.sync_peers": {
+      "status": "enabled",
+      "tier": "system-wide"
     },
     "zfs.dataset": {
       "status": "enabled",

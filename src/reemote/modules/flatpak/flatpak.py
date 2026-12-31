@@ -20,7 +20,6 @@
 # set ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never
 # touch the host directly.
 
-
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -34,14 +33,25 @@ from ...hosts import Host
 
 
 def _method_flag(method: str) -> str:
-    """Return Flatpak's scope flag, rejecting unsupported scopes."""
+    """Return Flatpak's scope flag, rejecting unsupported scopes.
+
+    Args:
+        method (str): The ``method`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if method not in ("system", "user"):
         raise ValueError("flatpak method must be 'system' or 'user'")
     return f"--{method}"
 
 
 def _parse_application_ids(output: Iterable[str]) -> list[str]:
-    """Parse a one-column Flatpak application listing into unique IDs."""
+    """Parse a one-column Flatpak application listing into unique IDs.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     apps: list[str] = []
     for raw in output:
         line = raw.strip()
@@ -56,15 +66,31 @@ def _parse_application_ids(output: Iterable[str]) -> list[str]:
 
 
 class FlatpakPackageInfo(TypedDict):
-    """
+    """``FlatpakPackageInfo`` response fields.
+
+    Returned by [`FlatpakPackage`][reemote.modules.flatpak.flatpak.FlatpakPackage].
+
     Attributes:
-        id: The application's reverse-domain ID (the ``ID:`` row), e.g.
+        id (str): The application's reverse-domain ID (the ``ID:`` row), e.g.
             ``"org.videolan.VLC"``.
-        ref: The full install ref (the ``Ref:`` row),
-            ``"app/org.videolan.VLC/x86_64/stable"``.
-        version: The installed version read from the ``Version:`` row
-            (``"3.0.21"``, ``"21.0-Omega"``); ``""`` when flatpak prints none
-            (a runtime has no ``Version:`` row).
+        ref (str): The full install ref (the ``Ref:`` row), ``"app/org.videolan.VLC/x86_64/stable"``.
+        version (str): The installed version read from the ``Version:`` row (``"3.0.21"``,
+            ``"21.0-Omega"``); ``""`` when flatpak prints none (a runtime has no ``Version:`` row).
+
+    Note: Implementation details
+        One flatpak package's identity ([`FlatpakPackage`][reemote.modules.flatpak.flatpak.FlatpakPackage]'s entry). The bare singular [`FlatpakPackage`][reemote.modules.flatpak.flatpak.FlatpakPackage]
+          slot is taken by the fact class, so the entry carries the ``Info`` suffix (the
+          ``SnapPackageInfo`` / ``ApkPackageInfo`` / ``DebPackageInfo`` convention).
+
+        A TypedDict rather than a class instance: the answer is an ordinary dict, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly. The
+          three fields are the ``id``/``ref``/``version`` keys, already valid identifiers.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One flatpak package's identity (``FlatpakPackage``'s entry). The bare
@@ -85,8 +111,10 @@ class FlatpakPackageInfo(TypedDict):
 class FlatpakPackage:
     """Detailed information about one installed Flatpak application.
 
-    ``method="system"`` (the default) queries the system installation;
-    ``method="user"`` queries the invoking login user's installation.
+    ``method="system"`` (the default) queries the system installation; ``method="user"`` queries the
+      invoking login user's installation.
+
+    Pass ``package`` (``str``) and ``method`` (``Literal['system', 'user']``), default ``'system'`` to ``process``.
 
     **Commands:**
 
@@ -97,15 +125,35 @@ class FlatpakPackage:
 
     **Returns:**
 
-    ```python
-    FlatpakPackageInfo | None
-    ```
+    [`FlatpakPackageInfo`][reemote.modules.flatpak.flatpak.FlatpakPackageInfo] | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``flatpak info <package>`` prints a block of label rows; the three tracked ones (``ID:``, ``Ref:``
+          and ``Version:``) become one [`FlatpakPackageInfo`][reemote.modules.flatpak.flatpak.FlatpakPackageInfo] (for example ``{"id": "org.videolan.VLC", "ref": "app/org.videolan.VLC/x86_64/stable", "version": "3.0.21"}``). The regexes are applied
+          to the raw line (``re.match``), and each anchors on the row's leading indentation,
+          so only the indented label rows are read: the unindented title line, the blank
+          separators and every other label (``Arch``, ``Branch``, ``License``, ``Origin``,
+          ``Collection``, ``Installation``, ``Installed``, ``Runtime``, ``Sdk`` and the commit block) never
+          match. The ``version`` group is the narrowed ``[\\\\w\\\\d.-]+`` token, so the whole
+          non-numeric suffix of ``21.0-Omega`` is kept.
+        Two deliberate design choices, shared with the sibling [`snap.SnapPackage`][reemote.modules.snap.snap.SnapPackage]. Rather than
+          gating on ``flatpak`` existing, the command is wrapped in ``2>/dev/null || true``: an absent
+          package -- or a host without ``flatpak`` -- prints nothing to stdout (the ``error: ... not installed``
+          line goes to stderr, suppressed) and exits non-zero, so the guard reads as
+          empty output rather than raising ``CommandNotFoundError``. Instead of an empty-dict default
+          (``{}``), reemote reports ``None``, the ``ApkPackage``/``DebPackage``/``RpmPackage``
+          None-on-absent convention, so a caller tests ``info is not None``. A present package whose
+          optional ``Version:`` row is simply absent (a runtime) reads that field as its
+          empty-string default, keeping the entry's three keys always present. The
+          package name is ``shlex``-quoted, so a caller-supplied name cannot break out of
+          the argument. : The three tracked ``flatpak info`` rows, each result key mapped to the
+          : regex that reads its value from the raw indented line.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # ``flatpak info <package>``
@@ -150,26 +198,24 @@ class FlatpakPackage:
     ) -> str:
         """Shell reporting ``package``'s identity in the selected installation.
 
-        ``flatpak info <package>`` prints the package's labelled rows. The
-        ``package`` argument is ``shlex``-quoted, and the ``2>/dev/null ||
-        true`` tail swallows the non-zero exit an absent package (or a host
-        without ``flatpak``) produces, so nothing reaches stdout and ``process``
-        reports ``None``. ``method`` renders ``--system`` or ``--user`` so the
-        read addresses the same installation as the operation.
+        ``flatpak info <package>`` prints the package's labelled rows. The ``package`` argument is
+          ``shlex``-quoted, and the ``2>/dev/null || true`` tail swallows the non-zero exit an absent package
+          (or a host without ``flatpak``) produces, so nothing reaches stdout and ``process``
+          reports ``None``. ``method`` renders ``--system`` or ``--user`` so the read addresses the same
+          installation as the operation.
         """
         scope = _method_flag(method)
         return f"flatpak info {scope} {shlex.quote(package)} 2>/dev/null || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> FlatpakPackageInfo | None:
-        """Parse ``flatpak info`` rows into a ``FlatpakPackageInfo``.
+        """Parse ``flatpak info`` rows into a [`FlatpakPackageInfo`][reemote.modules.flatpak.flatpak.FlatpakPackageInfo].
 
-        Each raw line is matched against every tracked regex; a match writes
-        its capture group into the corresponding field (the ``version`` group
-        is the narrowed version token, the others the whole rest of the line).
-        Fields never matched keep their empty-string default. Returns ``None``
-        when no tracked row matched at all -- an absent package printed nothing
-        (the command's ``|| true`` guard). Pure and testable.
+        Each raw line is matched against every tracked regex; a match writes its capture
+          group into the corresponding field (the ``version`` group is the narrowed version
+          token, the others the whole rest of the line). Fields never matched keep their
+          empty-string default. Returns ``None`` when no tracked row matched at all -- an
+          absent package printed nothing (the command's ``|| true`` guard). Pure and testable.
         """
         data: FlatpakPackageInfo = {"id": "", "ref": "", "version": ""}
         found = False
@@ -210,8 +256,10 @@ class FlatpakPackage:
 class FlatpakPackages:
     """The application IDs installed in the selected Flatpak installation.
 
-    ``method="system"`` (the default) excludes user installs and runtimes;
-    ``method="user"`` reads only the invoking login user's applications.
+    ``method="system"`` (the default) excludes user installs and runtimes; ``method="user"`` reads only the
+      invoking login user's applications.
+
+    Pass ``method`` to ``process`` (``ctx.facts.get(FlatpakPackages, <method>)``).
 
     **Commands:**
 
@@ -222,15 +270,31 @@ class FlatpakPackages:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``flatpak list --<method> --app --columns=application`` prints a single-column table whose first line is the ``Application ID`` header,
+          so the header is discarded and every remaining row is one application ID (the
+          dotted reverse-domain name, e.g. ``org.videolan.VLC``). The answer is a bare list of IDs,
+          kept as that ``list[str]`` scalar-list shape (the same exception [`hardware.Ipv4Addrs`][reemote.modules.hardware.hardware.Ipv4Addrs] and the
+          sibling [`snap.SnapPackages`][reemote.modules.snap.snap.SnapPackages] make: the answer is a list of scalars, not record dicts, so
+          there is no field to wrap in an entry TypedDict). IDs come back in flatpak's
+          own listing order, deduplicated at their first occurrence, and a blank body
+          line is skipped rather than crash ``parse``.
+        One deliberate choice, shared with [`snap.SnapPackages`][reemote.modules.snap.snap.SnapPackages]. Rather than gating on ``flatpak``
+          existing, the command is wrapped in ``2>/dev/null || true``: a host without ``flatpak`` exits
+          non-zero, so the guard reads as empty output rather than raising ``CommandNotFoundError``.
+          Instead of an empty-list default (``[]``) for a host with nothing installed,
+          reemote keeps the empty list for both the nothing-installed and the
+          no-``flatpak``- binary cases, so a caller tests ``if packages:`` and never sees the tool's
+          absence as an error. The header filter drops any line equal to the ``Application ID``
+          header rather than only the first row, so a repeated header-looking line never
+          leaks into the result.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # ``flatpak list --<method> --app
@@ -264,7 +328,9 @@ class FlatpakPackages:
 
     @classmethod
     def command(cls, method: Literal["system", "user"] = "system") -> str:
-        """Shell listing application IDs in the selected installation."""
+        """Shell listing application IDs in the selected installation.
+
+        """
         scope = _method_flag(method)
         return (
             f"flatpak list {scope} --app --columns=application "
@@ -275,11 +341,10 @@ class FlatpakPackages:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``flatpak list --columns=application`` rows into IDs.
 
-        The ``Application ID`` header and any blank line are discarded; every
-        remaining non-blank row contributes its stripped value -- one dotted
-        application ID -- in listing order with duplicates dropped. Empty
-        output -- nothing installed, or the guarded command on a host without
-        ``flatpak`` -- reads as ``[]``. Pure and testable.
+        The ``Application ID`` header and any blank line are discarded; every remaining non-blank row
+          contributes its stripped value -- one dotted application ID -- in listing order
+          with duplicates dropped. Empty output -- nothing installed, or the guarded command
+          on a host without ``flatpak`` -- reads as ``[]``. Pure and testable.
         """
         return _parse_application_ids(output)
 
@@ -306,8 +371,10 @@ class FlatpakPackages:
 class FlatpakUpdates:
     """Application IDs with a pending update, as ``list[str]``.
 
-    ``method="system"`` (the default) and ``method="user"`` select the
-    installation whose configured remotes are checked.
+    ``method="system"`` (the default) and ``method="user"`` select the installation whose configured remotes
+      are checked.
+
+    Pass ``method`` to ``process`` (``ctx.facts.get(FlatpakUpdates, <method>)``).
 
     **Commands:**
 
@@ -318,19 +385,19 @@ class FlatpakUpdates:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``flatpak remote-ls --updates`` consults the configured remotes and prints only installed refs with a
+          newer commit. ``--app`` keeps the answer application-only, matching [`FlatpakPackages`][reemote.modules.flatpak.flatpak.FlatpakPackages]; the
+          explicit scope prevents a user installation from satisfying a system request
+          (or vice versa). A host without Flatpak or without configured remotes reads as
+          ``[]`` through the same tolerant guard as the other Flatpak facts.
 
-    Examples:
-        Use ``flatpak.packages(..., latest=True)`` or ``flatpak.latest(...)``
-        to update only the IDs returned by this fact.
+        Transport uses ``run_shell`` transport.
     """
 
     # ``flatpak remote-ls --updates`` consults the configured remotes and
@@ -342,7 +409,9 @@ class FlatpakUpdates:
 
     @classmethod
     def command(cls, method: Literal["system", "user"] = "system") -> str:
-        """Shell listing application IDs with pending updates."""
+        """Shell listing application IDs with pending updates.
+
+        """
         scope = _method_flag(method)
         return (
             f"flatpak remote-ls {scope} --app --updates "
@@ -351,7 +420,9 @@ class FlatpakUpdates:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Parse ``flatpak remote-ls --updates`` rows into unique IDs."""
+        """Parse ``flatpak remote-ls --updates`` rows into unique IDs.
+
+        """
         return _parse_application_ids(output)
 
     @classmethod
@@ -374,12 +445,17 @@ class FlatpakUpdates:
 class FlatpakInstallCommand(Command):
     """``flatpak install --<method> --noninteractive [remote] <packages>``.
 
-    The ``present=True`` direction of ``flatpak.packages``. ``method`` renders
-    ``--system`` or ``--user`` explicitly, so the command always mutates the
-    same installation the ``FlatpakPackages`` fact read. The optional remote is
-    the source Flatpak resolves each ID against; when it is ``None`` the token
-    is omitted and Flatpak falls back to its configured remotes. The remote and
-    every application ID are shell-quoted.
+    The ``present=True`` direction of [`flatpak.packages`][reemote.modules.flatpak.flatpak.packages]. ``method`` renders ``--system`` or ``--user`` explicitly,
+      so the command always mutates the same installation the [`FlatpakPackages`][reemote.modules.flatpak.flatpak.FlatpakPackages] fact read. The
+      optional remote is the source Flatpak resolves each ID against; when it is ``None``
+      the token is omitted and Flatpak falls back to its configured remotes. The remote
+      and every application ID are shell-quoted.
+
+    Yielded by ``_packages`` when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``remote``, ``method``.
     """
 
     packages: tuple[str, ...]
@@ -398,9 +474,15 @@ class FlatpakInstallCommand(Command):
 class FlatpakRemoveCommand(Command):
     """``flatpak uninstall --<method> --noninteractive <packages>``.
 
-    The ``present=False`` direction of ``flatpak.packages``. Flatpak takes no
-    remote when removing -- the application is already resolved -- so this
-    descriptor carries the IDs alone, shell-quoted.
+    The ``present=False`` direction of [`flatpak.packages`][reemote.modules.flatpak.flatpak.packages]. Flatpak takes no remote when removing -- the
+      application is already resolved -- so this descriptor carries the IDs alone,
+      shell-quoted.
+
+    Yielded by ``_packages`` when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``method``.
     """
 
     packages: tuple[str, ...]
@@ -418,9 +500,13 @@ class FlatpakRemoveCommand(Command):
 class FlatpakUpdateCommand(Command):
     """``flatpak update --<method> --noninteractive <packages>``.
 
-    The ``latest=True`` direction of ``flatpak.packages`` and the command
-    yielded by ``flatpak.latest``. Only IDs reported by ``FlatpakUpdates`` reach
-    this descriptor, so a converged installation never reports a change.
+    The ``latest=True`` direction of [`flatpak.packages`][reemote.modules.flatpak.flatpak.packages] and the command yielded by [`flatpak.latest`][reemote.modules.flatpak.flatpak.latest]. Only IDs
+      reported by [`FlatpakUpdates`][reemote.modules.flatpak.flatpak.FlatpakUpdates] reach this descriptor, so a converged installation never
+      reports a change.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``method``.
     """
 
     packages: tuple[str, ...]
@@ -447,35 +533,36 @@ async def _packages(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional):
-            Application IDs to ensure. Prefer tuples when building requests via
-            ``op()``, since ``OperationRequest`` kwargs must stay hashable.
-            Defaults to None.
-        remote (str | None, optional): The remote to install the applications
-            from (e.g. ``"flathub"``); omitted means Flatpak's configured
-            remotes. Ignored when removing or updating. Defaults to None.
+        packages (str | list[str] | tuple[str, ...] | None, optional): Application
+            IDs to ensure. Prefer tuples when building requests via ``op()``, since
+            ``OperationRequest`` kwargs must stay hashable. Defaults to None.
+        remote (str | None, optional): The remote to install the applications from
+            (e.g. ``"flathub"``); omitted means Flatpak's configured remotes. Ignored when
+            removing or updating. Defaults to None.
         present (bool, optional): Whether the applications should be installed.
             Defaults to True.
-        latest (bool, optional): Update installed applications that have a
-            pending update, while installing missing ones. The in-namespace
-            ``FlatpakUpdates`` fact gates the update set, so a converged host is
-            a no-op. Ignored when ``present=False``. Defaults to False.
-        method (Literal["system", "user"], optional): Installation to manage.
-            System installs write root-owned state and need escalation; user
-            installs belong to the invoking login user and do not. Defaults to
-            ``"system"``.
+        latest (bool, optional): Update installed applications that have a pending
+            update, while installing missing ones. The in-namespace [`FlatpakUpdates`][reemote.modules.flatpak.flatpak.FlatpakUpdates] fact gates
+            the update set, so a converged host is a no-op. Ignored when ``present=False``.
+            Defaults to False.
+        method (Literal['system', 'user'], optional): Installation to manage. System
+            installs write root-owned state and need escalation; user installs belong to
+            the invoking login user and do not. Defaults to 'system'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated Flatpak package commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated Flatpak package commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``FlatpakInstallCommand``, ``FlatpakUpdateCommand``, ``FlatpakRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, flatpak
 
@@ -609,6 +696,26 @@ async def packages(
     method: Literal["system", "user"] = "system",
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
+    """Run the ``flatpak.packages`` operation.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        packages (str | list[str] | tuple[str, ...] | None, optional): The ``packages``
+            parameter. Defaults to None.
+        remote (str | None, optional): The ``remote`` parameter. Defaults to None.
+        present (bool, optional): The ``present`` parameter. Defaults to True.
+        latest (bool, optional): The ``latest`` parameter. Defaults to False.
+        method (Literal['system', 'user'], optional): The ``method`` parameter.
+            Defaults to 'system'.
+        **kwargs: Additional keyword arguments.
+
+    **Commands yielded:**
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
+    """
     async for command in _packages(
         ctx,
         packages=packages,
@@ -630,33 +737,26 @@ async def latest(
 ) -> AsyncGenerator[Command]:
     """Ensure Flatpak applications are installed and current.
 
-    This is the dedicated-operation spelling of
-    ``flatpak.packages(..., latest=True)``. Missing applications are installed
-    from ``remote`` (or Flatpak's configured remotes), and installed
-    applications are updated only when ``FlatpakUpdates`` reports a pending
-    update.
+    This is the dedicated-operation spelling of ``flatpak.packages(..., latest=True)``. Missing applications are
+      installed from ``remote`` (or Flatpak's configured remotes), and installed
+      applications are updated only when [`FlatpakUpdates`][reemote.modules.flatpak.flatpak.FlatpakUpdates] reports a pending update.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional):
-            Application IDs to ensure. Prefer tuples via ``op()``. Defaults to
-            None.
+        packages (str | list[str] | tuple[str, ...] | None, optional): Application
+            IDs to ensure. Prefer tuples via ``op()``. Defaults to None.
         remote (str | None, optional): Remote used for missing applications.
             Defaults to None.
-        method (Literal["system", "user"], optional): Installation to manage.
-            Defaults to ``"system"``.
+        method (Literal['system', 'user'], optional): Installation to manage.
+            Defaults to 'system'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated install and update commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Generated install and update commands.
 
     Examples:
+
         ```python
         from reemote import flatpak, op
 
@@ -668,6 +768,11 @@ async def latest(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
     async for command in _packages(
         ctx,

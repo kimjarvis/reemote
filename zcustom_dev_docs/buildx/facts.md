@@ -1,12 +1,13 @@
-<!-- Developer view of the buildx fact classes and data types, including
-     methods and source code. -->
+<!-- Developer view of the buildx fact classes and command descriptors,
+     including methods and source code. -->
 
 ::: reemote.modules.buildx.buildx
     options:
       members:
-        - BuildxBuilder
-        - BuildxDiskUsageInfo
         - BuildxActiveBuilder
         - BuildxAvailable
+        - BuildxBuildCommand
+        - BuildxBuilderCommand
         - BuildxBuilders
         - BuildxDiskUsage
+        - BuildxPruneCommand

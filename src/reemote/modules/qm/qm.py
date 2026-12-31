@@ -1,29 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# Proxmox VE virtual machine management through the node's own command-line
-# tools: ``qm`` (from the ``qemu-server`` package) for guests and ``pvesh`` for
-# the cluster REST API. This is a reemote-original module -- pyinfra ships no
-# Proxmox ``qm`` namespace, so the supplied proposal is a spec rather than a
-# baseline, and every command grammar and output column below was checked
-# against Proxmox's own Perl source (``PVE::CLI::qm``, ``PVE::API2::Qemu``,
-# ``PVE::GuestHelpers::print_snapshot_tree`` and ``PVE::API2::Cluster``).
+# Proxmox VE virtual machine management through the node's own command-line tools:
+# ``qm`` (from the ``qemu-server`` package) for guests and ``pvesh`` for the cluster
+# REST API.
 #
-# The seven facts read the cluster's guest inventory and the node this host is,
-# then one guest's runtime status, its effective configuration, the lock that
-# configuration reports, its snapshot list and the cluster's next free VMID.
-# The inventory is the cluster resource listing rather than ``qm list``, which
-# answers for the local node alone: a VMID that lives on another node has to be
-# seen, because ``qm create`` would refuse it, and refused, because every ``qm``
-# command below acts on the node it runs on. The twelve operations reconcile a
-# guest's existence, its clone from a template, its power state (including
-# suspension and a bounded wait for it to stop), its configuration keys, one of
-# its drives, its snapshots, its snapshot position and its conversion into a
-# template, and clear a stale lock an interrupted task left behind;
-# ``qm.cloudinit`` is the one request in the module -- it regenerates the
-# attached cloud-init seed, whose staleness no fact can report. ``qm`` and
-# ``pvesh`` both talk to the local PGD socket as the invoking user, so a non-root
-# login needs ``sudo=True`` (or the inventory's ``su``/``doas`` equivalent) for
+# The seven facts read the cluster's guest inventory and the node this host is, then one
+# guest's runtime status, its effective configuration, the lock that configuration
+# reports, its snapshot list and the cluster's next free VMID. The inventory is the
+# cluster resource listing rather than ``qm list``, which answers for the local node
+# alone: a VMID that lives on another node has to be seen, because ``qm create`` would
+# refuse it, and refused, because every ``qm`` command below acts on the node it runs
+# on. ``qm`` and ``pvesh`` both talk to the local PGD socket as the invoking user, so a
+# non-root login needs ``sudo=True`` (or the inventory's ``su``/``doas`` equivalent) for
 # every fact and operation here.
 #
 # Because every operation reconciles from a fact read, a request that manages a
@@ -81,7 +70,15 @@ _RAISES = "CommandNotFoundError, HostConnectionError, PrivilegeError"
 
 
 def _validate_vmid(vmid: Any) -> int:
-    """Return ``vmid`` as an int, rejecting anything ``pve-vmid`` would refuse."""
+    """Return ``vmid`` as an int, rejecting anything ``pve-vmid`` would refuse.
+
+    Args:
+        vmid (Any): The ``vmid`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if isinstance(vmid, bool) or not isinstance(vmid, (int, str)):
         raise TypeError(f"VMID must be an int or str, got {vmid!r}")
     text = str(vmid)
@@ -91,6 +88,14 @@ def _validate_vmid(vmid: Any) -> int:
 
 
 def _validate_snapshot_name(snapshot_name: str) -> str:
+    """Run the ``qm._validate_snapshot_name`` helper.
+
+    Args:
+        snapshot_name (str): The ``snapshot_name`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not _SNAPSHOT_NAME.fullmatch(snapshot_name):
         raise ValueError(f"invalid snapshot name {snapshot_name!r} (expected [A-Za-z][A-Za-z0-9_-]{{0,39}})")
     if snapshot_name.lower() in _RESERVED_SNAPSHOTS:
@@ -99,19 +104,42 @@ def _validate_snapshot_name(snapshot_name: str) -> str:
 
 
 def _validate_drive(drive: str) -> str:
+    """Run the ``qm._validate_drive`` helper.
+
+    Args:
+        drive (str): The ``drive`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not _DRIVE_NAME.fullmatch(drive):
         raise ValueError(f"invalid drive name {drive!r}")
     return drive
 
 
 def _validate_key(key: str) -> str:
+    """Run the ``qm._validate_key`` helper.
+
+    Args:
+        key (str): The ``key`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not _OPTION_KEY.fullmatch(key):
         raise ValueError(f"invalid guest config key {key!r}")
     return key
 
 
 def _option_pairs(options: Iterable[str]) -> tuple[tuple[str, str], ...]:
-    """Turn ``key=value`` argument entries into hashable, validated pairs."""
+    """Turn ``key=value`` argument entries into hashable, validated pairs.
+
+    Args:
+        options (Iterable[str]): The ``options`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     pairs = []
     for entry in options:
         key, separator, value = entry.partition("=")
@@ -124,7 +152,14 @@ def _option_pairs(options: Iterable[str]) -> tuple[tuple[str, str], ...]:
 
 
 def _parse_size(text: str) -> int:
-    """Bytes for a Proxmox size string (``8G``, ``512M``, a bare byte count)."""
+    """Bytes for a Proxmox size string (``8G``, ``512M``, a bare byte count).
+
+    Args:
+        text (str): The ``text`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     raw = text.lstrip("+")
     if not _SIZE.fullmatch(raw):
         raise ValueError(f"invalid disk size {text!r} (expected digits with a KMGT suffix)")
@@ -136,7 +171,11 @@ def _parse_size(text: str) -> int:
 
 
 def _format_size(size: int) -> str:
-    """Render ``size`` bytes the way ``qm config`` prints a drive's ``size=``."""
+    """Render ``size`` bytes the way ``qm config`` prints a drive's ``size=``.
+
+    Args:
+        size (int): The ``size`` parameter.
+    """
     for suffix in ("T", "G", "M", "K"):
         step = _UNITS[suffix]
         if size and size % step == 0:
@@ -145,7 +184,11 @@ def _format_size(size: int) -> str:
 
 
 def _drive_size(value: str) -> int | None:
-    """The ``size=`` property of a drive property string, in bytes."""
+    """The ``size=`` property of a drive property string, in bytes.
+
+    Args:
+        value (str): The ``value`` parameter.
+    """
     for part in value.split(","):
         key, separator, size = part.partition("=")
         if separator and key == "size":
@@ -157,7 +200,12 @@ def _drive_size(value: str) -> int | None:
 
 
 def _drive_size_set(value: str, size: int) -> str:
-    """Replace (or append) the ``size=`` property of a drive property string."""
+    """Replace (or append) the ``size=`` property of a drive property string.
+
+    Args:
+        value (str): The ``value`` parameter.
+        size (int): The ``size`` parameter.
+    """
     rendered = _format_size(size)
     parts = value.split(",")
     seen = False
@@ -171,17 +219,27 @@ def _drive_size_set(value: str, size: int) -> str:
 
 
 def _bool(value: bool) -> str:
-    """Proxmox CLI booleans are ``1``/``0`` values of the option."""
+    """Proxmox CLI booleans are ``1``/``0`` values of the option.
+
+    Args:
+        value (bool): The ``value`` parameter.
+    """
     return "1" if value else "0"
 
 
 def _json_list(output: Iterable[str], what: str) -> list[Any]:
     """Decode a ``pvesh`` JSON array, refusing an empty or non-array answer.
 
-    ``pvesh`` prints ``[]`` for an empty result -- whether that is a cluster
-    with no guest or a node with no peer -- so blank output is a failed call,
-    not an empty answer, and decoding it as one would let a broken read look
-    like an empty cluster.
+    ``pvesh`` prints ``[]`` for an empty result -- whether that is a cluster with no
+      guest or a node with no peer -- so blank output is a failed call, not an empty
+      answer, and decoding it as one would let a broken read look like an empty cluster.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        what (str): The ``what`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     text = "\n".join(output).strip()
     if not text:
@@ -206,12 +264,30 @@ async def _fact_shell(
     su: bool,
     doas: bool,
 ) -> str:
+    """Run the ``qm._fact_shell`` helper.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        shell (str): The ``shell`` parameter.
+        sudo (bool): The ``sudo`` parameter.
+        su (bool): The ``su`` parameter.
+        doas (bool): The ``doas`` parameter.
+    """
     if sudo or su or doas:
         return await host.run_shell_privileged(shell, sudo=sudo, su=su, doas=doas)
     return await host.run_shell(shell)
 
 
 def _fact_seam(host: Host, name: str, sudo: bool, su: bool, doas: bool) -> Any:
+    """Run the ``qm._fact_seam`` helper.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        name (str): The ``name`` parameter.
+        sudo (bool): The ``sudo`` parameter.
+        su (bool): The ``su`` parameter.
+        doas (bool): The ``doas`` parameter.
+    """
     seam = f"elevated_{name}" if sudo or su or doas else name
     return getattr(host, seam, None)
 
@@ -222,12 +298,21 @@ def _fact_seam(host: Host, name: str, sudo: bool, su: bool, doas: bool) -> Any:
 class QemuVm(TypedDict):
     """One guest of the cluster inventory.
 
+    Returned by [`QemuVms`][reemote.modules.qm.qm.QemuVms].
+
     Attributes:
-        node: The cluster node that runs the guest.
-        name: The guest name, or Proxmox's ``VM <vmid>`` default when unset.
-        status: The coarse ``running``/``stopped`` the cluster reports.
-        mem_mib: The allocated memory in MiB (the listing's ``maxmem``).
-        bootdisk_gib: The boot disk size in GiB (the listing's ``maxdisk``).
+        node (str): The cluster node that runs the guest.
+        name (str): The guest name, or Proxmox's ``VM <vmid>`` default when unset.
+        status (str): The coarse ``running``/``stopped`` the cluster reports.
+        mem_mib (float): The allocated memory in MiB (the listing's ``maxmem``).
+        bootdisk_gib (float): The boot disk size in GiB (the listing's ``maxdisk``).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     node: str
@@ -240,6 +325,8 @@ class QemuVm(TypedDict):
 class QemuVms:
     """Every virtual machine in the cluster this node belongs to.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -248,35 +335,18 @@ class QemuVms:
 
     **Returns:**
 
-    ```python
-    dict[int, QemuVm]
-    ```
+    ``dict[int, QemuVm]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
-
-    ``qm list`` answers from the *local node* only (``vmlist`` is a per-node
-    call), so a guest on another node read as absent and a request to create
-    that VMID collided at send time. The cluster resource listing is the whole
-    cluster's inventory instead, and it is also where each row's ``node``
-    comes from: VMIDs are cluster-unique, so the dict stays keyed by VMID, and
-    every ``qm`` command here acts on the local node alone -- which is why a
-    row naming another node is refused rather than reconciled, and why
-    [`QemuLocalNode`][reemote.modules.qm.qm.QemuLocalNode] exists. ``--type
-    vm`` covers containers too, so only ``qemu`` rows are kept.
-
-    ``status`` is the coarse ``running``/``stopped`` this listing carries; the
-    finer QMP vocabulary (``paused``, ``suspended``, ``prelaunch``, ...) is
-    per-node and stays [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus]'s
-    job. ``mem_mib`` is the allocated memory (the listing's ``maxmem``) and
-    ``bootdisk_gib`` the boot disk (``maxdisk``), both of which a stopped guest
-    still reports; no row carries a QEMU pid, because a process id is only
-    meaningful on the node that runs it. A cluster holding no guest answers
-    ``{}`` -- an empty read raises, since that is a failed ``pvesh`` call
-    rather than an empty cluster.
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by returning
+          ``deepcopy`` results so callers never mutate simulated state.
     """
 
     COMMAND = "pvesh get /cluster/resources --type vm --output-format json"
@@ -318,6 +388,8 @@ class QemuVms:
 class QemuLocalNode:
     """The cluster node this host is, as ``pvesh get /cluster/status`` reports it.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -326,23 +398,18 @@ class QemuLocalNode:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
-
-    Exactly one entry of the status listing is the node whose ``pveshd``
-    answered -- it carries ``local: 1`` -- so this is the name a
-    [`QemuVms`][reemote.modules.qm.qm.QemuVms] row's ``node`` has to match for
-    a ``qm`` command here to reach the guest. A standalone node answers with
-    its own single entry, so the same rule holds with no cluster at all. A
-    listing that names no local node raises instead of guessing, which is what
-    keeps a failed read from quietly treating every guest as remote.
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     COMMAND = "pvesh get /cluster/status --output-format json"
@@ -375,6 +442,10 @@ class QemuLocalNode:
 class QemuVmStatus:
     """The runtime status of one virtual machine, as ``qm status`` reports it.
 
+    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmStatus, <vmid>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -383,21 +454,18 @@ class QemuVmStatus:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
-    ``qm status`` without ``--verbose`` prints exactly one ``status: <qmpstatus>``
-    line (``--verbose`` dumps a recursive hash no parser should own) and dies when
-    the guest has no configuration file, so ``None`` means "this node has no such
-    VM" while a missing ``qm`` binary still raises ``CommandNotFoundError``:
-    ``run_shell`` only returns empty output for an ordinary non-zero exit.
+    Note: Implementation details
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     @classmethod
@@ -432,6 +500,10 @@ class QemuVmStatus:
 class QemuVmConfig:
     """The effective configuration of one virtual machine, as ``qm config`` prints it.
 
+    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmConfig, <vmid>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -440,28 +512,18 @@ class QemuVmConfig:
 
     **Returns:**
 
-    ```python
-    dict[str, str] | None
-    ```
+    `dict[str, ```str```]` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
-    Keys are printed sorted, ``digest`` is dropped by the tool itself and
-    ``description`` arrives percent-encoded, so values are usable verbatim as
-    ``qm set`` arguments. Drive entries keep their property-string form
-    (``local-lvm:vm-100-disk-0,size=8G``), which is where
-    [`qm.disk`][reemote.modules.qm.qm.disk] reads the current size from. The
-    bookkeeping keys the tool keeps for itself (``parent``, ``snaptime``,
-    ``vmstate`` and ``lock``) are internal: ``qm`` refuses them as
-    ``--parent``-style arguments even though it prints them, so
-    [`qm.rollback`][reemote.modules.qm.qm.rollback] reads ``parent`` rather than
-    writing it and [`qm.unlock`][reemote.modules.qm.qm.unlock] clears ``lock``
-    with ``qm unlock`` instead. ``None`` means the guest has no configuration
-    file on this node.
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by returning
+          ``None`` when input is empty or unmatched.
     """
 
     @classmethod
@@ -501,6 +563,10 @@ class QemuVmConfig:
 class QemuVmLock:
     """The lock one virtual machine holds, as ``qm config`` prints it.
 
+    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmLock, <vmid>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -509,26 +575,18 @@ class QemuVmLock:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
-    Proxmox keeps a guest's lock as an ordinary ``lock`` key of its
-    configuration (``lock: backup`` while a backup, migration, snapshot or
-    clone task holds the guest), so this is the same ``qm config`` read
-    [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig] parses -- but only that
-    one key is projected, because a lock is a pending condition to test before
-    every other operation rather than a setting to compare. A guest holding no
-    lock answers ``None``, and so does a node with no such guest: the two are
-    told apart by [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus] or
-    [`QemuVms`][reemote.modules.qm.qm.QemuVms], which the operations here read
-    for existence.
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by returning
+          ``None`` when input is empty or unmatched.
     """
 
     @classmethod
@@ -563,6 +621,10 @@ class QemuVmLock:
 class QemuVmSnapshots:
     """The snapshot names of one virtual machine, as ``qm listsnapshot`` prints them.
 
+    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmSnapshots, <vmid>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -571,21 +633,18 @@ class QemuVmSnapshots:
 
     **Returns:**
 
-    ```python
-    list[str] | None
-    ```
+    `list[```str```]` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
-    The tool prints an indented tree whose root is the pseudo entry ``current``
-    (``description`` "You are here!", no timestamp); that entry is skipped, so
-    the list is exactly the names ``qm snapshot``/``qm delsnapshot`` accept and a
-    guest with no snapshot answers ``[]``. ``None`` -- empty output -- means the
-    read failed, which for this command is how an absent guest reports itself.
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by returning
+          ``None`` when input is empty or unmatched.
     """
 
     @classmethod
@@ -629,6 +688,8 @@ class QemuVmSnapshots:
 class QemuNextVmId:
     """The next free VMID the cluster would hand out.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -637,23 +698,18 @@ class QemuNextVmId:
 
     **Returns:**
 
-    ```python
-    int
-    ```
+    ``int``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
-    The answer honours the datacenter ``next-id`` lower and upper bounds
-    (100 and 1000000 by default) and skips ids that already exist, so a deploy
-    can create a guest without choosing a number -- but it is a *prediction*,
-    not a reservation: two controllers reading it concurrently get the same id,
-    and the second ``qm create`` fails. ``pvesh`` dies when no id is free in the
-    configured range, and an integer is what its JSON formatter prints for a
-    scalar, so the parse only has to shed whitespace and a possible quote.
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     COMMAND = "pvesh get /cluster/nextid"
@@ -689,12 +745,18 @@ class QemuCommand(Command):
     """One ``qm`` invocation against one guest.
 
     The positional arguments of the real CLI stay separate (``vmid``, the clone
-    destination ``new_id``, the ``drive`` a disk operation names, the ``size`` a
-    resize passes third, the ``snapshot_name`` the three snapshot verbs take
-    second) and everything else rides in ``options`` as an ordered pair list, so
-    a boolean is ``("purge", "1")`` here exactly as it is on the command line.
-    ``delete_keys`` is the one option that takes a comma-separated list, and
-    ``shell()`` quotes every user-controlled token.
+      destination ``new_id``, the ``drive`` a disk operation names, the ``size`` a resize
+      passes third, the ``snapshot_name`` the three snapshot verbs take second) and everything
+      else rides in ``options`` as an ordered pair list, so a boolean is ``("purge", "1")`` here
+      exactly as it is on the command line. ``delete_keys`` is the one option that takes a
+      comma-separated list, and ``shell()`` quotes every user-controlled token.
+
+    Yielded by [`vm`][reemote.modules.qm.qm.vm] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``vmid``, ``new_id``, ``drive``, ``size``, ``snapshot_name``, ``options``,
+      ``delete_keys``.
     """
 
     action: Literal[
@@ -816,7 +878,12 @@ class QemuCommand(Command):
 def _reconcile(
     pairs: tuple[tuple[str, str], ...], config: dict[str, str]
 ) -> tuple[tuple[str, str], ...]:
-    """The requested pairs whose printed value differs from the guest's."""
+    """The requested pairs whose printed value differs from the guest's.
+
+    Args:
+        pairs (tuple[tuple[str, str], ...]): The ``pairs`` parameter.
+        config (dict[str, str]): The ``config`` parameter.
+    """
     return tuple(
         (key, value) for key, value in pairs if config.get(key) != value
     )
@@ -825,19 +892,33 @@ def _reconcile(
 def _plan_only(ctx: OpContext, subject: str, action: str) -> None:
     """Mark a request a dry preview cannot resolve yet as a planned change.
 
-    The prepare phase reads pre-deployment facts, so a request that follows
-    [`qm.vm`][reemote.modules.qm.qm.vm] in the same deploy sees no guest (or no
-    snapshot) at all. Only a *preview* may trade the ``ValueError`` for a plan
-    line naming the input it could not see (issue #73); a materialization that
-    is really applied stays strict, so a create-then-configure flow still spans
-    two runs -- each of which re-reads the facts the previous one changed.
+    The prepare phase reads pre-deployment facts, so a request that follows [``qm.vm``][reemote.modules.qm.qm.vm] in
+      the same deploy sees no guest (or no snapshot) at all. Only a *preview* may trade
+      the ``ValueError`` for a plan line naming the input it could not see; a
+      materialization that is really applied stays strict, so a create-then-configure
+      flow still spans two runs -- each of which re-reads the facts the previous one
+      changed.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        subject (str): The ``subject`` parameter.
+        action (str): The ``action`` parameter.
     """
     ctx.changed = True
     ctx.reason = f"{subject} absent at plan time; {action} once it exists"
 
 
 def _template_vmid(vms: dict[int, QemuVm], template: int | str) -> int:
-    """Resolve a template reference -- a VMID, or a unique guest name."""
+    """Resolve a template reference -- a VMID, or a unique guest name.
+
+    Args:
+        vms (dict[int, QemuVm]): The ``vms`` parameter.
+        template (int | str): The ``template`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if isinstance(template, int) and not isinstance(template, bool):
         return _validate_vmid(template)
     if not isinstance(template, str):
@@ -859,12 +940,19 @@ def _template_vmid(vms: dict[int, QemuVm], template: int | str) -> int:
 async def _local_vm(ctx: OpContext, key: int) -> QemuVm | None:
     """The inventory row of ``key`` when this node owns it, else ``None``.
 
-    A guest that belongs to another node is refused here: every ``qm`` command
-    in this module talks to this host's own PGD socket, so it could only ever
-    reach the local node's guests. Reporting a misplaced one as absent would
-    invite the two mistakes this guards against -- a ``qm create`` over a
-    cluster-unique VMID that already exists, and a destroy that reports the
-    guest gone when it is merely somewhere else.
+    A guest that belongs to another node is refused here: every ``qm`` command in
+      this module talks to this host's own PGD socket, so it could only ever reach the
+      local node's guests. Reporting a misplaced one as absent would invite the two
+      mistakes this guards against -- a ``qm create`` over a cluster-unique VMID that already
+      exists, and a destroy that reports the guest gone when it is merely somewhere
+      else.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        key (int): The ``key`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     vms = await ctx.facts.get(QemuVms, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
     entry = vms.get(key)
@@ -882,11 +970,14 @@ async def _local_vm(ctx: OpContext, key: int) -> QemuVm | None:
 async def _reject_remote(ctx: OpContext, key: int) -> None:
     """Refuse ``key`` when another node owns it; tolerate an absent guest.
 
-    The per-node reads behind the operations (``qm status``, ``qm config``,
-    ``qm listsnapshot``) answer nothing both for a guest that does not exist
-    and for one that lives on another node, so they cannot tell the two apart.
-    This is the call that can, and an absent guest stays the caller's own
-    "does not exist" to report.
+    The per-node reads behind the operations (``qm status``, ``qm config``, ``qm listsnapshot``) answer
+      nothing both for a guest that does not exist and for one that lives on another
+      node, so they cannot tell the two apart. This is the call that can, and an absent
+      guest stays the caller's own "does not exist" to report.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        key (int): The ``key`` parameter.
     """
     await _local_vm(ctx, key)
 
@@ -905,37 +996,40 @@ async def vm(
         ctx (OpContext): Execution context for the operation.
         vmid (int): Proxmox VMID of the guest.
         present (bool, optional): Ensure the guest exists. Defaults to True.
-        options (tuple[str, ...], optional): ``key=value`` ``qm create``/``qm set``
-            arguments (``name=web-01``, ``memory=2048``, ``net0=virtio,bridge=vmbr0``).
-            A create-only argument (``pool=web``) is honoured on creation and
-            ignored by the reconcile, since no configuration key records it.
-            Defaults to ().
+        options (tuple[str, ...], optional): ``key=value`` ``qm create``/``qm set`` arguments
+            (``name=web-01``, ``memory=2048``, ``net0=virtio,bridge=vmbr0``). A create-only argument (``pool=web``) is honoured on
+            creation and ignored by the reconcile, since no configuration key records
+            it. Defaults to ().
         purge (bool, optional): Pass ``--purge`` when destroying, which also drops the
             guest's backups and templates. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The create, set or stop/destroy commands, only when a fact says one
-            is needed.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm create
+    qm destroy
+    qm set
     ```
 
-    A new guest is created stopped: this operation never starts it, so
-    [`qm.state`][reemote.modules.qm.qm.state] stays the one place power state is
-    decided. An existing guest is reconciled key by key against the text
-    [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig] prints, so an option
-    spelled differently than the node renders it (a bare
-    ``scsi0=local-lvm:32`` versus the created
-    ``scsi0=local-lvm:vm-100-disk-0,size=32G``) re-applies on every run; drive
-    sizing belongs to [`qm.disk`][reemote.modules.qm.qm.disk] for that reason.
-    Destroying stops a running guest first, because ``qm destroy`` refuses one.
-    Existence is the cluster's, not the node's: a VMID that already exists on
-    another node is refused rather than created over (``qm create`` aborts on
-    it), and destroying one is refused for the same reason.
+    The create, set or stop/destroy commands, only when a fact says one is needed.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig].
+        Early-return gates skip yielding when ``not present`` or ``known is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Reemote-original adaptation of the proposal's ensure_vm_present/absent.
@@ -1000,39 +1094,40 @@ async def clone(
         vmid (int): VMID the clone should get.
         template (int | str): Source guest, by VMID or by unique name.
         full (bool, optional): Pass ``--full`` to copy every disk. Defaults to True;
-            ``False`` leaves a linked clone, which only a template supports.
-        vm_name (str | None, optional): ``--name`` for the clone (a DNS name).
-            Called ``vm_name`` because ``name`` is an ``op()`` meta-parameter.
-            Defaults to None.
-        storage (str | None, optional): ``--storage`` target for a full clone.
-            Defaults to None (the source's storage).
-        options (tuple[str, ...], optional): Further ``key=value`` ``qm clone``
-            arguments (``format=qcow2``, ``snapshot=base``, ``pool=web``).
-            Defaults to ().
+            ``False`` leaves a linked clone, which only a template supports. Defaults to
+            True.
+        vm_name (str | None, optional): ``--name`` for the clone (a DNS name). Called
+            ``vm_name`` because ``name`` is an ``op()`` meta-parameter. Defaults to None.
+        storage (str | None, optional): ``--storage`` target for a full clone. Defaults to
+            None.
+        options (tuple[str, ...], optional): Further ``key=value`` ``qm clone`` arguments
+            (``format=qcow2``, ``snapshot=base``, ``pool=web``). Defaults to ().
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The clone command, only when the target VMID is unclaimed.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm clone
     ```
 
-    The guard is the target VMID, not the name: an existing guest with the wanted
-    name anywhere in the cluster is rejected up front (``qemu-server`` refuses a
-    duplicate name, which the CLI only warns about), and a claimed target VMID
-    is reported as no change, because VMIDs are cluster-unique and re-cloning
-    over a live guest is never what a second run means. A source the cluster
-    does not list, a source on another node -- ``qm clone`` copies from the
-    local node's own storage -- and a source that is the target itself all
-    raise for the same reason ``qm clone`` dies. A clone comes up
-    stopped and keeps the template's disks, so renaming its network, growing a
-    disk and starting it are the separate jobs of
-    [`qm.config`][reemote.modules.qm.qm.config],
-    [`qm.disk`][reemote.modules.qm.qm.disk] and
-    [`qm.state`][reemote.modules.qm.qm.state].
+    The clone command, only when the target VMID is unclaimed.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVms`][reemote.modules.qm.qm.QemuVms].
+        Early-return gates skip yielding when ``key in vms`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The proposal's ensure_vm_from_template becomes a plain reconciliation: the
@@ -1088,30 +1183,40 @@ async def state(
         ctx (OpContext): Execution context for the operation.
         vmid (int): Proxmox VMID of the guest.
         running (bool, optional): Desired power state. Defaults to True.
-        force (bool, optional): Cut power with ``qm stop`` instead of asking the
-            guest to shut down. Defaults to False.
+        force (bool, optional): Cut power with ``qm stop`` instead of asking the guest
+            to shut down. Defaults to False.
         restart (bool, optional): Cycle a running guest with ``qm reboot`` rather than
             reconciling towards ``running``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The start, shutdown, stop, reboot or resume command, only when the
-            reported status says one is needed.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm stop
+    qm reboot
+    qm start
+    qm shutdown
     ```
 
-    The status comes from [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus], so
-    a guest this node does not know raises rather than being created -- existence
-    belongs to [`qm.vm`][reemote.modules.qm.qm.vm] and
-    [`qm.clone`][reemote.modules.qm.qm.clone]. A stopped (`qmpstatus: stopped`)
-    guest is started; a ``suspended`` one is resumed, since ``qm start`` refuses a
-    guest with saved RAM; and only a plain ``running`` guest is asked to shut
-    down, because ``qm shutdown`` drives the guest agent or the QMP ``system_powerdown``
-    event and cannot reach a paused or migrating one.
+    The start, shutdown, stop, reboot or resume command, only when the reported status
+      says one is needed.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus].
+        Early-return gates skip yielding when ``restart`` or ``running`` or ``status in _DOWN_STATES`` or ``ctx.planning``
+          holds, leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``qm shutdown`` is the graceful path and ``qm stop`` the forced one, which
@@ -1176,32 +1281,38 @@ async def suspend(
     Args:
         ctx (OpContext): Execution context for the operation.
         vmid (int): Proxmox VMID of the guest.
-        todisk (bool, optional): Pass ``--todisk`` to write the guest's RAM to
-            storage instead of holding it on the node; the guest then stops and
-            ``qm start`` resumes it. Defaults to False.
-        state_storage (str | None, optional): ``--statestorage`` volume for a
-            to-disk suspend. Requires ``todisk=True``. Defaults to None.
+        todisk (bool, optional): Pass ``--todisk`` to write the guest's RAM to storage
+            instead of holding it on the node; the guest then stops and ``qm start`` resumes
+            it. Defaults to False.
+        state_storage (str | None, optional): ``--statestorage`` volume for a to-disk suspend.
+            Requires ``todisk=True``. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The suspend command, only when the guest is not already
-            suspended.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm suspend
+    qm start
     ```
 
-    The status comes from [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus],
-    so only a guest that still has a QEMU process is suspended: a stopped one
-    raises, which is what ``qm suspend`` itself does. A guest already reporting
-    ``suspended`` is left alone, so the suspend-to-RAM form converges; the
-    suspend-to-disk form is a one-shot request by nature, because the guest it
-    produces answers ``stopped`` and ``qm suspend`` refuses to suspend it
-    again. Existence belongs to [`qm.vm`][reemote.modules.qm.qm.vm], and
-    resuming one belongs to [`qm.state`][reemote.modules.qm.qm.state], which is
-    the other half of this pair.
+    The suspend command, only when the guest is not already suspended.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus].
+        Early-return gates skip yielding when ``status == 'suspended'`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1246,29 +1357,34 @@ async def wait(
     Args:
         ctx (OpContext): Execution context for the operation.
         vmid (int): Proxmox VMID of the guest.
-        timeout (int | None, optional): ``--timeout`` seconds before ``qm``
-            gives up; omitted waits forever, the tool's own default. Defaults to
-            None.
+        timeout (int | None, optional): ``--timeout`` seconds before ``qm`` gives up;
+            omitted waits forever, the tool's own default. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The wait command, only while the guest still has a process.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm wait
     ```
 
-    ``qm wait`` blocks on the node until the guest is stopped, so this is the
-    barrier a [`qm.state`][reemote.modules.qm.qm.state] shutdown is followed by:
-    the shutdown is described in one request and the wait in the next, and the
-    apply phase sends them in order, so the wait sees the guest go down. Pass a
-    ``timeout``: a guest that ignores the ACPI event never stops, and the
-    tool's default is to wait forever. A guest already down reports no change.
-    Like every reconciliation here it reads the pre-deployment status, so a
-    guest an earlier request of the same deploy starts is reported as already
-    stopped -- a start-then-wait flow spans two runs.
+    The wait command, only while the guest still has a process.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus].
+        Early-return gates skip yielding when ``status in _DOWN_STATES`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1304,25 +1420,31 @@ async def unlock(
         vmid (int): Proxmox VMID of the guest.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The unlock command, only when the guest actually holds a lock.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm unlock
+    qm set
     ```
 
-    A lock (``backup``, ``migrate``, ``snapshot``, ``clone``, ...) is what a
-    crashed or interrupted task leaves behind, and every other operation
-    against that guest then fails at send time. The lock comes from
-    [`QemuVmLock`][reemote.modules.qm.qm.QemuVmLock] and existence from
-    [`QemuVms`][reemote.modules.qm.qm.QemuVms], so clearing an already-unlocked
-    guest reports no change instead of a needless call, and a guest the cluster
-    does not hold raises rather than being created -- as does one that lives on
-    another node, whose lock this host cannot reach. ``qm unlock`` is the only
-    safe way to drop the key -- it is read-only for ``qm set`` -- so a stale
-    lock is one condition this module repairs rather than merely reporting.
+    The unlock command, only when the guest actually holds a lock.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmLock`][reemote.modules.qm.qm.QemuVmLock].
+        Early-return gates skip yielding when ``lock is None`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1354,29 +1476,36 @@ async def config(
     Args:
         ctx (OpContext): Execution context for the operation.
         vmid (int): Proxmox VMID of the guest.
-        options (tuple[str, ...], optional): ``key=value`` entries to set.
-            Defaults to ().
-        delete_keys (tuple[str, ...], optional): Config keys to drop, rendered as one
-            comma-separated ``--delete`` list. Defaults to ().
+        options (tuple[str, ...], optional): ``key=value`` entries to set. Defaults to ().
+        delete_keys (tuple[str, ...], optional): Config keys to drop, rendered as
+            one comma-separated ``--delete`` list. Defaults to ().
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The ``qm set`` command, only when a key actually drifts.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm set
+    qm config
     ```
 
-    A MAC address is an ordinary property string here:
-    ``net0=virtio=BC:24:11:22:A8:4A,bridge=vmbr0`` is what ``qm config`` prints
-    and what ``qm set`` accepts, and ``virtio,macaddr=...`` is the equivalent
-    spelling. Keys are compared against the printed text, so an unset key counts
-    as drift only when it is really present, and a delete request for a key the
-    guest does not have is dropped rather than passed to ``qm`` (which would
-    fail). Both halves travel in one command, because ``qm set`` applies
-    ``--delete`` and the assignments in a single locked config update.
+    The ``qm set`` command, only when a key actually drifts.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig].
+        Early-return gates skip yielding when ``not drift and (not removals)`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1422,35 +1551,40 @@ async def disk(
         vmid (int): Proxmox VMID of the guest.
         drive (str): Drive name, such as ``scsi0`` or ``virtio1``.
         present (bool, optional): Ensure the drive exists. Defaults to True.
-        volume (str | None, optional): Drive property string for an absent drive, e.g.
-            ``local-lvm:32G`` or ``local:iso/ubuntu.iso,media=cdrom``. Defaults to None.
-        size (str | None, optional): Absolute size to grow the existing drive to, such
-            as ``64G``. Defaults to None.
+        volume (str | None, optional): Drive property string for an absent drive,
+            e.g. ``local-lvm:32G`` or ``local:iso/ubuntu.iso,media=cdrom``. Defaults to None.
+        size (str | None, optional): Absolute size to grow the existing drive to,
+            such as ``64G``. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The ``qm set``, ``qm disk resize`` or ``qm disk unlink`` command,
-            only when the drive drifts.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm set
+    qm disk resize
+    qm disk unlink
+    qm disk resize <vmid> <drive> +<delta>
+    qm resize
     ```
 
-    ``size`` is a *desired total*: the delta comes from the ``size=`` property
-    [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig] prints for the drive, and
-    the emitted command is ``qm disk resize <vmid> <drive> +<delta>``, because
-    Proxmox has no absolute-resize path that would survive a volume that already
-    grew. A request smaller than the current size raises -- ``qm resize`` rejects
-    shrinking outright, and the storage layer offers no generic shrink. Removing a
-    drive unlinks it with ``--force 1``, the one form that deletes the volume:
-    without the flag ``qm disk unlink`` only drops the drive key from the
-    configuration and parks the volume in an ``unusedN`` entry, which frees no
-    storage and leaves nothing here that would reclaim it. An attached drive
-    whose ``volume`` differs from the node's is left alone rather than
-    re-pointed, since replacing a live disk is a different intent than
-    reconciling one.
+    The ``qm set``, ``qm disk resize`` or ``qm disk unlink`` command, only when the drive drifts.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` or ``size is None`` or ``target == existing``
+          or ``ctx.planning`` holds, leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1528,30 +1662,39 @@ async def snapshot(
         snapshot_name (str): Snapshot identifier (``pve-configid``, at most 40 chars).
         present (bool, optional): Create the snapshot rather than delete it.
             Defaults to True.
-        description (str | None, optional): ``--description`` for the snapshot.
-            Defaults to None.
-        vmstate (bool, optional): ``--vmstate`` to include the RAM contents.
-            Requires a running guest. Defaults to False.
+        description (str | None, optional): ``--description`` for the snapshot. Defaults to
+            None.
+        vmstate (bool, optional): ``--vmstate`` to include the RAM contents. Requires a
+            running guest. Defaults to False.
         force (bool, optional): ``--force`` on a delete, which drops the config entry
             even when the snapshot's disks cannot be removed. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The snapshot or delete command, only when the name drifts.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm snapshot
+    qm delsnapshot
     ```
 
-    Both halves are idempotent against
-    [`QemuVmSnapshots`][reemote.modules.qm.qm.QemuVmSnapshots], which is why the
-    reserved tree entries ``current`` and ``pending`` are rejected here: creating
-    them is refused by the API and deleting them is not what a caller means.
-    Snapshotting is one of the few Proxmox jobs that cannot run concurrently with
-    itself, so a guest already locked (a backup or a running snapshot) fails at
-    send time rather than being retried here.
+    The snapshot or delete command, only when the name drifts.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmSnapshots`][reemote.modules.qm.qm.QemuVmSnapshots].
+        Early-return gates skip yielding when ``present`` or ``name not in names`` or ``ctx.planning`` or ``name in names``
+          holds, leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1605,27 +1748,36 @@ async def rollback(
         vmid (int): Proxmox VMID of the guest.
         snapshot_name (str): Existing snapshot to return to.
         start_after (bool, optional): ``--start`` to bring the guest up once the
-            rollback finishes. A snapshot that saved RAM starts anyway.
-            Defaults to False.
+            rollback finishes. A snapshot that saved RAM starts anyway. Defaults to
+            False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The rollback command, only when the guest is not already on that
-            snapshot.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm rollback
+    qm config
+    qm set
     ```
 
-    The position a guest currently occupies in its snapshot tree is the
-    ``parent`` key ``qm config`` prints, so a repeat run of the same rollback
-    reports no change instead of tearing the guest down again. ``parent`` is
-    read-only for the CLI (it is one of the internal keys ``qm set`` refuses), and
-    a guest that has never been rolled back has no ``parent`` at all, which is
-    honestly treated as "not on this snapshot". A missing snapshot raises:
-    ``qm rollback`` would fail on the same request.
+    The rollback command, only when the guest is not already on that snapshot.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmSnapshots`][reemote.modules.qm.qm.QemuVmSnapshots], [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig].
+        Early-return gates skip yielding when ``config_now.get('parent') == name`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1677,25 +1829,32 @@ async def template(
         vmid (int): Proxmox VMID of the guest.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The template command, only when the guest is not one yet.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm template
+    qm set --template 1
+    qm set
     ```
 
-    The guard is the ``template`` key [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig]
-    prints, so a repeat run reports no change instead of re-converting. This is
-    the API's ``POST {vmid}/template`` endpoint, not ``qm set --template 1``:
-    the endpoint also calls ``template_create``, which turns the guest's volumes
-    into base images -- the step that lets a linked clone share them, and the
-    one ``qm set`` skips. Proxmox refuses a guest that is still running or that
-    carries snapshots, so a running one raises here rather than at send time;
-    snapshots are left to the tool, whose message names them. Power state stays
-    [`qm.state`][reemote.modules.qm.qm.state]'s job, which is why this operation
-    never stops the guest for you.
+    The template command, only when the guest is not one yet.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig], [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus].
+        Early-return gates skip yielding when ``config_now.get('template') == '1'`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)
@@ -1738,26 +1897,31 @@ async def cloudinit(
         vmid (int): Proxmox VMID of the guest.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The regeneration command, whenever the guest exists.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    qm cloudinit update
+    qm config
     ```
 
-    This is the module's one *request* rather than a reconciliation, and the
-    asymmetry is deliberate: Proxmox writes the values the attached seed was
-    generated from into a ``[special:cloudinit]`` section of the guest's config
-    file, and ``qm config`` does not print that section, so no fact can say
-    whether the seed is stale. The guest's existence is still checked, so a
-    missing VMID raises here instead of at send time. Call it after changing any
-    cloud-init key ([`qm.config`][reemote.modules.qm.qm.config] with ``ciuser``,
-    ``ipconfig0``, ``sshkeys``, ...) and before the guest is templated or
-    started; a repeat call rewrites the same seed and is harmless. A *running*
-    guest keeps its already-attached seed until the next cold start, exactly as
-    it does for a ``qm.config`` delete.
+    The regeneration command, whenever the guest exists.
+
+    Descriptor types yielded on changes: ``QemuCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig].
+        Early-return gates skip yielding when ``ctx.planning`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``QemuCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     key = _validate_vmid(vmid)

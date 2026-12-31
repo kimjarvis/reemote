@@ -1,11 +1,10 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# CrowdSec inventory and management through ``cscli``. This adapts a pyinfra
-# proposal; no upstream pyinfra module exists. CLI grammar and JSON shapes were
-# checked against CrowdSec's Go source: version is plain text, decisions JSON is
-# an array of alerts with nested decisions, machines use ``machineId`` and
-# bouncers use ``name``. Facts preserve raw row fields.
+# CrowdSec inventory and management through ``cscli``. CLI grammar and JSON shapes were
+# checked against CrowdSec's Go source: version is plain text, decisions JSON is an
+# array of alerts with nested decisions, machines use ``machineId`` and bouncers use
+# ``name``. Facts preserve raw row fields.
 
 import hashlib
 import io
@@ -26,7 +25,11 @@ _MARKER = "#reemote-crowdsec-acquis-config"
 
 
 def _json(output: Iterable[str]) -> Any:
-    """Decode one JSON document; unreadable output has an empty fallback."""
+    """Decode one JSON document; unreadable output has an empty fallback.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     try:
         return json.loads("\n".join(output))
     except (json.JSONDecodeError, TypeError, RecursionError):
@@ -34,6 +37,12 @@ def _json(output: Iterable[str]) -> Any:
 
 
 def _rows(data: Any, key: str | None = None) -> list[dict[str, Any]]:
+    """Run the ``crowdsec._rows`` helper.
+
+    Args:
+        data (Any): The ``data`` parameter.
+        key (str | None, optional): The ``key`` parameter. Defaults to None.
+    """
     if isinstance(data, dict) and key is not None:
         data = data.get(key)
     if not isinstance(data, list):
@@ -42,6 +51,12 @@ def _rows(data: Any, key: str | None = None) -> list[dict[str, Any]]:
 
 
 def _named_rows(data: Any, key: str | None = None) -> dict[str, dict[str, Any]]:
+    """Run the ``crowdsec._named_rows`` helper.
+
+    Args:
+        data (Any): The ``data`` parameter.
+        key (str | None, optional): The ``key`` parameter. Defaults to None.
+    """
     result: dict[str, dict[str, Any]] = {}
     for row in _rows(data, key):
         name = row.get("name") or row.get("machineId") or row.get("machine_id")
@@ -51,29 +66,69 @@ def _named_rows(data: Any, key: str | None = None) -> dict[str, dict[str, Any]]:
 
 
 def _require_text(value: str, label: str) -> str:
+    """Run the ``crowdsec._require_text`` helper.
+
+    Args:
+        value (str): The ``value`` parameter.
+        label (str): The ``label`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         raise ValueError(f"{label} must be a non-empty string without NUL")
     return value
 
 
 def _flags(sudo: bool, su: bool, doas: bool) -> dict[str, bool]:
+    """Run the ``crowdsec._flags`` helper.
+
+    Args:
+        sudo (bool): The ``sudo`` parameter.
+        su (bool): The ``su`` parameter.
+        doas (bool): The ``doas`` parameter.
+    """
     return {"sudo": sudo, "su": su, "doas": doas}
 
 
 def _spool_path(kind: str, identity: str) -> str:
+    """Run the ``crowdsec._spool_path`` helper.
+
+    Args:
+        kind (str): The ``kind`` parameter.
+        identity (str): The ``identity`` parameter.
+    """
     digest = hashlib.sha1(identity.encode()).hexdigest()[:16]
     return f"/tmp/reemote-crowdsec-{kind}-{digest}/{kind}"
 
 
 class _CrowdSecFact:
-    """Shared seam-first, identity-aware transport for CrowdSec facts."""
+    """Shared seam-first, identity-aware transport for CrowdSec facts.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    ``Any``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+        NotImplementedError: When called on the abstract base rather than a concrete
+            subclass.
+    """
 
     SEAM: str
     COMMAND: str
 
     @classmethod
     def command(cls) -> str:
-        """Return the unelevated base command string for fixture metadata."""
+        """Return the unelevated base command string for fixture metadata.
+
+        """
         return cls.COMMAND
 
     @classmethod
@@ -109,6 +164,8 @@ class _CrowdSecFact:
 class CrowdSecVersion(_CrowdSecFact):
     """The installed CrowdSec engine version, or None when unavailable.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -117,15 +174,22 @@ class CrowdSecVersion(_CrowdSecFact):
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Upstream ``cscli version`` prints ``version: <v>`` followed by build metadata, and has no JSON mode. The JSON fallback accepts a ``version`` key in a JSON object without making JSON the required transport.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``crowdsec_version`` state store, deep-copying simulated values before returning. ``parse``
+          works by decoding JSON output with ``json.loads``, returning ``None`` when input is
+          empty or unmatched.
     """
 
     # Unlike the proposal, upstream ``cscli version`` prints ``version: <v>``
@@ -170,15 +234,19 @@ class CrowdSecDecisions(_CrowdSecFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Upstream JSON is an array of alerts, not a flat decision array. Each alert's
+          decisions are flattened while retaining the alert id for correlation.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``crowdsec_decisions`` state store, deep-copying simulated values before returning.
     """
 
     # Upstream JSON is an array of alerts, not a flat decision array. Each alert's
@@ -211,15 +279,16 @@ class CrowdSecCollections(_CrowdSecFact):
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, Any]]
-    ```
+    ``dict[str, dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``crowdsec_collections`` state store, deep-copying simulated values before returning.
     """
 
     SEAM = "crowdsec_collections"
@@ -241,15 +310,16 @@ class CrowdSecBouncers(_CrowdSecFact):
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, Any]]
-    ```
+    ``dict[str, dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``crowdsec_bouncers`` state store, deep-copying simulated values before returning.
     """
 
     SEAM = "crowdsec_bouncers"
@@ -271,15 +341,16 @@ class CrowdSecMachines(_CrowdSecFact):
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, Any]]
-    ```
+    ``dict[str, dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``crowdsec_machines`` state store, deep-copying simulated values before returning.
     """
 
     SEAM = "crowdsec_machines"
@@ -301,15 +372,17 @@ class CrowdSecHubStatus(_CrowdSecFact):
 
     **Returns:**
 
-    ```python
-    dict[str, list[dict[str, Any]]]
-    ```
+    ``dict[str, list[dict[str, Any]]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``crowdsec_hub_status`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``{}`` when input is empty or unmatched.
     """
 
     SEAM = "crowdsec_hub_status"
@@ -326,23 +399,33 @@ class CrowdSecHubStatus(_CrowdSecFact):
 class CrowdSecAcquisConfigFile(_CrowdSecFact):
     """Raw acquisition configuration text, distinguishing absent from empty.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(CrowdSecAcquisConfigFile, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
-    sh -c 'test -e <path> && { printf '"'"'#reemote-crowdsec-acquis-config\n'"'"'; cat -- <path>; }'
+        sh -c 'test -e <path> && { printf '"'"'#reemote-crowdsec-acquis-config
+    '"'"'; cat -- <path>; }'
     ```
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses privileged result transport with explicit exit-127 handling. On
+          ``SimulatedHost`` it reads the ``crowdsec_acquis_config_files`` state store, deep-copying simulated values before
+          returning. ``parse`` works by returning ``None`` when input is empty or
+          unmatched.
     """
 
     SEAM = "crowdsec_acquis_config_files"
@@ -397,6 +480,12 @@ class CrowdSecAcquisConfigFile(_CrowdSecFact):
 
 @dataclass(frozen=True)
 class CrowdSecDecisionCommand(Command):
+    """Command descriptor for [`decision`][reemote.modules.crowdsec.crowdsec.decision].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``scope``, ``value``, ``duration``, ``reason``, ``decision_type``.
+    """
     action: str
     scope: str
     value: str
@@ -417,6 +506,12 @@ class CrowdSecDecisionCommand(Command):
 
 @dataclass(frozen=True)
 class CrowdSecBouncerCommand(Command):
+    """Command descriptor for [`bouncer`][reemote.modules.crowdsec.crowdsec.bouncer].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``bouncer_name``, ``api_key_path``.
+    """
     action: str
     bouncer_name: str
     api_key_path: str | None = None
@@ -437,6 +532,10 @@ class CrowdSecBouncerCommand(Command):
 
 @dataclass(frozen=True)
 class CrowdSecMachinePasswordCommand(TransferCommand):
+    """Command descriptor for [`machine`][reemote.modules.crowdsec.crowdsec.machine].
+
+    Dataclass fields: ``password``, ``dest``.
+    """
     password: str = field(repr=False)
     dest: str
 
@@ -456,6 +555,12 @@ class CrowdSecMachinePasswordCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class CrowdSecMachineAddCommand(Command):
+    """Command descriptor for [`machine`][reemote.modules.crowdsec.crowdsec.machine].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``machine_name``, ``password_path``, ``credentials_path``, ``api_url``.
+    """
     machine_name: str
     password_path: str
     credentials_path: str
@@ -479,6 +584,12 @@ class CrowdSecMachineAddCommand(Command):
 
 @dataclass(frozen=True)
 class CrowdSecMachineCommand(Command):
+    """Command descriptor for [`machine`][reemote.modules.crowdsec.crowdsec.machine].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``machine_name``.
+    """
     machine_name: str
 
     def shell(self) -> str:
@@ -487,6 +598,12 @@ class CrowdSecMachineCommand(Command):
 
 @dataclass(frozen=True)
 class CrowdSecCollectionCommand(Command):
+    """Command descriptor for [`collections`][reemote.modules.crowdsec.crowdsec.collections], [`collection`][reemote.modules.crowdsec.crowdsec.collection].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``collection_name``.
+    """
     action: str
     collection_name: str
 
@@ -497,6 +614,12 @@ class CrowdSecCollectionCommand(Command):
 
 @dataclass(frozen=True)
 class CrowdSecHubCommand(Command):
+    """Command descriptor for [`collections`][reemote.modules.crowdsec.crowdsec.collections], [`collection`][reemote.modules.crowdsec.crowdsec.collection], [`hub_upgrade`][reemote.modules.crowdsec.crowdsec.hub_upgrade].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``.
+    """
     action: str
 
     def shell(self) -> str:
@@ -505,6 +628,10 @@ class CrowdSecHubCommand(Command):
 
 @dataclass(frozen=True)
 class CrowdSecAcquisUploadCommand(TransferCommand):
+    """Command descriptor for [`acquis_config`][reemote.modules.crowdsec.crowdsec.acquis_config].
+
+    Dataclass fields: ``content``, ``dest``.
+    """
     content: str
     dest: str
 
@@ -519,6 +646,12 @@ class CrowdSecAcquisUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class CrowdSecAcquisInstallCommand(Command):
+    """Command descriptor for [`acquis_config`][reemote.modules.crowdsec.crowdsec.acquis_config].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``path``, ``mode``, ``reload``.
+    """
     spool: str
     path: str
     mode: str = "0644"
@@ -538,6 +671,10 @@ class CrowdSecAcquisInstallCommand(Command):
 
 @dataclass(frozen=True)
 class _KeyUploadCommand(TransferCommand):
+    """Command descriptor for [`bouncer`][reemote.modules.crowdsec.crowdsec.bouncer].
+
+    Dataclass fields: ``content``, ``dest``.
+    """
     content: str = field(repr=False)
     dest: str
 
@@ -556,6 +693,14 @@ class _KeyUploadCommand(TransferCommand):
 
 
 def _content(source: IO[Any]) -> str:
+    """Run the ``crowdsec._content`` helper.
+
+    Args:
+        source (IO[Any]): The ``source`` parameter.
+
+    Raises:
+        TypeError: When an argument has an unsupported type.
+    """
     if not hasattr(source, "read") or not hasattr(source, "seek"):
         raise TypeError("content must be a seekable IO-like object, not a path")
     source.seek(0)
@@ -584,21 +729,34 @@ async def decision(
         ctx (OpContext): Execution context for the operation.
         ip (str | None, optional): IP address to manage. Defaults to None.
         range (str | None, optional): CIDR range to manage. Defaults to None.
-        duration (str, optional): Duration when adding. Defaults to "4h".
+        duration (str, optional): Duration when adding. Defaults to '4h'.
         reason (str | None, optional): Scenario/reason label. Defaults to None.
-        decision_type (str, optional): Decision type, such as ban. Defaults to "ban".
-        present (bool, optional): Whether the decision should exist. Defaults to True.
+        decision_type (str, optional): Decision type, such as ban. Defaults to
+            'ban'.
+        present (bool, optional): Whether the decision should exist. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated decision command, only when presence differs.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated decision command, only when presence differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``CrowdSecDecisionCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CrowdSecDecisions`][reemote.modules.crowdsec.crowdsec.CrowdSecDecisions].
+        Early-return gates skip yielding when ``exists == present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``CrowdSecDecisionCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The proposal's flat decision parser is corrected to upstream's nested alert
@@ -640,19 +798,33 @@ async def bouncer(
     Args:
         ctx (OpContext): Execution context for the operation.
         bouncer_name (str): Bouncer registration name.
-        present (bool, optional): Whether the bouncer should exist. Defaults to True.
-        api_key (str | None, optional): Existing API key to register; required for creation. Defaults to None.
+        present (bool, optional): Whether the bouncer should exist. Defaults to
+            True.
+        api_key (str | None, optional): Existing API key to register; required for
+            creation. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated bouncer command, or a private key spool and command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated bouncer command, or a private key spool and command.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``_KeyUploadCommand``, ``CrowdSecBouncerCommand``.
 
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CrowdSecBouncers`][reemote.modules.crowdsec.crowdsec.CrowdSecBouncers].
+        Early-return gates skip yielding when ``exists == present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``_KeyUploadCommand`` then ``CrowdSecBouncerCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # ``name`` is deliberately spelled ``bouncer_name`` because op() reserves
@@ -694,21 +866,36 @@ async def machine(
     Args:
         ctx (OpContext): Execution context for the operation.
         machine_name (str): Machine ID to register.
-        password (str | None, optional): Password for a new registration. Defaults to None.
-        present (bool, optional): Whether the machine should exist. Defaults to True.
-        credentials_path (str, optional): Generated credentials file. Defaults to "/etc/crowdsec/local_api_credentials.yaml".
-        api_url (str | None, optional): LAPI URL written to credentials. Defaults to None.
+        password (str | None, optional): Password for a new registration. Defaults
+            to None.
+        present (bool, optional): Whether the machine should exist. Defaults to
+            True.
+        credentials_path (str, optional): Generated credentials file. Defaults to
+            '/etc/crowdsec/local_api_credentials.yaml'.
+        api_url (str | None, optional): LAPI URL written to credentials. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated deletion command, or a private password spool and registration command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated deletion command, or a private password spool and registration command.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``CrowdSecMachinePasswordCommand``, ``CrowdSecMachineAddCommand``, ``CrowdSecMachineCommand``.
 
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CrowdSecMachines`][reemote.modules.crowdsec.crowdsec.CrowdSecMachines].
+        Early-return gates skip yielding when ``exists == present`` or ``not present`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``CrowdSecMachinePasswordCommand`` then ``CrowdSecMachineAddCommand`` then ``CrowdSecMachineCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # The proposal's --password <secret> would put the secret in plan text and logs.
@@ -745,17 +932,33 @@ async def collections(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        names (str | tuple[str, ...], optional): Desired collection names. Defaults to ().
+        names (str | tuple[str, ...], optional): Desired collection names. Defaults
+            to ().
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A Hub update followed by missing installs and extra removals.
+    **Commands yielded:**
 
-    **Raises:**
+    A Hub update followed by missing installs and extra removals.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``CrowdSecHubCommand``, ``CrowdSecCollectionCommand``.
+
+    Raises:
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CrowdSecCollections`][reemote.modules.crowdsec.crowdsec.CrowdSecCollections].
+        Early-return gates skip yielding when ``not missing and (not extra)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``collection set already matches desired state``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``CrowdSecHubCommand`` then ``CrowdSecCollectionCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # An exact-set reconciliation extends the proposal's plural collections API.
@@ -796,17 +999,30 @@ async def collection(
     Args:
         ctx (OpContext): Execution context for the operation.
         collection_name (str): Fully qualified collection name.
-        present (bool, optional): Whether the collection should exist. Defaults to True.
+        present (bool, optional): Whether the collection should exist. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated Hub update and collection command when needed.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated Hub update and collection command when needed.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``CrowdSecHubCommand``, ``CrowdSecCollectionCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CrowdSecCollections`][reemote.modules.crowdsec.crowdsec.CrowdSecCollections].
+        Early-return gates skip yielding when ``(collection_name in installed) == present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``CrowdSecHubCommand`` then ``CrowdSecCollectionCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Singular companion to collections(); unlike exact-set reconciliation this
@@ -831,15 +1047,27 @@ async def hub_upgrade(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A Hub refresh followed by an upgrade when an item is outdated.
+    **Commands yielded:**
 
-    **Raises:**
+    A Hub refresh followed by an upgrade when an item is outdated.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``CrowdSecHubCommand``.
 
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CrowdSecHubStatus`][reemote.modules.crowdsec.crowdsec.CrowdSecHubStatus].
+        Early-return gates skip yielding when ``not outdated`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``refresh Hub index; all installed Hub items are current``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``CrowdSecHubCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The Hub index must be refreshed before upgrades can discover newly published
@@ -870,24 +1098,40 @@ async def acquis_config(
     reload: bool = True,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Install acquisition YAML from a control-side IO stream and optionally reload CrowdSec.
+    """Install acquisition YAML from a control-side IO stream and optionally reload
+      CrowdSec.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        content (IO[Any]): Seekable text or binary stream containing the complete YAML.
-        path (str, optional): Destination path. Defaults to "/etc/crowdsec/acquis.yaml".
-        mode (str, optional): Octal destination mode. Defaults to "0644".
+        content (IO[Any]): Seekable text or binary stream containing the complete
+            YAML.
+        path (str, optional): Destination path. Defaults to
+            '/etc/crowdsec/acquis.yaml'.
+        mode (str, optional): Octal destination mode. Defaults to '0644'.
         reload (bool, optional): Reload crowdsec after a change. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: An unprivileged spool upload followed by an elevated install and optional reload.
+    **Commands yielded:**
 
-    **Raises:**
+    An unprivileged spool upload followed by an elevated install and optional reload.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``CrowdSecAcquisUploadCommand``, ``CrowdSecAcquisInstallCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CrowdSecAcquisConfigFile`][reemote.modules.crowdsec.crowdsec.CrowdSecAcquisConfigFile].
+        Early-return gates skip yielding when ``current == rendered`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``CrowdSecAcquisUploadCommand`` then ``CrowdSecAcquisInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # files.template was removed from reemote: callers pre-render any Jinja/YAML

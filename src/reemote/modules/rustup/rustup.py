@@ -3,16 +3,14 @@
 
 # The ``rustup`` module: facts and operations in one source.
 #
-# ``RustupToolchains`` reports the toolchains installed under a ``RUSTUP_HOME``
-# as a name -> ``RustupToolchainInfo`` mapping (whether each one is the default
-# plus its release channel), ``RustupDefaultToolchain`` projects the single
-# default name out of it, and ``RustupTargets``/``RustupComponents`` list the
-# installed target triples and component names of one toolchain (the active
-# default when none is named). All four read bare ``rustup`` commands, so a
-# host without rustup exits 127 and the gather raises
-# ``CommandNotFoundError`` -- the same deliberate drop of pyinfra's
-# ``requires_command`` gate the cargo module makes. Like every fact they are
-# phase-unaware: their ``process`` coroutines just gather the raw value.
+# ``RustupToolchains`` reports the toolchains installed under a ``RUSTUP_HOME`` as a
+# name -> ``RustupToolchainInfo`` mapping (whether each one is the default plus its
+# release channel), ``RustupDefaultToolchain`` projects the single default name out of
+# it, and ``RustupTargets``/``RustupComponents`` list the installed target triples and
+# component names of one toolchain (the active default when none is named). All four
+# read bare ``rustup`` commands, so a host without rustup exits 127 and the gather
+# raises ``CommandNotFoundError``. Like every fact they are phase-unaware: their
+# ``process`` coroutines just gather the raw value.
 #
 # Operation side: ``rustup.toolchains`` installs/removes toolchains and sets
 # the default (``RustupToolchainInstallCommand``/``RustupToolchainRemoveCommand``/
@@ -23,9 +21,9 @@
 # are async generators that receive an ``OpContext``, await facts, set
 # ``ctx.changed``/``ctx.reason`` and yield command descriptors; they never
 # touch the host directly. Installing a *toolchain* downloads over the
-# network -- a provisioning concern the examples still reach through
-# ``apt.packages`` for the installer itself (see
-# ``examples/modules/rustup/provision_rustup.py``).
+# network -- a provisioning concern the ``rustup.provision`` wave reaches
+# through ``apt.packages`` for the installer itself (see
+# ``examples/waves/rustup/provision.py``).
 
 import re
 import shlex
@@ -44,17 +42,17 @@ from ...trace import load_fact
 def _toolchain_channel(name: str) -> str:
     """Classify a toolchain name as ``stable``, ``beta``, ``nightly`` or ``custom``.
 
-    The proposal's prefix rule, tightened at the separator: a channel only
-    counts when the name *is* the channel (``"stable"``) or continues it with
-    its own field (``"stable-x86_64-unknown-linux-gnu"``,
-    ``"nightly-2026-05-01-x86_64-unknown-linux-gnu"``), so a custom toolchain
-    merely *starting* with the word -- ``"nightlyish"`` -- classifies as
-    ``custom`` rather than being glued onto the channel. (A name like
-    ``"nightly-builder"`` continues the ``nightly-`` field and stays
-    ``nightly``, which is how rustup itself would resolve the ambiguous
-    name.) Versioned names (``1.83.0-x86_64-...``) are ``custom`` here
-    exactly as in the proposal, which maps only the three named channels.
-    Pure and testable.
+    A prefix rule tightened at the separator: a channel only counts when
+      the name *is* the channel (``"stable"``) or continues it with its own field (``"stable-x86_64-unknown-linux-gnu"``,
+      ``"nightly-2026-05-01-x86_64-unknown-linux-gnu"``), so a custom toolchain merely *starting* with the word -- ``"nightlyish"`` --
+      classifies as ``custom`` rather than being glued onto the channel. (A name like
+      ``"nightly-builder"`` continues the ``nightly-`` field and stays ``nightly``, which is how rustup itself
+      would resolve the ambiguous name.) Versioned names (``1.83.0-x86_64-...``) are ``custom`` here
+      since only the three named channels are recognized. Pure and
+      testable.
+
+    Args:
+        name (str): The ``name`` parameter.
     """
     for channel in ("stable", "beta", "nightly"):
         if name == channel or name.startswith(channel + "-"):
@@ -65,22 +63,22 @@ def _toolchain_channel(name: str) -> str:
 def _toolchain_matches(requested: str, installed_name: str) -> bool:
     """Whether a requested toolchain spec selects one installed name.
 
-    ``rustup toolchain list`` prints fully-qualified names
-    (``stable-x86_64-unknown-linux-gnu``) while a request names rustup's
-    resolvable aliases (``stable``, ``nightly-2026-05-01``), so a bare
-    ``in``/``==`` comparison against the fact never converges on a real
-    host. A spec selects the installed name when it names it exactly or
-    as its whole leading fields -- the separator rule
-    ``_toolchain_channel`` applies -- with one guard past the boundary:
-    the remainder must be rustup's host triple, and host triples open
-    with an architecture token while dated/versioned toolchain segments
-    open with a digit. That keeps a bare ``nightly`` request from being
-    falsely satisfied by a ``nightly-2026-05-01-x86_64-...`` install,
-    which rustup treats as a distinct toolchain. Partial version
-    prefixes (``1.83`` for ``1.83.0-...``) are not expanded, consistent
-    with ``_toolchain_channel`` mapping only whole fields. The yielded
-    commands keep carrying the requested alias; rustup resolves it the
-    same way on the host. Pure and testable.
+    ``rustup toolchain list`` prints fully-qualified names (``stable-x86_64-unknown-linux-gnu``) while a request names rustup's
+      resolvable aliases (``stable``, ``nightly-2026-05-01``), so a bare ``in``/``==`` comparison
+      against the fact never converges on a real host. A spec selects the installed name
+      when it names it exactly or as its whole leading fields -- the separator rule
+      ``_toolchain_channel`` applies -- with one guard past the boundary: the remainder must be
+      rustup's host triple, and host triples open with an architecture token while
+      dated/versioned toolchain segments open with a digit. That keeps a bare ``nightly``
+      request from being falsely satisfied by a ``nightly-2026-05-01-x86_64-...`` install, which rustup treats as
+      a distinct toolchain. Partial version prefixes (``1.83`` for ``1.83.0-...``) are not
+      expanded, consistent with ``_toolchain_channel`` mapping only whole fields. The yielded commands
+      keep carrying the requested alias; rustup resolves it the same way on the host.
+      Pure and testable.
+
+    Args:
+        requested (str): The ``requested`` parameter.
+        installed_name (str): The ``installed_name`` parameter.
     """
     if installed_name == requested:
         return True
@@ -94,11 +92,10 @@ def _toolchain_matches(requested: str, installed_name: str) -> bool:
 def _rustup_shell(*subcommand: str, rustup_home: str | None = None) -> str:
     """Join one rustup invocation, optionally under an explicit ``RUSTUP_HOME``.
 
-    ``RUSTUP_HOME=<quoted> `` is the env-assignment prefix the proposal builds
-    with pyinfra's ``StringCommand``; the value is ``shlex``-quoted so a home
-    carrying shell metacharacters names a directory rather than executing
-    anything. Shared by the facts' reads and the operations' descriptors.
-    Pure and testable.
+    Shared by the facts' reads and the operations' descriptors. Pure and testable.
+
+    Args:
+        rustup_home (str | None, optional): The ``rustup_home`` parameter. Defaults to None.
     """
     prefix = (
         f"RUSTUP_HOME={shlex.quote(rustup_home)} " if rustup_home is not None else ""
@@ -109,12 +106,14 @@ def _rustup_shell(*subcommand: str, rustup_home: str | None = None) -> str:
 def _toolchain_selector(toolchain: str | None) -> str:
     """Render rustup's top-level ``+<toolchain>`` selector argument.
 
-    The ``+toolchain`` token is parsed *before* the subcommand (upstream
-    ``rustup_mode.rs`` declares it on the root command), and the whole
-    selector is ``shlex``-quoted as one token, so a hostile name cannot
-    break out of the argument. ``None`` contributes the empty string -- the
-    active toolchain needs no selector. Shared by the facts' list commands
-    and the operations' add/remove descriptors. Pure and testable.
+    The ``+toolchain`` token is parsed *before* the subcommand (upstream ``rustup_mode.rs`` declares it
+      on the root command), and the whole selector is ``shlex``-quoted as one token, so a
+      hostile name cannot break out of the argument. ``None`` contributes the empty
+      string -- the active toolchain needs no selector. Shared by the facts' list
+      commands and the operations' add/remove descriptors. Pure and testable.
+
+    Args:
+        toolchain (str | None): The ``toolchain`` parameter.
     """
     return f" {shlex.quote('+' + toolchain)}" if toolchain is not None else ""
 
@@ -123,15 +122,27 @@ def _toolchain_selector(toolchain: str | None) -> str:
 
 
 class RustupToolchainInfo(TypedDict):
-    """
+    """``RustupToolchainInfo`` response fields.
+
+    Returned by [`RustupToolchains`][reemote.modules.rustup.rustup.RustupToolchains].
+
     Attributes:
-        default: Whether the toolchain carries the ``(default)`` marker --
-            the one ``rustup default`` selects for directories with no
-            override (modern rustup prints it inside an
-            ``(active, default)`` pair; either spelling reports ``True``).
-        channel: One of ``"stable"``, ``"beta"``, ``"nightly"`` (the name
-            starts with that channel field) or ``"custom"`` for everything
-            else, versioned installs like ``1.83.0-x86_64-...`` included.
+        default (bool): Whether the toolchain carries the ``(default)`` marker -- the one
+            ``rustup default`` selects for directories with no override (modern rustup prints it
+            inside an ``(active, default)`` pair; either spelling reports ``True``).
+        channel (str): One of ``"stable"``, ``"beta"``, ``"nightly"`` (the name starts with that
+            channel field) or ``"custom"`` for everything else, versioned installs like
+            ``1.83.0-x86_64-...`` included.
+
+    Note: Implementation details
+        One installed toolchain's metadata -- the entry of the [`RustupToolchains`][reemote.modules.rustup.rustup.RustupToolchains] fact, with ``{"default": ..., "channel": ...}`` values made explicit. A TypedDict so equality against a
+          literal dict works and ``json.dumps`` serializes it directly, the ``CargoPackageInfo`` convention.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One installed toolchain's metadata -- the entry of the
@@ -145,7 +156,9 @@ class RustupToolchainInfo(TypedDict):
 
 
 class RustupToolchains:
-    """The installed rustup toolchains, as toolchain name -> ``RustupToolchainInfo``.
+    """The installed rustup toolchains, as toolchain name -> [`RustupToolchainInfo`][reemote.modules.rustup.rustup.RustupToolchainInfo].
+
+    Pass ``rustup_home`` to ``process`` (``ctx.facts.get(RustupToolchains, <rustup_home>)``).
 
     **Commands:**
 
@@ -155,19 +168,33 @@ class RustupToolchains:
 
     **Returns:**
 
-    ```python
-    dict[str, RustupToolchainInfo]
-    ```
+    `dict[str, `[`RustupToolchainInfo`][reemote.modules.rustup.rustup.RustupToolchainInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``parse`` detaches any trailing parenthesized marker from each row: the name is
+        what precedes it, and the toolchain is the default when the marker's
+        comma-separated flags mention ``default``. Rustup prints
+        ``<name> (active, default)`` when the default toolchain is also the active one
+        (upstream ``rustup_mode.rs`` renders exactly ``(active, default)``, ``(active)``
+        or ``(default)``), so a plain "replace ``(default)``" approach would leave
+        ``<name> (active,`` glued to the name. ``_toolchain_channel`` requires the
+        channel to be a whole leading field, so a custom ``nightlyish`` toolchain is not
+        filed under ``nightly``.
+        The mapping is sorted by toolchain name -- the deterministic answer shape every
+        collection fact in this codebase uses. The command is bare, so a host without
+        rustup exits 127 and the gather raises ``CommandNotFoundError`` (the
+        ``CargoPackages`` precedent). A host *with* rustup but no toolchains installed
+        prints nothing and reads ``{}``. Trailing status marker ``rustup toolchain list``
+        prints after the default/active toolchain names -- ``(default)``, ``(active)`` or
+        ``(active, default)``.
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/rustup/rustup_rustup_toolchains.py``.
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``MARKER_REGEX``,
+          sorting results, deduplicating entries.
     """
 
     # Adapts the proposed ``RustupToolchains`` fact (described in pyinfra
@@ -203,7 +230,9 @@ class RustupToolchains:
 
     @classmethod
     def command(cls, rustup_home: str | None = None) -> str:
-        """Shell listing the toolchains of one rustup home."""
+        """Shell listing the toolchains of one rustup home.
+
+        """
         return _rustup_shell("rustup toolchain list", rustup_home=rustup_home)
 
     @classmethod
@@ -211,11 +240,10 @@ class RustupToolchains:
         """Parse ``rustup toolchain list`` rows into a sorted name -> info map.
 
         Each non-blank line names one toolchain, optionally suffixed with a
-        ``(default)``/``(active)``/``(active, default)`` marker; the marker is
-        detached and the toolchain is the default when its flags mention
-        ``default``. A line reduced to nothing by the marker contributes no
-        entry, and empty output -- no toolchains installed -- reads ``{}``.
-        Pure and testable.
+          ``(default)``/``(active)``/``(active, default)`` marker; the marker is detached and the toolchain is the
+          default when its flags mention ``default``. A line reduced to nothing by the marker
+          contributes no entry, and empty output -- no toolchains installed -- reads
+          ``{}``. Pure and testable.
         """
         toolchains: dict[str, RustupToolchainInfo] = {}
         for raw_line in output:
@@ -258,6 +286,8 @@ class RustupToolchains:
 class RustupDefaultToolchain:
     """The name of the default rustup toolchain, or ``None`` when none is set.
 
+    Pass ``rustup_home`` to ``process`` (``ctx.facts.get(RustupDefaultToolchain, <rustup_home>)``).
+
     **Commands:**
 
     ```bash
@@ -266,19 +296,26 @@ class RustupDefaultToolchain:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        A convenience fact: callers get the default toolchain's name
+          directly instead of scanning [`RustupToolchains`][reemote.modules.rustup.rustup.RustupToolchains] for ``"default": True`` themselves. A short fact is simply a fact that composes its sibling -- ``process`` delegates to
+          ``RustupToolchains.process`` (the [`hardware.DefaultIpv4Address`][reemote.modules.hardware.hardware.DefaultIpv4Address] / ``NetworkDevices`` precedent) and projects the marked entry.
+          Because it issues no shell of its own it needs no ``COMMAND`` and no seam field of
+          its own: on a ``SimulatedHost`` the answer is projected from the same ``rustup_toolchains`` store, so
+          the two facts can never disagree the way two seeded stores could. The Commands
+          block shows the shell the delegated fact runs.
+        Exactly one toolchain can carry the marker (rustup stores one default), so no
+          tie-break is needed; iterating the already-sorted mapping keeps even that
+          degenerate case deterministic.
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/rustup/rustup_rustup_default_toolchain.py``.
+        Transport uses fact composition over sibling reads.
     """
 
     # The proposal's convenience ``ShortFactBase``: callers get the default
@@ -309,6 +346,9 @@ class RustupDefaultToolchain:
 class RustupTargets:
     """The target triples installed for one rustup toolchain.
 
+    Pass ``toolchain`` (``str | None``), default ``None`` and ``rustup_home`` (``str | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -317,19 +357,28 @@ class RustupTargets:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The ``+<toolchain>`` token is a top-level argument parsed before the subcommand
+        (upstream ``rustup_mode.rs`` declares ``+toolchain`` on the root command and
+        feeds it to every toolchain-aware verb), so the builder below renders
+        ``rustup +stable target list --installed``. The listing is sorted.
+        Without a ``toolchain`` the listing covers the *active* toolchain -- the default,
+        or a directory override -- exactly what plain
+        ``rustup target list --installed`` reports. A toolchain with no extra targets
+        still lists its host triple; a toolchain that is not installed (or none
+        installed at all) makes rustup exit 1 with its error on stderr, which the
+        unchecked fact read tolerates as empty output and parses to ``[]``. A missing
+        ``rustup`` binary still exits 127 and raises ``CommandNotFoundError`` (the
+        bare-command ``CargoPackages`` precedent).
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/rustup/rustup_rustup_targets.py``.
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results.
     """
 
     # Adapts the proposed ``RustupTargets`` fact. The proposal appended
@@ -359,8 +408,8 @@ class RustupTargets:
     ) -> str:
         """Shell listing the installed targets of one toolchain.
 
-        The ``+<toolchain>`` selector is ``shlex``-quoted as one token and
-        placed before the subcommand, where rustup parses it.
+        The ``+<toolchain>`` selector is ``shlex``-quoted as one token and placed before the
+          subcommand, where rustup parses it.
         """
         return _rustup_shell(
             f"rustup{_toolchain_selector(toolchain)} target list --installed",
@@ -371,9 +420,7 @@ class RustupTargets:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``rustup target list --installed`` rows into sorted triples.
 
-        Every non-blank line is one installed target triple; the proposal's
-        strip-and-drop rule, with the promised sort applied. Pure and
-        testable.
+        Every non-blank line is one installed target triple; the strip-and-drop rule, with the sort applied. Pure and testable.
         """
         return sorted({line.strip() for line in output if line.strip()})
 
@@ -401,6 +448,9 @@ class RustupTargets:
 class RustupComponents:
     """The components installed for one rustup toolchain.
 
+    Pass ``toolchain`` (``str | None``), default ``None`` and ``rustup_home`` (``str | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -409,19 +459,21 @@ class RustupComponents:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The component sibling of [`RustupTargets`][reemote.modules.rustup.rustup.RustupTargets], with the same argument order (the ``+<toolchain>`` selector precedes the subcommand) and sorted listing. Rows carry
+          the target-qualified component names rustup prints -- ``rustfmt-x86_64-unknown-linux-gnu``, ``clippy-...``,
+          ``llvm-tools-preview`` -- verbatim, with no channel/toolchain normalization: the triple
+          suffix is part of a component's identity here, unlike the toolchain names
+          [`RustupToolchains`][reemote.modules.rustup.rustup.RustupToolchains] keys.
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/rustup/rustup_rustup_components.py``.
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results.
     """
 
     # The component sibling of ``RustupTargets``, the same two proposal fixes
@@ -438,8 +490,8 @@ class RustupComponents:
     ) -> str:
         """Shell listing the installed components of one toolchain.
 
-        The ``+<toolchain>`` selector is ``shlex``-quoted as one token and
-        placed before the subcommand, where rustup parses it.
+        The ``+<toolchain>`` selector is ``shlex``-quoted as one token and placed before the
+          subcommand, where rustup parses it.
         """
         return _rustup_shell(
             f"rustup{_toolchain_selector(toolchain)} component list --installed",
@@ -450,9 +502,8 @@ class RustupComponents:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``rustup component list --installed`` rows into sorted names.
 
-        Every non-blank line is one installed component; strip, drop blanks,
-        sort -- the deterministic list shape the sibling fact uses. Pure and
-        testable.
+        Every non-blank line is one installed component; strip, drop blanks, sort -- the
+          deterministic list shape the sibling fact uses. Pure and testable.
         """
         return sorted({line.strip() for line in output if line.strip()})
 
@@ -482,11 +533,13 @@ class RustupComponents:
 def _normalize_request(names: str | Sequence[str] | None) -> tuple[str, ...]:
     """Collapse a request argument into a deduplicated tuple in order.
 
-    Each operation's name list -- toolchain specs, target triples, component
-    names -- is normalized the ``cargo.packages`` way: a bare string counts as
-    one item, an iterable keeps its request order, and repeats collapse to
-    their first occurrence so the yielded command sequence is deterministic
-    across phases. Pure and testable.
+    Each operation's name list -- toolchain specs, target triples, component names --
+      is normalized the [`cargo.packages`][reemote.modules.cargo.cargo.packages] way: a bare string counts as one item, an iterable keeps
+      its request order, and repeats collapse to their first occurrence so the yielded
+      command sequence is deterministic across phases. Pure and testable.
+
+    Args:
+        names (str | Sequence[str] | None): The ``names`` parameter.
     """
     if names is None:
         return ()
@@ -501,7 +554,14 @@ def _normalize_request(names: str | Sequence[str] | None) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class RustupToolchainInstallCommand(Command):
-    """Shell installing one or more rustup toolchains."""
+    """Shell installing one or more rustup toolchains.
+
+    Yielded by [`toolchains`][reemote.modules.rustup.rustup.toolchains] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``toolchains``, ``profile``, ``components``, ``targets``, ``rustup_home``.
+    """
 
     # ``rustup toolchain install`` takes several toolchain tildes at once --
     # one descriptor covers the whole missing batch, the
@@ -527,7 +587,14 @@ class RustupToolchainInstallCommand(Command):
 
 @dataclass(frozen=True)
 class RustupToolchainRemoveCommand(Command):
-    """Shell uninstalling one or more rustup toolchains."""
+    """Shell uninstalling one or more rustup toolchains.
+
+    Yielded by [`toolchains`][reemote.modules.rustup.rustup.toolchains] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``toolchains``, ``rustup_home``.
+    """
 
     toolchains: tuple[str, ...]
     rustup_home: str | None = None
@@ -540,7 +607,14 @@ class RustupToolchainRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class RustupDefaultCommand(Command):
-    """Shell marking one rustup toolchain the default."""
+    """Shell marking one rustup toolchain the default.
+
+    Yielded by [`toolchains`][reemote.modules.rustup.rustup.toolchains] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``toolchain``, ``rustup_home``.
+    """
 
     toolchain: str
     rustup_home: str | None = None
@@ -552,7 +626,14 @@ class RustupDefaultCommand(Command):
 
 @dataclass(frozen=True)
 class RustupTargetAddCommand(Command):
-    """Shell adding target triples to one rustup toolchain."""
+    """Shell adding target triples to one rustup toolchain.
+
+    Yielded by [`targets`][reemote.modules.rustup.rustup.targets] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``targets``, ``toolchain``, ``rustup_home``.
+    """
 
     targets: tuple[str, ...]
     toolchain: str | None = None
@@ -566,7 +647,14 @@ class RustupTargetAddCommand(Command):
 
 @dataclass(frozen=True)
 class RustupTargetRemoveCommand(Command):
-    """Shell removing target triples from one rustup toolchain."""
+    """Shell removing target triples from one rustup toolchain.
+
+    Yielded by [`targets`][reemote.modules.rustup.rustup.targets] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``targets``, ``toolchain``, ``rustup_home``.
+    """
 
     targets: tuple[str, ...]
     toolchain: str | None = None
@@ -580,7 +668,14 @@ class RustupTargetRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class RustupComponentAddCommand(Command):
-    """Shell adding components to one rustup toolchain."""
+    """Shell adding components to one rustup toolchain.
+
+    Yielded by [`components`][reemote.modules.rustup.rustup.components] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``components``, ``toolchain``, ``rustup_home``.
+    """
 
     components: tuple[str, ...]
     toolchain: str | None = None
@@ -594,7 +689,14 @@ class RustupComponentAddCommand(Command):
 
 @dataclass(frozen=True)
 class RustupComponentRemoveCommand(Command):
-    """Shell removing components from one rustup toolchain."""
+    """Shell removing components from one rustup toolchain.
+
+    Yielded by [`components`][reemote.modules.rustup.rustup.components] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``components``, ``toolchain``, ``rustup_home``.
+    """
 
     components: tuple[str, ...]
     toolchain: str | None = None
@@ -621,41 +723,46 @@ async def toolchains(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        toolchains (str | Sequence[str] | None): Toolchain specs to manage
-            (``"stable"``, ``"nightly-2026-05-01"``). Prefer a tuple when
-            building requests via ``op()``, which rejects unhashable
-            arguments. Defaults to None.
-        default (str | None, optional): Toolchain to mark as the default
-            (``rustup default <toolchain>``) when it is not the current one.
-            Only meaningful with ``present=True``. Defaults to None.
+        toolchains (str | Sequence[str] | None, optional): Toolchain specs to manage
+            (``"stable"``, ``"nightly-2026-05-01"``). Prefer a tuple when building requests via ``op()``, which
+            rejects unhashable arguments. Defaults to None.
+        default (str | None, optional): Toolchain to mark as the default (``rustup default <toolchain>``)
+            when it is not the current one. Only meaningful with ``present=True``. Defaults to
+            None.
         present (bool, optional): Whether the toolchains should be installed
-            (``rustup toolchain install``) or removed (``rustup toolchain
-            uninstall``). Defaults to True.
-        profile (str | None, optional): Install profile, one of ``"minimal"``,
-            ``"default"`` or ``"complete"`` (``--profile``). Defaults to None
-            (rustup's own profile choice).
-        components (Sequence[str] | None, optional): Components to install
-            alongside each toolchain (one ``--component`` flag each). Prefer a
-            tuple when building requests via ``op()``. Defaults to None.
+            (``rustup toolchain install``) or removed (``rustup toolchain uninstall``). Defaults to True.
+        profile (str | None, optional): Install profile, one of ``"minimal"``, ``"default"`` or
+            ``"complete"`` (``--profile``). Defaults to None.
+        components (Sequence[str] | None, optional): Components to install alongside
+            each toolchain (one ``--component`` flag each). Prefer a tuple when building
+            requests via ``op()``. Defaults to None.
         targets (Sequence[str] | None, optional): Target triples to install
-            alongside each toolchain (one ``--target`` flag each). Prefer a
-            tuple when building requests via ``op()``. Defaults to None.
+            alongside each toolchain (one ``--target`` flag each). Prefer a tuple when
+            building requests via ``op()``. Defaults to None.
         rustup_home (str | None, optional): Rustup home to operate on: the
-            comparison read and every command run under a
-            ``RUSTUP_HOME=<quoted> `` env prefix, so fact and commands reach
-            one tree. Defaults to None (the host's own resolution).
+            comparison read and every command run under a ``RUSTUP_HOME=<quoted>`` env prefix, so fact
+            and commands reach one tree. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated rustup toolchain commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    rustup default <toolchain>
+    rustup toolchain install
     ```
 
+    Generated rustup toolchain commands.
+
+    Descriptor types yielded on changes: ``RustupToolchainInstallCommand``, ``RustupToolchainRemoveCommand``, ``RustupDefaultCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, rustup
 
@@ -679,8 +786,14 @@ async def toolchains(
         )
         ```
 
-        Examples can be found in ``examples/modules/rustup/rustup_toolchains.py``.
-"""
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RustupToolchains`][reemote.modules.rustup.rustup.RustupToolchains].
+        Descriptors are constructed in code order (``RustupToolchainInstallCommand`` then ``RustupToolchainRemoveCommand`` then ``RustupDefaultCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
+    """
 
     # The design note's operation (no pyinfra ``rustup`` exists; reemote is
     # the origin of this surface). Idempotence comes from the shipped
@@ -808,33 +921,36 @@ async def targets(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        targets (str | Sequence[str]): Target triples to manage
-            (``"wasm32-unknown-unknown"``,
-            ``("x86_64-unknown-linux-musl", "aarch64-unknown-linux-gnu")``).
-            Prefer a tuple when building requests via ``op()``, which rejects
-            unhashable arguments.
-        toolchain (str | None, optional): Toolchain to operate on
-            (rustup's ``+<toolchain>`` selector). Defaults to None (the
-            active toolchain).
-        present (bool, optional): Whether the targets should be added
-            (``rustup target add``) or removed (``rustup target remove``).
-            Defaults to True.
+        targets (str | Sequence[str]): Target triples to manage (``"wasm32-unknown-unknown"``, ``("x86_64-unknown-linux-musl", "aarch64-unknown-linux-gnu")``).
+            Prefer a tuple when building requests via ``op()``, which rejects unhashable
+            arguments.
+        toolchain (str | None, optional): Toolchain to operate on (rustup's ``+<toolchain>``
+            selector). Defaults to None.
+        present (bool, optional): Whether the targets should be added (``rustup target add``) or
+            removed (``rustup target remove``). Defaults to True.
         rustup_home (str | None, optional): Rustup home to operate on: the
-            comparison read and every command run under a
-            ``RUSTUP_HOME=<quoted> `` env prefix, so fact and commands reach
-            one tree. Defaults to None (the host's own resolution).
+            comparison read and every command run under a ``RUSTUP_HOME=<quoted>`` env prefix, so fact
+            and commands reach one tree. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated rustup target commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    rustup target add
+    rustup target remove
     ```
 
+    Generated rustup target commands.
+
+    Descriptor types yielded on changes: ``RustupTargetAddCommand``, ``RustupTargetRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, rustup
 
@@ -857,8 +973,14 @@ async def targets(
         )
         ```
 
-        Examples can be found in ``examples/modules/rustup/rustup_targets.py``.
-"""
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RustupTargets`][reemote.modules.rustup.rustup.RustupTargets].
+        Descriptors are constructed in code order (``RustupTargetAddCommand`` then ``RustupTargetRemoveCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
+    """
 
     # The design note's operation, idempotent through the shipped
     # ``RustupTargets`` fact: the read covers exactly the toolchain the
@@ -917,32 +1039,35 @@ async def components(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        components (str | Sequence[str]): Component names to manage
-            (``"clippy"``, ``"llvm-tools-preview"``,
-            ``"rust-src"``). Prefer a tuple when building requests via
-            ``op()``, which rejects unhashable arguments.
-        toolchain (str | None, optional): Toolchain to operate on (rustup's
-            ``+<toolchain>`` selector). Defaults to None (the active
-            toolchain).
-        present (bool, optional): Whether the components should be added
-            (``rustup component add``) or removed (``rustup component
-            remove``). Defaults to True.
+        components (str | Sequence[str]): Component names to manage (``"clippy"``,
+            ``"llvm-tools-preview"``, ``"rust-src"``). Prefer a tuple when building requests via ``op()``, which
+            rejects unhashable arguments.
+        toolchain (str | None, optional): Toolchain to operate on (rustup's ``+<toolchain>``
+            selector). Defaults to None.
+        present (bool, optional): Whether the components should be added (``rustup component add``)
+            or removed (``rustup component remove``). Defaults to True.
         rustup_home (str | None, optional): Rustup home to operate on: the
-            comparison read and every command run under a
-            ``RUSTUP_HOME=<quoted> `` env prefix, so fact and commands reach
-            one tree. Defaults to None (the host's own resolution).
+            comparison read and every command run under a ``RUSTUP_HOME=<quoted>`` env prefix, so fact
+            and commands reach one tree. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated rustup component commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    rustup component add
     ```
 
+    Generated rustup component commands.
+
+    Descriptor types yielded on changes: ``RustupComponentAddCommand``, ``RustupComponentRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, rustup
 
@@ -965,8 +1090,14 @@ async def components(
         )
         ```
 
-        Examples can be found in ``examples/modules/rustup/rustup_components.py``.
-"""
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RustupComponents`][reemote.modules.rustup.rustup.RustupComponents].
+        Descriptors are constructed in code order (``RustupComponentAddCommand`` then ``RustupComponentRemoveCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
+    """
 
     # The component sibling of ``rustup.targets``, the same design and the
     # same fact gate: ``RustupComponents`` reads exactly the toolchain scope

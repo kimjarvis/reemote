@@ -4,22 +4,19 @@
 """Provision or deprovision the rustup toolchain manager on the demo hosts.
 
 This is a *usage* example, not part of the library. The supporting software it
-installs is the shared prerequisite for the other scripts in this directory:
-the reemote ``rustup`` module reads and mutates Rust toolchains through the
-``rustup`` toolchain manager and deliberately does not install it. The module
-also drops the design note's ``requires_command`` gating, so -- because the fact
-commands are bare -- a host without rustup exits 127 and the gather raises
+installs is the prerequisite for exercising the reemote ``rustup`` module: the
+module reads and mutates Rust toolchains through the ``rustup`` toolchain
+manager and deliberately does not install it. The module also drops the design
+note's ``requires_command`` gating, so -- because the fact commands are bare --
+a host without rustup exits 127 and the gather raises
 ``CommandNotFoundError``. The module reports a missing toolchain as an error on
-purpose; this script installs (or removes) the toolchain manager, so the
-examples demonstrate the real ``rustup toolchain list`` /
-``target list --installed`` / ``component list --installed`` reading paths. It
-provisions on every host family the shared inventory holds, because every
-sibling example runs on all three of them.
+purpose; this script installs (or removes) the toolchain manager so the real
+``rustup toolchain list`` / ``target list --installed`` /
+``component list --installed`` reading paths can run. It provisions on every
+host family the shared inventory holds, because the module's live scenarios
+cover all three of them.
 
-The other example scripts in this directory assume the rustup toolchain manager
-is already present on their hosts and do not call this script to install it;
-they only import utility functions such as :func:`inventory_parser` from here.
-Run this script separately to provision the hosts before the examples, or
+Run this script separately to provision the hosts before calling the module, or
 deprovision them afterwards.
 
 ``--present True`` (``-p True``, also accepted as ``-p=True``) provisions the
@@ -27,8 +24,8 @@ toolchain manager on every host of the three supported families; ``--present
 False`` (``-p False``, also accepted as ``-p=False``) uninstalls it and returns
 the hosts to their previous state. This script is responsible only for
 installing and uninstalling supporting software, not for undoing every change
-made by the example scripts: each example removes the toolchains, targets and
-components it creates itself.
+made through the module: callers manage the toolchains, targets and components
+they create themselves.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -86,7 +83,7 @@ built with the self-update code compiled out (``self-update is disabled for this
 build of rustup``) and needs no step at all.
 
 Everything rustup installs afterwards -- every toolchain, target and component
-the examples add -- lands in the *connecting user's* ``~/.rustup`` tree, which is
+a caller adds -- lands in the *connecting user's* ``~/.rustup`` tree, which is
 the tree the facts read, so only the placement of the ``rustup`` binary itself is
 ever elevated.
 
@@ -115,8 +112,7 @@ action. Unknown families are never contacted.
 Note that installing the toolchain manager is not installing Rust: a freshly
 provisioned host has no toolchain downloaded yet (fetching one is a network
 operation nothing here performs), so the facts honestly answer their empty
-shapes -- ``{}`` and ``None`` and ``[]`` -- until an example asks for one, and
-every rustup example says so in its own docstring.
+shapes -- ``{}`` and ``None`` and ``[]`` -- until a caller asks for one.
 
 The module is both importable (``from provision_rustup import provision_rustup``)
 and a standalone program. Pass the inventory file with ``--inventory`` (``-i``)
@@ -125,11 +121,9 @@ and the desired state with ``--present`` (``-p``), for example::
     uv run python examples/modules/rustup/provision_rustup.py --inventory inventory.json --present True
 
 Use ``--present False`` to deprovision. The basename is deliberately
-``provision_rustup.py`` rather than ``install.py`` or ``provision.py``: the
-flatpak, gem, lxd, go, cargo and server example directories already own those
-module names, and the offline example harness imports every example in one
-process, where a reused basename would resolve ``from ... import`` against the
-wrong directory's cached helper.
+``provision_rustup.py`` rather than ``install.py`` or ``provision.py``, so an
+imported helper can never collide with another module's ``provision`` helper in
+the same process.
 """
 
 import argparse
@@ -158,8 +152,8 @@ from reemote import (
     validate_inventory,
 )
 
-# Families the rustup examples cover; an inventory entry of any other family is
-# left alone entirely.
+# Families the rustup provisioner covers; an inventory entry of any other
+# family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 # The Ubuntu deb that puts ``rustup`` (the toolchain manager every rustup fact
@@ -234,7 +228,7 @@ BIN_CLEANUP_COMMAND = (
 )
 
 # The tree SELF_UPDATE_COMMAND created for the connecting user
-# (``~/.rustup/settings.toml``, and any toolchains the examples left under it).
+# (``~/.rustup/settings.toml``, and any toolchains a caller left under it).
 # Unprivileged and guarded, mirroring how it was written.
 USER_TREE_CLEANUP_COMMAND = (
     "sh -c 'if [ -d \"$HOME/.rustup\" ]; then rm -rf \"$HOME/.rustup\"; fi'"
@@ -258,7 +252,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the rustup examples for their inventory path."""
+    """Build the parser for the example's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",
@@ -433,8 +427,8 @@ async def provision_rustup(inventory: list[dict[str, Any]]) -> None:
     have, and an entry of an unknown family is left alone entirely. Ubuntu is
     additionally split by its gathered release, the deb route from
     :data:`UBUNTU_RUSTUP_DEB_MAJOR` up and the static download below it.
-    Returns nothing and prints nothing -- it is a pure helper; the caller (an
-    example's ``main`` or this module's) owns the output.
+    Returns nothing and prints nothing -- it is a pure helper; the caller (this
+    module's ``main``) owns the output.
 
     Each step's ``run`` drives its deploy to completion over the real SSH
     transport and closes the hosts it opened, and each ``Shell`` step runs only

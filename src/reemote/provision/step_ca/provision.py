@@ -3,7 +3,6 @@
 
 """Provision or deprovision the Smallstep binaries on supported Linux families.
 
-This is the wave form of ``examples/modules/step_ca/provision_step_ca.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`StepCaProvisionVars` role variables and delegates the binary install
 to :func:`reemote.modules.step_ca.install_binaries`, the operation the module
@@ -42,9 +41,9 @@ from reemote.stages import Deploy, StageItem, act
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
-#: The pinned release assets, with the same environment overrides as
-#: ``step_ca_install_binaries.py`` so one exported version moves the demo and
-#: the provisioning helper together.
+#: The pinned release assets, with the same environment overrides the
+#: ``step_ca.install_binaries`` operation accepts, so one exported version
+#: moves the wave together with a direct operation call.
 VERSION = os.environ.get("REEMOTE_STEP_VERSION", "0.28.2")
 CLI_URL = os.environ.get(
     "REEMOTE_STEP_CLI_URL",

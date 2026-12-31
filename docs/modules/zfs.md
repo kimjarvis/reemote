@@ -10,15 +10,16 @@ separately.
     options:
       show_root_heading: false
       members:
-        - ZfsPools
         - ZfsDatasets
         - ZfsFilesystems
+        - ZfsPools
         - ZfsSnapshots
         - ZfsVolumes
         - dataset
+        - filesystem
         - snapshot
         - volume
-        - filesystem
+
 
 <!---
 

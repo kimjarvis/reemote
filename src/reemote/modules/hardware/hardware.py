@@ -6,44 +6,29 @@
 # ``Ipv6Addrs``, ``LsBlk``, ``Memory``, ``NetworkDevices``, ``SmbiosInfo``
 # and ``SwapEnabled``.
 #
-# Fact side: ``BlockDevices`` (the mounted block devices and their disk usage,
-# parsed from ``df``), ``CpuInfo`` (the CPU details reported by ``lscpu``),
-# ``Cpus`` (the number of online CPUs reported by ``getconf``),
-# ``DefaultIpv4Address`` (the interface carrying the default route and its
-# primary IPv4 address, parsed from the routing table paired with the
-# ``NetworkDevices`` inventory),
-# ``DiskStats`` (the per-device IO counters read from ``/proc/diskstats``),
-# ``DmiInfo`` (the system identity, BIOS and chassis fields exposed under
-# ``/sys/class/dmi/id/``), ``Ipv4Addrs`` (the IPv4 addresses per network
-# interface), ``Ipv6Addrs`` (the IPv6 addresses per network interface),
-# ``LsBlk`` (the complete block device tree reported by ``lsblk -J``,
-# mounted or not), ``Memory`` (the total installed memory in MB reported by
-# ``vmstat -s``, with the BSD page-count fallback pyinfra's fact of the same
-# name uses), ``NetworkDevices`` (the full network device details --
-# ether, mtu, state and both address families with their mask/broadcast
-# details), the last three parsed from ``ip addr show`` or ``ifconfig -a``,
-# ``SmbiosInfo`` (the full SMBIOS/DMI tables decoded by ``dmidecode``) and
-# ``SwapEnabled`` (whether any swap device or file is currently active,
-# read from ``swapon --show``).
-# ``DefaultIpv4Address``, ``DiskStats``, ``DmiInfo``, ``LsBlk``,
-# ``SmbiosInfo`` and ``SwapEnabled`` are reemote
-# originals: ``DiskStats`` and ``LsBlk``
-# complement ``BlockDevices``, whose ``df`` listing only shows mounted
-# filesystems, while ``DmiInfo`` and ``SmbiosInfo`` report the machine's
-# firmware identity -- manufacturer, product name, serial number, BIOS
-# version and chassis type -- for asset tracking and conditional execution.
-# ``BlockDevices``, ``DiskStats``, ``LsBlk`` and ``NetworkDevices`` type
-# their record dicts as the exported ``BlockDevice``, ``DiskStat``,
-# ``LsBlkNode`` and ``NetworkDevice`` TypedDicts (the latter with
-# ``Ipv4Address``/``Ipv6Address`` address blocks), keeping the outer
-# device-keyed mappings unchanged. ``CpuInfo``, ``DmiInfo`` and
-# ``SmbiosInfo`` keep plain dicts because their keys are dynamic tool
-# labels, and the ``Ipv4Addrs``/``Ipv6Addrs`` projections keep their
-# interface -> address-string lists -- the agreed exceptions to the
-# "facts return TypedDicts" rule.
-# Like every fact they are phase-unaware: the ``process`` coroutine just gathers
-# the raw value. The namespace holds no operations yet.
-# """
+# Fact side: ``BlockDevices`` (the mounted block devices and their disk usage, parsed
+# from ``df``), ``CpuInfo`` (the CPU details reported by ``lscpu``), ``Cpus`` (the
+# number of online CPUs reported by ``getconf``), ``DefaultIpv4Address`` (the interface
+# carrying the default route and its primary IPv4 address, parsed from the routing table
+# paired with the ``NetworkDevices`` inventory), ``DiskStats`` (the per-device IO
+# counters read from ``/proc/diskstats``), ``DmiInfo`` (the system identity, BIOS and
+# chassis fields exposed under ``/sys/class/dmi/id/``), ``Ipv4Addrs`` (the IPv4
+# addresses per network interface), ``Ipv6Addrs`` (the IPv6 addresses per network
+# interface), ``LsBlk`` (the complete block device tree reported by ``lsblk -J``,
+# mounted or not), ``Memory``, ``NetworkDevices`` (the full network device details --
+# ether, mtu, state and both address families with their mask/broadcast details), the
+# last three parsed from ``ip addr show`` or ``ifconfig -a``, ``SmbiosInfo`` (the full
+# SMBIOS/DMI tables decoded by ``dmidecode``) and ``SwapEnabled`` (whether any swap
+# device or file is currently active, read from ``swapon --show``). ``BlockDevices``,
+# ``DiskStats``, ``LsBlk`` and ``NetworkDevices`` type their record dicts as the
+# exported ``BlockDevice``, ``DiskStat``, ``LsBlkNode`` and ``NetworkDevice`` TypedDicts
+# (the latter with ``Ipv4Address``/``Ipv6Address`` address blocks), keeping the outer
+# device-keyed mappings unchanged. ``CpuInfo``, ``DmiInfo`` and ``SmbiosInfo`` keep
+# plain dicts because their keys are dynamic tool labels, and the
+# ``Ipv4Addrs``/``Ipv6Addrs`` projections keep their interface -> address-string lists
+# -- the agreed exceptions to the "facts return TypedDicts" rule. Like every fact they
+# are phase-unaware: the ``process`` coroutine just gathers the raw value. The namespace
+# holds no operations yet. """
 
 import json
 import re
@@ -125,11 +110,14 @@ _DMI_ID_PREFIX = "/sys/class/dmi/id/"
 def _addrs_from_json(lines: list[str], family: str) -> dict[str, list[str]]:
     """Project ``ip -j addr show`` JSON to interface -> address list.
 
-    ``family`` is the ``ip -j`` address family to keep (``inet`` for
-    ``Ipv4Addrs``, ``inet6`` for ``Ipv6Addrs``). Malformed JSON reads as {}
-    (a failed decode returns the empty device map); devices
-    without an ``ifname`` and addr entries without a ``local``/``family``
-    are skipped, and only ``family`` entries are kept.
+    ``family`` is the ``ip -j`` address family to keep (``inet`` for [`Ipv4Addrs`][reemote.modules.hardware.hardware.Ipv4Addrs], ``inet6`` for
+      [`Ipv6Addrs`][reemote.modules.hardware.hardware.Ipv6Addrs]). Malformed JSON reads as {} (a failed decode returns the empty device
+      map); devices without an ``ifname`` and addr entries without a ``local``/``family`` are
+      skipped, and only ``family`` entries are kept.
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
+        family (str): The ``family`` parameter.
     """
     try:
         decoded = json.loads("\n".join(lines))
@@ -162,8 +150,12 @@ def _addrs_from_text(
 ) -> dict[str, list[str]]:
     """Project ``ip addr show``/``ifconfig -a`` text to the address lists.
 
-    ``row_res`` are the family's two row shapes, the `ip addr show` one
-    first, matching the per-family regex tuples.
+    ``row_res`` are the family's two row shapes, the `ip addr show` one first, matching the
+      per-family regex tuples.
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
+        row_res (tuple[re.Pattern[str], ...]): The ``row_res`` parameter.
     """
     text = "\n".join(line.strip() for line in lines)
     addrs: dict[str, list[str]] = {}
@@ -191,10 +183,12 @@ def _addrs_from_text(
 def _mask(value: str) -> tuple[int, str]:
     """Convert a mask token to (mask_bits, netmask).
 
-    Accepts a prefix length (``24``), a hex netmask (``0xffffff00``) or a
-    dotted-quad netmask (``255.255.255.0``); the bit count of a hex/dotted
-    mask is the population count, and a prefix length is expanded to its
-    dotted-quad netmask.
+    Accepts a prefix length (``24``), a hex netmask (``0xffffff00``) or a dotted-quad
+      netmask (``255.255.255.0``); the bit count of a hex/dotted mask is the population count, and
+      a prefix length is expanded to its dotted-quad netmask.
+
+    Args:
+        value (str): The ``value`` parameter.
     """
     try:
         mask_bits = int(value, 16).bit_count() if value.startswith("0x") else int(value)
@@ -210,11 +204,13 @@ def _mask(value: str) -> tuple[int, str]:
 def _devices_from_json(lines: list[str]) -> "dict[str, NetworkDevice]":
     """Parse ``ip -j addr show`` JSON into the device -> details dict.
 
-    Malformed JSON reads as {} (a failed decode returns the
-    empty device map); devices without an ``ifname`` and addr entries
-    without a ``local``/``family`` are skipped (the walker keeps
-    going). The first addr entry of each family becomes the primary
-    ``ipv4``/``ipv6`` block, later ones collect under ``additional_ips``.
+    Malformed JSON reads as {} (a failed decode returns the empty device map); devices
+      without an ``ifname`` and addr entries without a ``local``/``family`` are skipped (the
+      walker keeps going). The first addr entry of each family becomes the primary
+      ``ipv4``/``ipv6`` block, later ones collect under ``additional_ips``.
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
     """
     try:
         decoded = json.loads("\n".join(lines))
@@ -259,11 +255,13 @@ def _devices_from_json(lines: list[str]) -> "dict[str, NetworkDevice]":
 def _devices_from_text(lines: list[str]) -> "dict[str, NetworkDevice]":
     """Parse ``ip addr show``/``ifconfig -a`` text into the device dict.
 
-    Each device section contributes its state heuristic (``UP``/``DOWN``
-    token anywhere in the section, else ``UNKNOWN``), the optional
-    ether/mtu, and the first matching row shape per family -- the primary
-    address plus any ``additional_ips`` aliases. A later section for the
-    same name wins outright, like the device map.
+    Each device section contributes its state heuristic (``UP``/``DOWN`` token
+      anywhere in the section, else ``UNKNOWN``), the optional ether/mtu, and the first
+      matching row shape per family -- the primary address plus any ``additional_ips`` aliases. A
+      later section for the same name wins outright, like the device map.
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
     """
     text = "\n".join(line.strip() for line in lines)
     devices: dict[str, NetworkDevice] = {}
@@ -320,11 +318,13 @@ def _devices_from_text(lines: list[str]) -> "dict[str, NetworkDevice]":
 def _copy_lsblk_nodes(entries: Any) -> "list[LsBlkNode]":
     """Copy ``lsblk -J`` tree nodes, keeping only well-formed dict entries.
 
-    Each node dict is copied and its ``children`` list rebuilt recursively,
-    so a seam reader can never mutate the simulated state. Non-dict
-    entries are skipped at every level and a non-list ``children`` value
-    is dropped; a non-list input reads as [] (the shared empty/undecodable
-    fallback of ``LsBlk``).
+    Each node dict is copied and its ``children`` list rebuilt recursively, so a seam
+      reader can never mutate the simulated state. Non-dict entries are skipped at every
+      level and a non-list ``children`` value is dropped; a non-list input reads as [] (the
+      shared empty/undecodable fallback of [`LsBlk`][reemote.modules.hardware.hardware.LsBlk]).
+
+    Args:
+        entries (Any): The ``entries`` parameter.
     """
     if not isinstance(entries, list):
         return []
@@ -347,8 +347,11 @@ def _copy_lsblk_nodes(entries: Any) -> "list[LsBlkNode]":
 def _copy_device(info: "NetworkDevice") -> "NetworkDevice":
     """Copy a device details dict, including the nested address blocks.
 
-    The ipv4/ipv6 blocks and any ``additional_ips`` entry dicts are copied
-    too, so a seam reader can never mutate the simulated state.
+    The ipv4/ipv6 blocks and any ``additional_ips`` entry dicts are copied too, so a seam reader
+      can never mutate the simulated state.
+
+    Args:
+        info ('NetworkDevice'): The ``info`` parameter.
     """
     copied = dict(info)
     for family in ("ipv4", "ipv6"):
@@ -364,15 +367,32 @@ def _copy_device(info: "NetworkDevice") -> "NetworkDevice":
 
 
 class BlockDevice(TypedDict):
-    """
+    """``BlockDevice`` response fields.
+
+    Returned by [`BlockDevices`][reemote.modules.hardware.hardware.BlockDevices].
+
     Attributes:
-        blocks: The filesystem's total 1K-block count, as the raw string
+        blocks (str): The filesystem's total 1K-block count, as the raw string
             ``df`` prints.
-        used: The used block count, as a raw string.
-        available: The available block count, as a raw string.
-        used_percent: The use percentage without the ``%`` sign, as a
-            raw string.
-        mount: The mount point path.
+        used (str): The used block count, as a raw string.
+        available (str): The available block count, as a raw string.
+        used_percent (str): The use percentage without the ``%`` sign, as a raw
+            string.
+        mount (str): The mount point path.
+
+    Note: Implementation details
+        One mounted block device ([`BlockDevices`][reemote.modules.hardware.hardware.BlockDevices]' entry), as a plain dict.
+
+        A TypedDict rather than a class instance, like ``AptKey``: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. Every value stays a raw string -- the block counts and the
+          percentage are not converted to ints.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One mounted block device (``BlockDevices``' entry), as a plain dict.
@@ -391,7 +411,7 @@ class BlockDevice(TypedDict):
 
 
 class BlockDevices:
-    """The mounted block devices, as a dict of device -> ``BlockDevice`` dict.
+    """The mounted block devices, as a dict of device -> [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice] dict.
 
     **Commands:**
 
@@ -401,16 +421,29 @@ class BlockDevices:
 
     **Returns:**
 
-    ```python
-    dict[str, BlockDevice]
-    ```
+    `dict[str, `[`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``df`` lists the mounted filesystems and each matching row maps the device to
+          its [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice] entry -- {blocks, used, available, used_percent, mount} -- for
+          example::
+        { "/dev/sda1": { "available": "39489508", "used_percent": "3", "mount": "/",
+          "used": "836392", "blocks": "40325900", }, }
+        Every value stays a raw string (the block counts and the percentage are not
+          converted to ints). The header row and any line that does not match the
+          ``df`` row shape are skipped, as is the ``none`` pseudo-filesystem; a repeated
+          device keeps the last row. Empty output (a failed read) maps to ``{}``, an
+          empty-dict default.
+        Because ``df`` only lists mounted filesystems, unmounted disks, LVM volumes
+          and raw devices never appear here; the [`LsBlk`][reemote.modules.hardware.hardware.LsBlk] sibling
+          reports the complete block device tree and [`DiskStats`][reemote.modules.hardware.hardware.DiskStats] the per-device IO counters.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_BLOCK_DEVICE_ROW_RE``.
     """
 
     # ``df`` lists the mounted
@@ -446,9 +479,9 @@ class BlockDevices:
     def parse(cls, output: Iterable[str]) -> dict[str, BlockDevice]:
         """Parse ``df`` rows into the device -> usage dict. Pure and testable.
 
-        Non-matching lines (the header, blank lines, devices or mount
-        points outside the regex's character classes) and ``none`` rows
-        are skipped; all five values are kept as raw strings.
+        Non-matching lines (the header, blank lines, devices or mount points outside the
+          regex's character classes) and ``none`` rows are skipped; all five values are kept
+          as raw strings.
         """
         devices: dict[str, BlockDevice] = {}
         for line in output:
@@ -492,16 +525,33 @@ class CpuInfo:
 
     **Returns:**
 
-    ```python
-    dict[str, str | list[str]] | None
-    ```
+    ``dict[str, str | list[str]]`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``LANG=C lscpu`` prints ``Key: value`` rows, and each row maps its stripped key to its
+          stripped value, for example::
+        { "Architecture": "x86_64", "CPU(s)": "4", "Vendor ID": "GenuineIntel", "Model
+          name": "Intel(R) Atom(TM) CPU N2800   @ 1.86GHz", "Flags": ["fpu", "vme",
+          "de", "pse", "tsc", "msr"], }
+        A key containing ``flag`` (case-insensitively, e.g. ``Flags``) has its value
+          split on whitespace into a list of tokens; every other value stays a raw
+          string. The value is the segment after the *first* colon (``line.split(":")[1]``), so a
+          second colon in a value truncates it -- no ``lscpu`` row carries one. Lines
+          without a colon are skipped (a naive split would raise ``IndexError`` on them;
+          reemote hardens the parser). Empty output (a failed read) reads as ``None``.
+          There is no command-existence gate: a *missing* ``lscpu`` exits 127, which
+          ``run_shell`` reports as ``CommandNotFoundError`` rather than ``None``.
+        The dict stays plain (no entry TypedDict): its keys are ``lscpu``'s open-ended
+          labels, which vary with the tool version, so a fixed field list would go stale
+          -- the agreed dynamic-key exception to the "facts return TypedDicts" rule
+          ([`DmiInfo`][reemote.modules.hardware.hardware.DmiInfo] and [`SmbiosInfo`][reemote.modules.hardware.hardware.SmbiosInfo] are the same case).
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``LANG=C lscpu`` prints
@@ -539,10 +589,9 @@ class CpuInfo:
     def parse(cls, output: Iterable[str]) -> dict[str, str | list[str]] | None:
         """Parse ``lscpu`` rows into the CPU info dict, or None. Pure/testable.
 
-        Each colon-bearing row maps its stripped key to its stripped value
-        (the segment after the first colon, ``split(":")[1]``); a
-        key containing ``flag`` has its value split into a list of tokens.
-        Colon-less lines are skipped; an empty result reads as ``None``.
+        Each colon-bearing row maps its stripped key to its stripped value (the segment
+          after the first colon, ``split(":")[1]``); a key containing ``flag`` has its value split into
+          a list of tokens. Colon-less lines are skipped; an empty result reads as ``None``.
         """
         cpu_info: dict[str, str | list[str]] = {}
         for line in output:
@@ -583,16 +632,24 @@ class Cpus:
 
     **Returns:**
 
-    ```python
-    int | None
-    ```
+    ``int`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``getconf NPROCESSORS_ONLN`` (with a fallback to the underscore-prefixed ``_NPROCESSORS_ONLN`` name for platforms
+          without the plain one) prints the count of online processors, and the first
+          output line is converted with ``int()``, for example::
+        1
+        Anything after the first line is ignored (``list(output)[0]``). A first line that is not
+          an integer reads as ``None`` -- a non-numeric value ("nope") -- as does empty
+          output (a failed read), which falls back to ``None``.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # ``getconf NPROCESSORS_ONLN`` (with
@@ -614,9 +671,8 @@ class Cpus:
     def parse(cls, output: Iterable[str]) -> int | None:
         """Parse ``getconf`` output into the CPU count, or None. Pure/testable.
 
-        Only the first line is converted, with ``int()`` (which tolerates
-        surrounding whitespace); a non-integer first line or no output at
-        all reads as ``None``.
+        Only the first line is converted, with ``int()`` (which tolerates surrounding
+          whitespace); a non-integer first line or no output at all reads as ``None``.
         """
         for line in output:
             try:
@@ -638,32 +694,55 @@ class Cpus:
 
 
 class DiskStat(TypedDict):
-    """
+    """``DiskStat`` response fields.
+
+    Returned by [`DiskStats`][reemote.modules.hardware.hardware.DiskStats].
+
     Attributes:
-        reads_completed: Reads completed successfully.
-        reads_merged: Reads merged before queueing.
-        sectors_read: Sectors read (512-byte units).
-        ms_reading: Milliseconds spent reading.
-        writes_completed: Writes completed successfully.
-        writes_merged: Writes merged before queueing.
-        sectors_written: Sectors written (512-byte units).
-        ms_writing: Milliseconds spent writing.
-        ios_in_progress: IOs currently in flight.
-        ms_doing_io: Milliseconds spent doing IOs.
-        weighted_ms_doing_io: Milliseconds spent doing IOs, weighted by
-            the number of IOs in flight.
-        discards_completed: Discards completed successfully, on a 4.18+
-            kernel that prints the discard group.
-        discards_merged: Discards merged before queueing, on a 4.18+
-            kernel that prints the discard group.
-        sectors_discarded: Sectors discarded (512-byte units), on a
-            4.18+ kernel that prints the discard group.
-        ms_discarding: Milliseconds spent discarding, on a 4.18+ kernel
-            that prints the discard group.
-        flush_requests: Flush requests completed, on a 5.5+ kernel that
-            prints the flush group.
-        ms_flushing: Milliseconds spent flushing, on a 5.5+ kernel that
-            prints the flush group.
+        reads_completed (int): Reads completed successfully.
+        reads_merged (int): Reads merged before queueing.
+        sectors_read (int): Sectors read (512-byte units).
+        ms_reading (int): Milliseconds spent reading.
+        writes_completed (int): Writes completed successfully.
+        writes_merged (int): Writes merged before queueing.
+        sectors_written (int): Sectors written (512-byte units).
+        ms_writing (int): Milliseconds spent writing.
+        ios_in_progress (int): IOs currently in flight.
+        ms_doing_io (int): Milliseconds spent doing IOs.
+        weighted_ms_doing_io (int): Milliseconds spent doing IOs, weighted by the
+            number of IOs in flight.
+        discards_completed (int): Discards completed successfully, on a 4.18+ kernel
+            that prints the discard group; the key may be omitted when the value is
+            absent.
+        discards_merged (int): Discards merged before queueing, on a 4.18+ kernel
+            that prints the discard group; the key may be omitted when the value is
+            absent.
+        sectors_discarded (int): Sectors discarded (512-byte units), on a 4.18+
+            kernel that prints the discard group; the key may be omitted when the value
+            is absent.
+        ms_discarding (int): Milliseconds spent discarding, on a 4.18+ kernel that
+            prints the discard group; the key may be omitted when the value is absent.
+        flush_requests (int): Flush requests completed, on a 5.5+ kernel that prints
+            the flush group; the key may be omitted when the value is absent.
+        ms_flushing (int): Milliseconds spent flushing, on a 5.5+ kernel that prints
+            the flush group; the key may be omitted when the value is absent.
+
+    Note: Implementation details
+        One device's IO counters ([`DiskStats`][reemote.modules.hardware.hardware.DiskStats]' entry), as a plain dict.
+
+        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. The eleven classic counters are always present; the discard group
+          (kernel 4.18+) and the flush group (kernel 5.5+) are NotRequired because the
+          parser includes each group only when the /proc/diskstats row carries it. All
+          counters are cumulative since boot.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``discards_completed``, ``discards_merged``, ``sectors_discarded``, ``ms_discarding``,
+          ``flush_requests``, ``ms_flushing``) are only present when the source output reports them.
     """
 
     # One device's IO counters (``DiskStats``' entry), as a plain dict.
@@ -696,7 +775,7 @@ class DiskStat(TypedDict):
 
 
 class DiskStats:
-    """The per-device IO counters, as a dict of device -> ``DiskStat`` dict.
+    """The per-device IO counters, as a dict of device -> [`DiskStat`][reemote.modules.hardware.hardware.DiskStat] dict.
 
     **Commands:**
 
@@ -706,16 +785,32 @@ class DiskStats:
 
     **Returns:**
 
-    ```python
-    dict[str, DiskStat]
-    ```
+    `dict[str, `[`DiskStat`][reemote.modules.hardware.hardware.DiskStat]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        { "sda": { "reads_completed": 12345, "reads_merged": 678, "sectors_read":
+          901234, "ms_reading": 5678, "writes_completed": 23456, "writes_merged": 7890,
+          "sectors_written": 1234567, "ms_writing": 8901, "ios_in_progress": 0,
+          "ms_doing_io": 12345, "weighted_ms_doing_io": 14567, }, }
+        ``/proc/diskstats`` is read directly rather than through ``iostat`` so no sysstat package is
+          required on the target. The eleven classic counters are always present; a
+          4.18+ kernel adds the four ``discards_*``/``ms_discarding`` counters and a 5.5+ kernel the two
+          ``flush_requests``/``ms_flushing`` counters, each group included only when the row carries it.
+          Sectors are 512-byte units regardless of the device's physical sector size.
+          The counters are cumulative since boot: a single gather is a snapshot, and a
+          rate needs two gathers subtracted over their elapsed time. Every row is kept
+          -- including ``loop``/``ram``/``dm-*`` devices -- so the caller can filter; a
+          repeated device keeps the last row. Rows with fewer than the eleven classic
+          counters or a non-integer counter are skipped, and any columns beyond the
+          flush group (a future kernel) are ignored. Empty output (a failed read) maps
+          to ``{}``, the house dict-fact fallback.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: ``cat
@@ -761,10 +856,10 @@ class DiskStats:
     def parse(cls, output: Iterable[str]) -> dict[str, DiskStat]:
         """Parse ``/proc/diskstats`` rows into the counter dict. Pure/testable.
 
-        Each row's third field keys the device; the counter columns are
-        named in kernel order, with the discard and flush groups appended
-        only when the row is long enough to carry them. Short rows and
-        rows whose counters are not all integers are skipped.
+        Each row's third field keys the device; the counter columns are named in kernel
+          order, with the discard and flush groups appended only when the row is long enough
+          to carry them. Short rows and rows whose counters are not all integers are
+          skipped.
         """
         stats: dict[str, DiskStat] = {}
         for line in output:
@@ -813,16 +908,33 @@ class DmiInfo:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        { "sys_vendor": "Dell Inc.", "product_name": "PowerEdge R640",
+          "product_serial": "7XYZ123", "bios_vendor": "Dell Inc.", "bios_version":
+          "2.12.2", "bios_date": "07/09/2021", "chassis_type": "23", }
+        Reading sysfs needs no ``dmidecode`` binary and no root for most fields, so this is
+          the unprivileged sibling of [`SmbiosInfo`][reemote.modules.hardware.hardware.SmbiosInfo] (which decodes the full SMBIOS tables but
+          usually requires root). The root-only files (``product_serial``, ``product_uuid``, ``board_serial``,
+          ``chassis_serial``) are simply absent when the login user cannot read them -- their read
+          errors go to ``/dev/null``. Values stay raw strings: ``chassis_type`` is the numeric SMBIOS
+          chassis code (e.g. ``3`` desktop, ``10`` notebook, ``23`` rack mount;
+          [`SmbiosInfo`][reemote.modules.hardware.hardware.SmbiosInfo] reports the decoded label instead). The directory's ``uevent`` and
+          ``modalias`` entries are skipped, as are empty values and any line outside the
+          ``/sys/class/dmi/id/`` prefix. A machine without DMI (most containers, many ARM boards and
+          VMs) has no such directory: the failed read maps to ``{}``, the house
+          dict-fact fallback, so an empty dict means "no DMI identity available".
+        The dict stays plain (no entry TypedDict): its keys are the sysfs file
+          basenames the kernel exposes, an open-ended set that varies with the kernel
+          version and the login user's read access, so a fixed field list would go stale
+          -- the agreed dynamic-key exception to the "facts return TypedDicts" rule
+          ([`CpuInfo`][reemote.modules.hardware.hardware.CpuInfo] and [`SmbiosInfo`][reemote.modules.hardware.hardware.SmbiosInfo] are the same case).
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: ``grep -H ''
@@ -871,10 +983,9 @@ class DmiInfo:
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
         """Parse ``grep -H`` sysfs rows into the field dict. Pure and testable.
 
-        Each ``/sys/class/dmi/id/<field>:<value>`` row maps its file name
-        to the stripped value (the segment after the first colon, so a
-        colon inside a value survives). Rows outside the prefix, the
-        ``uevent``/``modalias`` entries and empty values are skipped.
+        Each ``/sys/class/dmi/id/<field>:<value>`` row maps its file name to the stripped value (the segment after the
+          first colon, so a colon inside a value survives). Rows outside the prefix, the
+          ``uevent``/``modalias`` entries and empty values are skipped.
         """
         info: dict[str, str] = {}
         for line in output:
@@ -912,16 +1023,35 @@ class Ipv4Addrs:
 
     **Returns:**
 
-    ```python
-    dict[str, list[str]]
-    ```
+    ``dict[str, list[str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``ip -j addr show`` (JSON) or, failing that, ``ip addr show`` / ``ifconfig -a`` (text) lists the
+          interfaces, and each interface carrying IPv4 addresses maps to the list of
+          those addresses -- the primary address first, then any aliases in listing
+          order, for example::
+        { "eth0": ["127.0.0.1"], }
+        Interfaces without an IPv4 address are not part of the dict. The addresses are
+          the raw strings the command printed (no octet validation, as the documented
+          example shows). Empty or undecodable output reads as ``{}``, an empty-dict
+          default.
+        This is a projection over [`hardware.NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices]; reemote collapses that indirection into
+          this single class (like ``HasGui``), keeping only the IPv4 address lists (the
+          IPv6 addresses are the sibling [`Ipv6Addrs`][reemote.modules.hardware.hardware.Ipv6Addrs] fact's projection); the richer device
+          dict -- ether, mtu, state and each address's mask/broadcast details -- is the
+          sibling [`NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices] fact. Entries the JSON walker cannot read (non-dict devices or
+          address entries) are skipped rather than raising; reemote hardens the parser.
+        The projection keeps its plain dict[str, list[str]] shape (no entry
+          TypedDict): the values are lists of scalar address strings, not record dicts
+          -- the agreed exception to the "facts return TypedDicts" rule. The typed
+          address blocks live on the [`NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices] sibling instead.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``ip -j addr show`` (JSON)
@@ -962,9 +1092,9 @@ class Ipv4Addrs:
     def parse(cls, output: Iterable[str]) -> dict[str, list[str]]:
         """Parse ``ip``/``ifconfig`` output into the IPv4 lists. Pure/testable.
 
-        A JSON sniff decides the branch: when the first two
-        stripped lines start with ``[{`` the output is ``ip -j`` JSON,
-        otherwise it is parsed as device sections of text.
+        A JSON sniff decides the branch: when the first two stripped lines start with
+          ``[{`` the output is ``ip -j`` JSON, otherwise it is parsed as device sections of
+          text.
         """
         lines = list(output)
         if "".join(line.strip() for line in lines[:2]).startswith("[{"):
@@ -995,16 +1125,36 @@ class Ipv6Addrs:
 
     **Returns:**
 
-    ```python
-    dict[str, list[str]]
-    ```
+    ``dict[str, list[str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``ip -j addr show`` (JSON) or, failing that, ``ip addr show`` / ``ifconfig -a`` (text) lists the
+          interfaces, and each interface carrying IPv6 addresses maps to the list of
+          those addresses -- the primary address first, then any aliases in listing
+          order, for example::
+        { "eth0": ["fe80::a00:27ff::2"], }
+        Interfaces without an IPv6 address are not part of the dict. The addresses are
+          the raw strings the command printed (no address validation -- the documented
+          example above even carries a doubled ``::``). Empty or undecodable output
+          reads as ``{}``, an empty-dict default.
+        This is a projection over [`hardware.NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices] (a sibling of [`Ipv4Addrs`][reemote.modules.hardware.hardware.Ipv4Addrs] swapping the projected
+          family); reemote collapses that indirection into this single sibling class
+          sharing [`Ipv4Addrs`][reemote.modules.hardware.hardware.Ipv4Addrs]' command and projection helpers, keeping only the IPv6 address
+          lists; the richer device dict -- ether, mtu, state and each address's mask
+          details -- is the sibling [`NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices] fact. Entries the JSON walker cannot read
+          (non-dict devices or address entries) are skipped rather than raising; reemote
+          hardens the parser.
+        The projection keeps its plain dict[str, list[str]] shape (no entry
+          TypedDict): the values are lists of scalar address strings, not record dicts
+          -- the agreed exception to the "facts return TypedDicts" rule, the same as
+          [`Ipv4Addrs`][reemote.modules.hardware.hardware.Ipv4Addrs]. The typed address blocks live on the [`NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices] sibling instead.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``ip -j addr show`` (JSON)
@@ -1048,9 +1198,9 @@ class Ipv6Addrs:
     def parse(cls, output: Iterable[str]) -> dict[str, list[str]]:
         """Parse ``ip``/``ifconfig`` output into the IPv6 lists. Pure/testable.
 
-        A JSON sniff decides the branch: when the first two
-        stripped lines start with ``[{`` the output is ``ip -j`` JSON,
-        otherwise it is parsed as device sections of text.
+        A JSON sniff decides the branch: when the first two stripped lines start with
+          ``[{`` the output is ``ip -j`` JSON, otherwise it is parsed as device sections of
+          text.
         """
         lines = list(output)
         if "".join(line.strip() for line in lines[:2]).startswith("[{"):
@@ -1071,16 +1221,35 @@ class Ipv6Addrs:
 
 
 class LsBlkNode(TypedDict):
-    """
+    """``LsBlkNode`` response fields.
+
+    Returned by [`LsBlk`][reemote.modules.hardware.hardware.LsBlk].
+
     Attributes:
-        name: The device name (e.g. ``sda``, ``sda1``).
-        type: The device type (``disk``/``part``/``lvm``/...).
-        size: The device size in bytes (``lsblk -b``).
-        mountpoint: The mount point path, or None when unmounted (the
-            singular ``MOUNTPOINT`` column reports only the last mount
-            when a device is mounted at several paths).
-        children: The stacked devices nested under this node, as further
-            ``LsBlkNode`` entries; absent on a leaf device.
+        name (str): The device name (e.g. ``sda``, ``sda1``).
+        type (str): The device type (``disk``/``part``/``lvm``/...).
+        size (int): The device size in bytes (``lsblk -b``).
+        mountpoint (str | None): The mount point path, or None when unmounted (the
+            singular ``MOUNTPOINT`` column reports only the last mount when a device is mounted
+            at several paths).
+        children (list['LsBlkNode']): The stacked devices nested under this node, as
+            further [`LsBlkNode`][reemote.modules.hardware.hardware.LsBlkNode] entries; absent on a leaf device.
+
+    Note: Implementation details
+        One node of the ``lsblk -J`` tree ([`LsBlk`][reemote.modules.hardware.hardware.LsBlk]'s entry), as a plain dict.
+
+        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. The four fields are the columns the fact's ``-o NAME,TYPE,SIZE,MOUNTPOINT`` list requests;
+          ``children`` is NotRequired because a leaf device carries none, and it recurses so
+          the tree structure stays typed at every level.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``children``) are only present when the source
+          output reports them.
     """
 
     # One node of the ``lsblk -J`` tree (``LsBlk``'s entry), as a plain
@@ -1102,7 +1271,7 @@ class LsBlkNode(TypedDict):
 
 
 class LsBlk:
-    """The complete block device tree, as a list of ``LsBlkNode`` dicts.
+    """The complete block device tree, as a list of [`LsBlkNode`][reemote.modules.hardware.hardware.LsBlkNode] dicts.
 
     **Commands:**
 
@@ -1112,16 +1281,29 @@ class LsBlk:
 
     **Returns:**
 
-    ```python
-    list[LsBlkNode]
-    ```
+    `list[`[`LsBlkNode`][reemote.modules.hardware.hardware.LsBlkNode]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [ { "name": "sda", "type": "disk", "size": 21474836480, "mountpoint": None,
+          "children": [ { "name": "sda1", "type": "part", "size": 1073741824,
+          "mountpoint": "/boot", }, ], }, ]
+        Sizes are byte counts as ints (``-b``); ``mountpoint`` is None for an unmounted
+          device, and the singular ``MOUNTPOINT`` column reports only the last mount when a
+          device is mounted at several paths. Partitions, LVM logical volumes and other
+          stacked devices nest under their parent's ``children`` list, so the tree structure
+          is preserved verbatim. Empty or undecodable output, a non-dict JSON document
+          and a missing/non-list ``blockdevices`` key all read as ``[]``, the house
+          empty-fallback for list facts. Non-dict nodes are skipped at every level and a
+          non-list ``children`` value is dropped rather than raising; reemote hardens the
+          parser. A *missing* ``lsblk`` exits 127, which ``run_shell`` reports as ``CommandNotFoundError``.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``, returning ``[]`` when input is empty or unmatched.
     """
 
     # A reemote original: ``lsblk -J -b -o
@@ -1168,9 +1350,9 @@ class LsBlk:
     def parse(cls, output: Iterable[str]) -> list[LsBlkNode]:
         """Parse ``lsblk -J`` output into the tree node list. Pure/testable.
 
-        The JSON document's ``blockdevices`` array is returned with every
-        node copied and its ``children`` rebuilt recursively; malformed
-        JSON or an unusable document reads as ``[]``.
+        The JSON document's ``blockdevices`` array is returned with every node copied and its
+          ``children`` rebuilt recursively; malformed JSON or an unusable document reads as
+          ``[]``.
         """
         try:
             decoded = json.loads("\n".join(output))
@@ -1204,16 +1386,29 @@ class Memory:
 
     **Returns:**
 
-    ```python
-    int | None
-    ```
+    ``int`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``cache hits (68% pos ...)``) is skipped -- and maps to the rest of the line as its key, for
+          example::
+        128678
+        Linux reports the total directly as a ``K total memory`` (the older ``free -m``-style
+          spelling) or ``total memory`` (util-linux ``vmstat -s``) row; whichever key is found wins and
+          the value -- kilobytes on Linux -- is converted to MB with ``round(value / 1024)``. BSD has no
+          such row: the total is computed as ``pages managed * bytes per page / 1024`` (kilobytes), and FreeBSD 12+
+          dropped ``pages managed``, so its output instead sums the
+          ``pages active``/``pages inactive``/``pages wired down``/``pages free``/``pages in the laundry queue`` categories -- but only when at least
+          one of them is non-zero. When neither the Linux row nor a usable BSD page
+          calculation is available (empty output, or a total that computes to zero), the
+          fact reads as ``None``.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # Mirrors pyinfra's ``hardware.Memory``: ``LANG=C vmstat -s`` prints
@@ -1253,12 +1448,10 @@ class Memory:
     def parse(cls, output: Iterable[str]) -> int | None:
         """Parse ``vmstat -s`` rows into the total memory in MB, or None. Pure/testable.
 
-        Each row's first token converts to a float, mapping the rest of
-        the line to it as its key; a row without a space or whose first
-        token is not a number is skipped. The Linux ``K total memory``/
-        ``total memory`` key wins over a BSD pages calculation, and an
-        output carrying neither -- or whose BSD calculation comes out
-        zero -- reads as ``None``.
+        Each row's first token converts to a float, mapping the rest of the line to it as
+          its key; a row without a space or whose first token is not a number is skipped.
+          The Linux ``K total memory``/ ``total memory`` key wins over a BSD pages calculation, and an output
+          carrying neither -- or whose BSD calculation comes out zero -- reads as ``None``.
         """
         data: dict[str, float] = {}
         for line in output:
@@ -1323,16 +1516,26 @@ class SwapEnabled:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Verified against util-linux 2.39: an inactive system prints *nothing* -- no
+          header, no hint line -- so any output line means an active swap area, exactly
+          the sketch's ``len(output) > 0``; a swap-ful system prints the ``NAME TYPE SIZE USED PRIORITY`` header followed by
+          one row per active swap area, e.g.::
+        NAME TYPE SIZE USED PRIO /swapfile file 1.9G 0B -2
+        reemote hardens the parser: the header row is recognised by its leading
+          ``NAME`` token and skipped wherever it appears, blank and whitespace-only lines
+          are ignored, and an empty output reads as False. Like every ``hardware`` fact there
+          is no ``requires_command`` gate -- a missing ``swapon`` exits 127, which ``run_shell`` reports as
+          ``CommandNotFoundError``.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # pyinfra does not implement this fact; the shape follows the
@@ -1364,11 +1567,10 @@ class SwapEnabled:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse ``swapon --show`` rows into the activation flag. Pure/testable.
 
-        Blank rows and the ``NAME TYPE SIZE USED PRIORITY`` header (a
-        leading ``NAME`` token) are skipped; any remaining row reports
-        ``True``. An empty or header-only listing -- the shape util-linux
-        prints on a swap-less host, hardened against the header variants
-        other ``swapon`` builds emit -- reports ``False``.
+        Blank rows and the ``NAME TYPE SIZE USED PRIORITY`` header (a leading ``NAME`` token) are skipped; any
+          remaining row reports ``True``. An empty or header-only listing -- the shape
+          util-linux prints on a swap-less host, hardened against the header variants other
+          ``swapon`` builds emit -- reports ``False``.
         """
         for line in output:
             line = line.strip()
@@ -1391,18 +1593,37 @@ class SwapEnabled:
 
 
 class Ipv4Address(TypedDict):
-    """
+    """``Ipv4Address`` response fields.
+
+    Returned by [`DefaultIpv4Address`][reemote.modules.hardware.hardware.DefaultIpv4Address].
+
     Attributes:
-        address: The IPv4 address string, as the command printed it.
-        mask_bits: The prefix length in bits, when the listing carried a
-            mask token.
-        netmask: The dotted-quad netmask, when the listing carried a mask
-            token (a prefix length is expanded to its netmask).
-        broadcast: The broadcast address, or None when the listing
+        address (str): The IPv4 address string, as the command printed it.
+        mask_bits (int): The prefix length in bits, when the listing carried a mask
+            token; the key may be omitted when the value is absent.
+        netmask (str): The dotted-quad netmask, when the listing carried a mask
+            token (a prefix length is expanded to its netmask); the key may be omitted
+            when the value is absent.
+        broadcast (str | None): The broadcast address, or None when the listing
             carried none.
-        additional_ips: The alias addresses, as further ``Ipv4Address``
-            entries in listing order; absent when the interface carries
-            only one IPv4 address.
+        additional_ips (list['Ipv4Address']): The alias addresses, as further
+            [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address] entries in listing order; absent when the interface carries only one
+            IPv4 address.
+
+    Note: Implementation details
+        The ``ipv4`` block of a [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] (and of each of its ``additional_ips`` aliases), as a
+          plain dict.
+
+        ``mask_bits``/``netmask`` are NotRequired because the JSON branch only attaches them
+          when the addr entry carries a ``prefixlen``; ``broadcast`` is always present on an IPv4
+          block but may be None.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``mask_bits``, ``netmask``, ``additional_ips``) are only
+          present when the source output reports them.
     """
 
     # The ``ipv4`` block of a ``NetworkDevice`` (and of each of its
@@ -1420,14 +1641,29 @@ class Ipv4Address(TypedDict):
 
 
 class Ipv6Address(TypedDict):
-    """
+    """``Ipv6Address`` response fields.
+
     Attributes:
-        address: The IPv6 address string, as the command printed it.
-        mask_bits: The prefix length in bits, when the listing carried a
-            mask token.
-        additional_ips: The alias addresses, as further ``Ipv6Address``
-            entries in listing order; absent when the interface carries
-            only one IPv6 address.
+        address (str): The IPv6 address string, as the command printed it.
+        mask_bits (int): The prefix length in bits, when the listing carried a mask
+            token; the key may be omitted when the value is absent.
+        additional_ips (list['Ipv6Address']): The alias addresses, as further
+            [`Ipv6Address`][reemote.modules.hardware.hardware.Ipv6Address] entries in listing order; absent when the interface carries only one
+            IPv6 address.
+
+    Note: Implementation details
+        The ``ipv6`` block of a [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] (and of each of its ``additional_ips`` aliases), as a
+          plain dict.
+
+        The IPv6 sibling of [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address] without the IPv4-only ``netmask``/``broadcast`` fields;
+          ``mask_bits`` is NotRequired for the same prefixlen-less JSON addr entries.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``mask_bits``, ``additional_ips``) are only present when
+          the source output reports them.
     """
 
     # The ``ipv6`` block of a ``NetworkDevice`` (and of each of its
@@ -1443,15 +1679,36 @@ class Ipv6Address(TypedDict):
 
 
 class NetworkDevice(TypedDict):
-    """
+    """``NetworkDevice`` response fields.
+
+    Returned by [`NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices].
+
     Attributes:
-        state: The interface state (``UP``/``DOWN``/``UNKNOWN``).
-        ether: The MAC address, when the listing carried one.
-        mtu: The interface MTU, when the listing carried one.
-        ipv4: The primary IPv4 address block, when the interface carries
-            an IPv4 address.
-        ipv6: The primary IPv6 address block, when the interface carries
-            an IPv6 address.
+        state (str): The interface state (``UP``/``DOWN``/``UNKNOWN``).
+        ether (str): The MAC address, when the listing carried one; the key may be
+            omitted when the value is absent.
+        mtu (int): The interface MTU, when the listing carried one; the key may be
+            omitted when the value is absent.
+        ipv4 (Ipv4Address): The primary IPv4 address block, when the interface
+            carries an IPv4 address; the key may be omitted when the value is absent.
+        ipv6 (Ipv6Address): The primary IPv6 address block, when the interface
+            carries an IPv6 address; the key may be omitted when the value is absent.
+
+    Note: Implementation details
+        One network interface's details ([`NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices]' entry), as a plain dict.
+
+        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. Only ``state`` is always present; the ether/mtu details and the
+          per-family [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address]/[`Ipv6Address`][reemote.modules.hardware.hardware.Ipv6Address] blocks are NotRequired because a listing may carry
+          none of them.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``ether``, ``mtu``, ``ipv4``, ``ipv6``) are
+          only present when the source output reports them.
     """
 
     # One network interface's details (``NetworkDevices``' entry), as a
@@ -1472,7 +1729,7 @@ class NetworkDevice(TypedDict):
 
 
 class NetworkDevices:
-    """The network devices, as a dict of interface -> ``NetworkDevice`` dict.
+    """The network devices, as a dict of interface -> [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] dict.
 
     **Commands:**
 
@@ -1482,16 +1739,31 @@ class NetworkDevices:
 
     **Returns:**
 
-    ```python
-    dict[str, NetworkDevice]
-    ```
+    `dict[str, `[`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``ip -j addr show`` (JSON) or, failing that, ``ip addr show`` / ``ifconfig -a`` (text) lists the
+          interfaces, and each maps to its [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] entry -- the ``state``
+          (``UP``/``DOWN``/``UNKNOWN``), the optional ``ether`` MAC and ``mtu``, and an
+          [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address]/[`Ipv6Address`][reemote.modules.hardware.hardware.Ipv6Address] block per address family carrying the primary ``address`` plus,
+          when present, ``mask_bits``, ``netmask`` (IPv4 only), ``broadcast`` (IPv4 only, possibly
+          None) and any further addresses under ``additional_ips``, for example::
+        { "enp1s0": { "ether": "12:34:56:78:9A:BC", "mtu": 1500, "state": "UP",
+          "ipv4": { "address": "192.168.1.100", "mask_bits": 24, "netmask":
+          "255.255.255.0" }, "ipv6": { "address": "2001:db8:85a3::8a2e:370:7334",
+          "mask_bits": 64, "additional_ips": [ {"address": "fe80::1234:5678:9abc:def0",
+          "mask_bits": 64} ] } }, "wlo1": { "ether": "77:88:99:AA:BB:CC", "mtu": 1500,
+          "state": "UNKNOWN" } }
+        The [`Ipv4Addrs`][reemote.modules.hardware.hardware.Ipv4Addrs]/[`Ipv6Addrs`][reemote.modules.hardware.hardware.Ipv6Addrs] siblings are the address-only projections of this dict.
+          Mask tokens are normalized by the ``mask`` helper: a prefix length expands to
+          its dotted-quad netmask,
 
+        Transport uses ``run_shell`` transport.
     """
 
     # ``ip -j addr show``
@@ -1555,9 +1827,9 @@ class NetworkDevices:
     def parse(cls, output: Iterable[str]) -> dict[str, NetworkDevice]:
         """Parse ``ip``/``ifconfig`` output into the device dict. Pure/testable.
 
-        A JSON sniff decides the branch: when the first two
-        stripped lines start with ``[{`` the output is ``ip -j`` JSON,
-        otherwise it is parsed as device sections of text.
+        A JSON sniff decides the branch: when the first two stripped lines start with
+          ``[{`` the output is ``ip -j`` JSON, otherwise it is parsed as device sections of
+          text.
         """
         lines = list(output)
         if "".join(line.strip() for line in lines[:2]).startswith("[{"):
@@ -1578,16 +1850,36 @@ class NetworkDevices:
 
 
 class DefaultIpv4AddressInfo(TypedDict):
-    """
+    """``DefaultIpv4AddressInfo`` response fields.
+
+    Returned by [`DefaultIpv4Address`][reemote.modules.hardware.hardware.DefaultIpv4Address].
+
     Attributes:
-        address: The default interface's primary IPv4 address, or None
-            when the routing table names an interface the inventory
-            carries no IPv4 address for.
-        mask_bits: The address's prefix length in bits, when the
-            interface listing carried a mask token.
-        interface: The interface carrying the default route.
-        gateway: The default gateway, or None when the default route is
+        address (str | None): The default interface's primary IPv4 address, or None
+            when the routing table names an interface the inventory carries no IPv4
+            address for.
+        mask_bits (int): The address's prefix length in bits, when the interface
+            listing carried a mask token; the key may be omitted when the value is
+            absent.
+        interface (str): The interface carrying the default route.
+        gateway (str | None): The default gateway, or None when the default route is
             directly connected (no ``via``/gateway column).
+
+    Note: Implementation details
+        The single record [`DefaultIpv4Address`][reemote.modules.hardware.hardware.DefaultIpv4Address] returns, as a plain dict.
+
+        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. ``address`` and ``gateway`` are always present but may be None; ``mask_bits`` is
+          NotRequired because it only rides along when an address was found and the
+          interface listing carried a mask token for it.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``mask_bits``) are only present when the source
+          output reports them.
     """
 
     # The single record ``DefaultIpv4Address`` returns, as a plain dict.
@@ -1612,24 +1904,35 @@ class DefaultIpv4Address:
 
     ```bash
     ip -j route show default 2> /dev/null || ip route show default 2> /dev/null || route -n 2> /dev/null || true
-    ```
-
-    ```bash
     ip -j addr show 2> /dev/null || ip addr show 2> /dev/null || ifconfig -a
     ```
 
     **Returns:**
 
-    ```python
-    DefaultIpv4AddressInfo | None
-    ```
+    [`DefaultIpv4AddressInfo`][reemote.modules.hardware.hardware.DefaultIpv4AddressInfo] | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        { "address": "192.168.1.100", "mask_bits": 24, "interface": "eth0", "gateway":
+          "192.168.1.1", }
+        The route read never raises on a missing tool (every branch is guarded with
+          ``2> /dev/null`` and the chain ends in ``|| true``), so a host with no default route at
+          all, no ``ip`` and no ``route`` binary reads as ``None`` -- the same
+          absent-record fallback the ``IptablesVersion`` sibling uses for an unparseable read,
+          rather than the ``{}`` a collection fact falls back to. A default route whose
+          interface carries no IPv4 address still resolves to a record, with ``address``
+          None: the interface and gateway are facts about the routing table that survive
+          an unrelated address-lookup miss. A directly connected default route (``ip route show default``
+          printing ``default dev eth0 scope link``, or ``route -n`` showing a ``0.0.0.0`` gateway) reports ``gateway``
+          None.
+        ``parse_route`` is the pure half of that split -- it only ever reads the routing table
+          and answers ``(interface, gateway)``, never touching an address; ``process`` then calls the sibling
+          ``NetworkDevices.process`` (the second command above) to look the
 
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``.
     """
 
     # A reemote original (the ``ansible_default_ipv4`` counterpart, set
@@ -1689,17 +1992,14 @@ class DefaultIpv4Address:
     def parse_route(cls, output: Iterable[str]) -> tuple[str, str | None] | None:
         """Parse a routing-table read into ``(interface, gateway)``. Pure.
 
-        A JSON sniff decides the branch, as the sibling network facts do:
-        ``ip -j route show default`` JSON is a list of route objects,
-        each with ``dev`` and an optional ``gateway`` (a directly
-        connected route carries none). Otherwise the text is tried as an
-        ``ip route show default`` row, then as a legacy ``route -n``
-        table whose default row is the one with both a ``0.0.0.0``
-        Destination and a ``0.0.0.0`` Genmask (the interface is its last
-        column, the gateway ``0.0.0.0`` reads as None). Malformed JSON,
-        a non-list document, an entry without ``dev``, an empty listing
-        and a listing with no default row all read as None; reemote
-        hardens the parser rather than raising.
+        A JSON sniff decides the branch, as the sibling network facts do: ``ip -j route show default`` JSON is
+          a list of route objects, each with ``dev`` and an optional ``gateway`` (a directly
+          connected route carries none). Otherwise the text is tried as an ``ip route show default`` row, then
+          as a legacy ``route -n`` table whose default row is the one with both a ``0.0.0.0``
+          Destination and a ``0.0.0.0`` Genmask (the interface is its last column, the gateway
+          ``0.0.0.0`` reads as None). Malformed JSON, a non-list document, an entry without
+          ``dev``, an empty listing and a listing with no default row all read as None;
+          reemote hardens the parser rather than raising.
         """
         lines = list(output)
         if "".join(line.strip() for line in lines[:2]).startswith("[{"):
@@ -1767,16 +2067,33 @@ class SmbiosInfo:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, str | list[str]]]
-    ```
+    ``dict[str, dict[str, str | list[str]]]``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The decoded tables, for example::
+        { "BIOS Information": { "Vendor": "Dell Inc.", "Version": "2.12.2",
+          "Release Date": "07/09/2021" }, "System Information": { "Manufacturer":
+          "Dell Inc.", "Product Name": "PowerEdge R640", "Serial Number": "7XYZ123" },
+          "Chassis Information": { "Manufacturer": "Dell Inc.", "Type": "Rack Mount
+          Chassis" } }
+        This is the privileged sibling of [`DmiInfo`][reemote.modules.hardware.hardware.DmiInfo]: ``dmidecode`` usually requires root (and
+        the binary must be installed), but in exchange it decodes the full tables --
+        the chassis ``Type`` arrives as a label (``Rack Mount Chassis``, ``Notebook``, ``Other``, ...) rather
+        than [`DmiInfo`][reemote.modules.hardware.hardware.DmiInfo]'s numeric code, and sections beyond the identity fields
+        (processor, memory, ports, ...) are included too. When the direct read fails,
+        the command retries through ``sudo -n dmidecode -q`` -- a deliberate, documented deviation from
+        "facts never elevate": ``-n`` never prompts, so the retry succeeds only for a
+        root login or passwordless (``NOPASSWD``) sudo, creates no askpass file and raises
+        no ``PrivilegeError``; the inventory's ``sudo_password`` is deliberately NOT consulted (the
+        library's askpass elevation belongs to operations). The ``-q`` flag
+        suppresses the handle/SMBIOS-version preamble. A field whose value is a list
+        of deeper-indented items (e.g. ``Characteristics``) collects them into a list of strings;
+        every other value stays a raw string.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: ``dmidecode -q``
@@ -1838,13 +2155,12 @@ class SmbiosInfo:
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, str | list[str]]]:
         """Parse ``dmidecode -q`` sections into the field dicts. Pure/testable.
 
-        A non-indented line opens a section keyed by its stripped title;
-        a single-tab ``Key: value`` row adds a field (the value is the
-        segment after the first colon); a deeper-indented row appends to
-        the previous field's list, converting an empty string value to a
-        list on the first item. Blank lines, colon-less field rows and
-        indented rows before any section are skipped; a repeated section
-        title keeps the last occurrence.
+        A non-indented line opens a section keyed by its stripped title; a single-tab
+          ``Key: value`` row adds a field (the value is the segment after the first colon); a
+          deeper-indented row appends to the previous field's list, converting an empty
+          string value to a list on the first item. Blank lines, colon-less field rows and
+          indented rows before any section are skipped; a repeated section title keeps the
+          last occurrence.
         """
         sections: dict[str, dict[str, str | list[str]]] = {}
         fields: dict[str, str | list[str]] | None = None

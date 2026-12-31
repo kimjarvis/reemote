@@ -15,13 +15,20 @@ standalone Log Processors and central LAPI hosts may expose different state.
     options:
       show_root_heading: false
       members:
-        - CrowdSecVersion
-        - CrowdSecDecisions
-        - CrowdSecCollections
-        - CrowdSecBouncers
-        - CrowdSecMachines
-        - CrowdSecHubStatus
         - CrowdSecAcquisConfigFile
+        - CrowdSecBouncers
+        - CrowdSecCollections
+        - CrowdSecDecisions
+        - CrowdSecHubStatus
+        - CrowdSecMachines
+        - CrowdSecVersion
+        - acquis_config
+        - bouncer
+        - collection
+        - collections
+        - decision
+        - hub_upgrade
+        - machine
 
 `CrowdSecVersion` accepts the upstream `cscli version` text format and returns
 `None` when no version can be identified. `CrowdSecDecisions` flattens the
@@ -33,24 +40,9 @@ machine ID. `CrowdSecHubStatus` preserves raw rows grouped by Hub item type.
 path is absent; an existing empty file returns `""`. Its marker keeps those two
 states distinct.
 
-Unlike the proposal's `requires_command`/`default()` gate, reemote has no such
-fact protocol. A missing `cscli` therefore surfaces as `CommandNotFoundError`
-rather than an invented empty inventory. Malformed or wrong-shaped JSON is
-tolerated and reads as an empty result.
-
-## Operations
-
-::: reemote.modules.crowdsec.crowdsec
-    options:
-      show_root_heading: false
-      members:
-        - decision
-        - bouncer
-        - machine
-        - collections
-        - collection
-        - hub_upgrade
-        - acquis_config
+There is no `requires_command`/`default()` gate: a missing `cscli` surfaces as
+`CommandNotFoundError` rather than an invented empty inventory. Malformed or
+wrong-shaped JSON is tolerated and reads as an empty result.
 
 `decision` manages one IP address or CIDR range, matching scope and decision
 type before adding or deleting. `bouncer` manages a registration by

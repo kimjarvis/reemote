@@ -1,13 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# Docker Compose inventory and lifecycle operations. The four facts are additions
-# to pyinfra's Docker namespace; lifecycle and service-exec parity comes from
-# pyinfra 3.x ``docker.compose``/``docker.container_exec``, and pull/build and
-# health waiting are the proposal's small Compose-specific wrappers. Unlike
-# pyinfra's always-changed ``docker.compose``, ``compose`` reports a real delta
-# for ``present=False`` (gating ``down`` on the project facts); ``present=True``
-# stays stateless because a faithful recreate-diff needs a config-hash fact.
+# Docker Compose inventory and lifecycle operations.
 
 import asyncio
 import json
@@ -26,13 +20,25 @@ from ...trace import load_fact
 
 
 def _compose_command(compose_command: str) -> str:
-    """Normalize and quote a CLI prefix such as ``docker compose``."""
+    """Normalize and quote a CLI prefix such as ``docker compose``.
+
+    Args:
+        compose_command (str): The ``compose_command`` parameter.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+    """
     if not compose_command.strip():
         raise OperationError("compose_command must not be empty")
     return shlex.join(shlex.split(compose_command))
 
 
 def _file_tuple(files: str | tuple[str, ...] | None) -> tuple[str, ...]:
+    """Run the ``docker_compose_v2._file_tuple`` helper.
+
+    Args:
+        files (str | tuple[str, ...] | None): The ``files`` parameter.
+    """
     if files is None:
         return ()
     return (files,) if isinstance(files, str) else tuple(files)
@@ -41,16 +47,19 @@ def _file_tuple(files: str | tuple[str, ...] | None) -> tuple[str, ...]:
 def _compose_file(project_directory: str, compose_file: str) -> str:
     """Rebase one Compose file name onto the project directory.
 
-    Compose resolves ``-f`` against the invoking process's working directory -- on
-    a reemote target that is the SSH login directory, never the project -- while
-    ``--project-directory`` is the base for every *other* relative path in the
-    stack. A relative name therefore addresses a different document than the one
-    the caller meant: ``open /home/supervisor/compose.yaml: no such file or
-    directory`` when the login directory holds no such file, and silently the
-    wrong project when it does. Joining onto ``project_directory`` makes the
-    project resolve from one directory; an absolute name already identifies its
-    file and passes through untouched, and the join is deliberately unnormalized
-    so a ``..`` still resolves through the filesystem rather than lexically.
+    Compose resolves ``-f`` against the invoking process's working directory -- on a
+      reemote target that is the SSH login directory, never the project -- while ``--project-directory``
+      is the base for every *other* relative path in the stack. A relative name
+      therefore addresses a different document than the one the caller meant: ``open /home/supervisor/compose.yaml: no such file or directory``
+      when the login directory holds no such file, and silently the wrong project when
+      it does. Joining onto ``project_directory`` makes the project resolve from one directory; an
+      absolute name already identifies its file and passes through untouched, and the
+      join is deliberately unnormalized so a ``..`` still resolves through the
+      filesystem rather than lexically.
+
+    Args:
+        project_directory (str): The ``project_directory`` parameter.
+        compose_file (str): The ``compose_file`` parameter.
     """
     if compose_file.startswith("/"):
         return compose_file
@@ -62,7 +71,18 @@ def _project_args(
     files: str | tuple[str, ...] | None = None,
     project_name: str | None = None,
 ) -> list[str]:
-    """Render the shared global Compose options in a stable order."""
+    """Render the shared global Compose options in a stable order.
+
+    Args:
+        project_directory (str): The ``project_directory`` parameter.
+        files (str | tuple[str, ...] | None, optional): The ``files`` parameter.
+            Defaults to None.
+        project_name (str | None, optional): The ``project_name`` parameter. Defaults to
+            None.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+    """
     if not project_directory:
         raise OperationError("project_directory must not be empty")
     args = ["--project-directory", shlex.quote(project_directory)]
@@ -79,6 +99,15 @@ def _project_key(
     files: str | tuple[str, ...] | None = None,
     project_name: str | None = None,
 ) -> tuple[str, tuple[str, ...], str | None]:
+    """Run the ``docker_compose_v2._project_key`` helper.
+
+    Args:
+        project_directory (str): The ``project_directory`` parameter.
+        files (str | tuple[str, ...] | None, optional): The ``files`` parameter.
+            Defaults to None.
+        project_name (str | None, optional): The ``project_name`` parameter. Defaults to
+            None.
+    """
     return project_directory, _file_tuple(files), project_name
 
 
@@ -87,13 +116,16 @@ def _effective_project_name(
 ) -> str:
     """The name Compose lists this project under in ``compose ls``.
 
-    Mirrors the ``SimulatedHost`` lifecycle mutator's rule: the explicit
-    ``project_name`` when given, otherwise the last path segment of the project
-    directory (Compose's default naming). Compose also sanitizes a directory-
-    derived name (lower-casing, dropping separators), which this helper does
-    not, so the match is a best-effort fallback reached only when the service
-    fact is empty; a project with any container is caught first by the
-    authoritative ``compose ps --all`` read.
+    Mirrors the ``SimulatedHost`` lifecycle mutator's rule: the explicit ``project_name`` when given,
+      otherwise the last path segment of the project directory (Compose's default
+      naming). Compose also sanitizes a directory-derived name (lower-casing, dropping
+      separators), which this helper does not, so the match is a best-effort fallback
+      reached only when the service fact is empty; a project with any container is
+      caught first by the authoritative ``compose ps --all`` read.
+
+    Args:
+        project_directory (str): The ``project_directory`` parameter.
+        project_name (str | None): The ``project_name`` parameter.
     """
     return project_name or project_directory.rstrip("/").rsplit("/", 1)[-1]
 
@@ -106,14 +138,19 @@ def _project_present(
 ) -> bool:
     """Whether a Compose project has anything a ``down`` would remove.
 
-    Service rows from ``compose ps --all`` are authoritative: gathered with the
-    exact project selector the ``down`` command uses, so they need no name
-    derivation. A ``compose ls --all`` row matching the effective project name is
-    the fallback for a project that is registered but reports no service rows (a
-    just-created or fully-stopped stack), so it is still torn down rather than
-    wrongly skipped. Favouring a spurious ``changed`` over a spurious no-op is
-    deliberate -- ``down`` on an empty project is harmless, silently leaving a
-    live stack running is not.
+    Service rows from ``compose ps --all`` are authoritative: gathered with the exact project
+      selector the ``down`` command uses, so they need no name derivation. A ``compose ls --all`` row
+      matching the effective project name is the fallback for a project that is
+      registered but reports no service rows (a just-created or fully-stopped stack), so
+      it is still torn down rather than wrongly skipped. Favouring a spurious ``changed``
+      over a spurious no-op is deliberate -- ``down`` on an empty project is harmless,
+      silently leaving a live stack running is not.
+
+    Args:
+        projects (Iterable[dict[str, Any]]): The ``projects`` parameter.
+        services (Iterable[dict[str, Any]]): The ``services`` parameter.
+        project_directory (str): The ``project_directory`` parameter.
+        project_name (str | None): The ``project_name`` parameter.
     """
     if any(services):
         return True
@@ -124,18 +161,20 @@ def _project_present(
 def _json_rows(output: Iterable[str]) -> list[dict[str, Any]]:
     """Decode Compose rows from a JSON array or newline-delimited JSON.
 
-    ``--format json`` has shipped both shapes: a JSON array document (what
-    ``compose ls`` emits), and NDJSON rows -- one JSON object per line (what
-    ``compose ps`` emits since Compose 2.40), where a single row is a single
-    object document. Both shapes decode to the same row list, so the facts and
-    the ``up_check`` poll read service state whichever shape the installed CLI
-    prints; empty or malformed output still reads as ``[]`` rather than
-    raising. A document that parses as anything other than rows is retried as
-    newline-delimited JSON, keeping only the lines that decode as objects.
+    ``--format json`` has shipped both shapes: a JSON array document (what ``compose ls`` emits), and
+      NDJSON rows -- one JSON object per line (what ``compose ps`` emits since Compose 2.40),
+      where a single row is a single object document. Both shapes decode to the same row
+      list, so the facts and the ``up_check`` poll read service state whichever shape the
+      installed CLI prints; empty or malformed output still reads as ``[]`` rather than
+      raising. A document that parses as anything other than rows is retried as
+      newline-delimited JSON, keeping only the lines that decode as objects.
 
-    The NDJSON fallback splits on ``"\\n"`` alone -- never ``str.splitlines``,
-    which also splits on the U+2028/U+2029 separators that are legal raw
-    inside JSON string values and can appear in a container name.
+    The NDJSON fallback splits on ``"\\n"`` alone -- never ``str.splitlines``, which also splits on
+      the U+2028/U+2029 separators that are legal raw inside JSON string values and can
+      appear in a container name.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
     """
     text = "\n".join(output)
     try:
@@ -168,13 +207,35 @@ def _simulated_state(
     su: bool = False,
     doas: bool = False,
 ) -> Any:
-    """Select the invoking Docker identity's simulated fact store."""
+    """Select the invoking Docker identity's simulated fact store.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        seam (str): The ``seam`` parameter.
+        sudo (bool, optional): The ``sudo`` parameter. Defaults to False.
+        su (bool, optional): The ``su`` parameter. Defaults to False.
+        doas (bool, optional): The ``doas`` parameter. Defaults to False.
+    """
     prefix = "elevated_" if sudo or su or doas else ""
     return getattr(host, f"{prefix}{seam}", None)
 
 
 class _ComposeFact:
-    """Shared seam-first, privilege-aware transport for Compose facts."""
+    """Shared seam-first, privilege-aware transport for Compose facts.
+
+    **Returns:**
+
+    ``Any``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+        NotImplementedError: When called on the abstract base rather than a concrete
+            subclass.
+    """
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> Any:
@@ -223,15 +284,19 @@ class ComposeProjects(_ComposeFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Raw Compose rows are retained so future CLI fields remain visible; empty or
+          malformed output is [].
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``docker_compose_projects`` state store, deep-copying simulated values before returning.
     """
 
     # A reemote addition to pyinfra's Docker facts. Raw Compose rows are retained
@@ -251,6 +316,11 @@ class ComposeProjects(_ComposeFact):
 class ComposeProjectServices(_ComposeFact):
     """Service containers in one Docker Compose project.
 
+    Pass ``project_directory`` (``str``), ``files`` (``str | tuple[str, ...] | None``), default ``None``, ``project_name`` (``str | None``),
+      default ``None`` and ``compose_command`` (``str``), default ``'docker compose'`` to ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -259,15 +329,23 @@ class ComposeProjectServices(_ComposeFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The JSON rows include Compose's Service, State, Health and Publishers fields.
+          The project is identified exactly as the operations identify it, including
+          overlay order. Raw rows (rather than a reduced schema) preserve CLI additions.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``docker_compose_services`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state.
     """
 
     # The JSON rows include Compose's Service, State, Health and Publishers fields.
@@ -323,6 +401,11 @@ class ComposeProjectServices(_ComposeFact):
 class ComposeRenderedConfig(_ComposeFact):
     """Resolved Compose YAML after interpolation and overlay merging.
 
+    Pass ``project_directory`` (``str``), ``files`` (``str | tuple[str, ...] | None``), default ``None``, ``project_name`` (``str | None``),
+      default ``None`` and ``compose_command`` (``str``), default ``'docker compose'`` to ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -331,15 +414,22 @@ class ComposeRenderedConfig(_ComposeFact):
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Returns YAML text, not a dict: PyYAML is deliberately not a base-library
+          dependency. Callers can hash/compare the text or opt into parsing it.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``docker_compose_rendered_configs`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state.
     """
 
     # Returns YAML text, not a dict: PyYAML is deliberately not a base-library
@@ -395,6 +485,10 @@ class ComposeRenderedConfig(_ComposeFact):
 class ComposeVersion(_ComposeFact):
     """The installed Docker Compose CLI version, or None when unavailable.
 
+    Pass ``compose_command`` to ``process`` (``ctx.facts.get(ComposeVersion, <compose_command>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -403,15 +497,20 @@ class ComposeVersion(_ComposeFact):
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Handles both ``Docker Compose version v2.x`` and Compose v1's ``docker-compose version 1.x, build ...`` output.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``docker_compose_version`` state store, deep-copying simulated values before returning.
     """
 
     # Handles both ``Docker Compose version v2.x`` and Compose v1's
@@ -451,7 +550,15 @@ class ComposeVersion(_ComposeFact):
 
 @dataclass(frozen=True)
 class ComposeCommand(Command):
-    """One Compose lifecycle, pull or build invocation."""
+    """One Compose lifecycle, pull or build invocation.
+
+    Yielded by [`compose`][reemote.modules.docker_compose_v2.docker_compose_v2.compose] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``project_directory``, ``files``, ``project_name``, ``pull``, ``build``, ``force_recreate``,
+      ``remove_orphans``, ``remove_volumes``, ``compose_command``.
+    """
 
     action: str
     project_directory: str
@@ -490,7 +597,15 @@ class ComposeCommand(Command):
 
 @dataclass(frozen=True)
 class ComposeServiceExecCommand(Command):
-    """Run a one-off command in a Compose service container."""
+    """Run a one-off command in a Compose service container.
+
+    Yielded by [`service_exec`][reemote.modules.docker_compose_v2.docker_compose_v2.service_exec] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``project_directory``, ``service``, ``command``, ``files``, ``project_name``, ``user``, ``workdir``,
+      ``env_vars``, ``no_deps``, ``compose_command``.
+    """
 
     project_directory: str
     service: str
@@ -525,7 +640,9 @@ class ComposeServiceExecCommand(Command):
 
 @dataclass(frozen=True)
 class ComposeServicesReady:
-    """Predicate requiring selected services to run and optionally be healthy."""
+    """Predicate requiring selected services to run and optionally be healthy.
+
+    """
 
     services: tuple[str, ...] = ()
     require_healthy: bool = False
@@ -552,7 +669,13 @@ class ComposeServicesReady:
 
 @dataclass(frozen=True)
 class ComposeUpCheckCommand(WaitCommand):
-    """Poll Compose service state until all selected services are ready."""
+    """Poll Compose service state until all selected services are ready.
+
+    Yielded by [`up_check`][reemote.modules.docker_compose_v2.docker_compose_v2.up_check] when a change is planned.
+
+    Dataclass fields: ``project_directory``, ``files``, ``project_name``, ``services``, ``require_healthy``, ``timeout``, ``interval``,
+      ``compose_command``, ``sudo``, ``su``, ``doas``.
+    """
 
     project_directory: str
     files: tuple[str, ...] = ()
@@ -621,36 +744,49 @@ async def compose(
         ctx (OpContext): Execution context for the operation.
         project_directory (str): Project directory on the target.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order; a relative name is read from ``project_directory``, not from
-            the SSH login directory. Defaults to None (Compose discovery).
-        project_name (str | None, optional): Compose project name. Defaults to
-            None (Compose derives it from the directory).
+            order; a relative name is read from ``project_directory``, not from the SSH login
+            directory. Defaults to None.
+        project_name (str | None, optional): Compose project name. Defaults to None.
         present (bool, optional): True runs ``up -d`` (always, the operation is
-            stateless); False runs ``down`` only while the project is present
-            (idempotent removal). Defaults to True.
-        pull (str | None, optional): Pull policy: ``always``, ``missing`` or
-            ``never``. Defaults to None.
+            stateless); False runs ``down`` only while the project is present (idempotent
+            removal). Defaults to True.
+        pull (str | None, optional): Pull policy: ``always``, ``missing`` or ``never``.
+            Defaults to None.
         build (bool, optional): Build before starting. Defaults to False.
-        force_recreate (bool, optional): Force service recreation.
-            Defaults to False.
-        remove_orphans (bool, optional): Remove orphan containers.
-            Defaults to True.
-        remove_volumes (bool, optional): Remove volumes on ``down``.
-            Defaults to False.
-        compose_command (str, optional): Compose v2 CLI prefix. Defaults to
-            ``"docker compose"``. Legacy Compose v1 is not supported by this
-            module's v2 command grammar.
+        force_recreate (bool, optional): Force service recreation. Defaults to
+            False.
+        remove_orphans (bool, optional): Remove orphan containers. Defaults to True.
+        remove_volumes (bool, optional): Remove volumes on ``down``. Defaults to
+            False.
+        compose_command (str, optional): Compose v2 CLI prefix. Defaults to 'docker
+            compose'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: ``up -d`` always for ``present=True``; ``down`` only when the
-            project is present for ``present=False`` (idempotent removal).
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
+    ```bash
+    up -d
     ```
+
+    ``up -d`` always for ``present=True``; ``down`` only when the project is present for ``present=False``
+      (idempotent removal).
+
+    Descriptor types yielded on changes: ``ComposeCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`ComposeProjectServices`][reemote.modules.docker_compose_v2.docker_compose_v2.ComposeProjectServices], [`ComposeProjects`][reemote.modules.docker_compose_v2.docker_compose_v2.ComposeProjects].
+        Early-return gates skip yielding when ``not present`` or ``not _project_present(projects, services, project_directory, project_name)`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``ComposeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``present=True`` keeps pyinfra ``docker.compose`` parity: deliberately
@@ -746,24 +882,34 @@ async def pull_or_build(
         ctx (OpContext): Execution context for the operation.
         project_directory (str): Project directory on the target.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order; a relative name is read from ``project_directory``, not from
-            the SSH login directory. Defaults to None.
-        project_name (str | None, optional): Compose project name. Defaults to
-            None.
+            order; a relative name is read from ``project_directory``, not from the SSH login
+            directory. Defaults to None.
+        project_name (str | None, optional): Compose project name. Defaults to None.
         pull (bool, optional): Run ``compose pull``. Defaults to True.
         build (bool, optional): Run ``compose build``. Defaults to True.
-        compose_command (str, optional): Compose CLI prefix. Defaults to
-            ``"docker compose"``.
+        compose_command (str, optional): Compose CLI prefix. Defaults to 'docker
+            compose'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One command per selected action (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    OperationError
+    ```bash
+    compose pull
+    compose build
     ```
+
+    One command per selected action (the operation is stateless).
+
+    Descriptor types yielded on changes: ``ComposeCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``ComposeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The proposal's Compose-specific wrapper. Both actions are non-idempotent;
@@ -812,29 +958,33 @@ async def service_exec(
         service (str): Compose service to run.
         command (str | tuple[str, ...]): Shell command string or explicit argv.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order; a relative name is read from ``project_directory``, not from
-            the SSH login directory. Defaults to None.
-        project_name (str | None, optional): Compose project name. Defaults to
-            None.
+            order; a relative name is read from ``project_directory``, not from the SSH login
+            directory. Defaults to None.
+        project_name (str | None, optional): Compose project name. Defaults to None.
         user (str | None, optional): Container user. Defaults to None.
         workdir (str | None, optional): Container working directory. Defaults to
             None.
         env_vars (tuple[tuple[str, str], ...], optional): Container environment
-            pairs (``--env``). Defaults to (). This is distinct from the
-            request's ``env`` meta-parameter, which configures the Compose CLI.
+            pairs (``--env``). Defaults to ().
         no_deps (bool, optional): Do not start linked services. Defaults to True.
-        compose_command (str, optional): Compose CLI prefix. Defaults to
-            ``"docker compose"``.
+        compose_command (str, optional): Compose CLI prefix. Defaults to 'docker
+            compose'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The one-off service command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The one-off service command, always (the operation is stateless).
 
-    ```python
-    OperationError
-    ```
+    Descriptor types yielded on changes: ``ComposeServiceExecCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``ComposeServiceExecCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Extends pyinfra's ``docker.container_exec`` with Compose project/file
@@ -892,29 +1042,34 @@ async def up_check(
         ctx (OpContext): Execution context for the operation.
         project_directory (str): Project directory on the target.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order; a relative name is read from ``project_directory``, not from
-            the SSH login directory. Defaults to None.
-        project_name (str | None, optional): Compose project name. Defaults to
-            None.
+            order; a relative name is read from ``project_directory``, not from the SSH login
+            directory. Defaults to None.
+        project_name (str | None, optional): Compose project name. Defaults to None.
         services (tuple[str, ...], optional): Services that must be present.
-            Defaults to () (all reported services).
-        require_healthy (bool, optional): Require Health to equal ``healthy``
-            instead of only State ``running``. Defaults to False.
-        timeout (float, optional): Seconds before raising ``WaitTimeoutError``.
-            Defaults to 300.0.
+            Defaults to ().
+        require_healthy (bool, optional): Require Health to equal ``healthy`` instead of
+            only State ``running``. Defaults to False.
+        timeout (float, optional): Seconds before raising ``WaitTimeoutError``. Defaults to
+            300.0.
         interval (float, optional): Seconds between polls. Defaults to 5.0.
-        compose_command (str, optional): Compose CLI prefix. Defaults to
-            ``"docker compose"``.
+        compose_command (str, optional): Compose CLI prefix. Defaults to 'docker
+            compose'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The readiness wait, always (a wait is not idempotent).
+    **Commands yielded:**
 
-    **Raises:**
+    The readiness wait, always (a wait is not idempotent).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError, WaitTimeoutError
-    ```
+    Descriptor types yielded on changes: ``ComposeUpCheckCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``ComposeUpCheckCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Like every wait, reads no facts and always yields: branching on pre-apply

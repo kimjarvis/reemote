@@ -3,20 +3,19 @@
 
 """No-op provisioning wave for the sysctl_d module.
 
-This is the wave form of ``examples/modules/sysctl_d/provision_sysctl_d.py``.
-The ``sysctl`` client the module drives ships in the baseline ``procps`` package
-on Ubuntu and in the baseline ``procps-ng`` package on RedHat, so there is no
-supporting package, runtime, tool or daemon to install and nothing this wave
-installed to remove. Both directions are explicit empty streams: a host in a
-supported family resolves its :class:`SysctlDProvisionVars` variables and the
-stream ends without yielding, while a host outside the family returns before
-its first yield and is never contacted.
+This is the library provisioning wave for the sysctl_d module. The ``sysctl``
+client the module drives ships in the baseline ``procps`` package on Ubuntu and
+in the baseline ``procps-ng`` package on RedHat, so there is no supporting
+package, runtime, tool or daemon to install and nothing this wave installed to
+remove. Both directions are explicit empty streams: a host in a supported
+family resolves its :class:`SysctlDProvisionVars` variables and the stream ends
+without yielding, while a host outside the family returns before its first
+yield and is never contacted.
 
 The wave exists so sysctl_d has the same uniform provisioning interface as
-every other module's wave and its examples can run the shared workflow. Target
-families are ``Ubuntu`` and ``RedHat``, matching the module example's guard;
-``Alpine`` is deliberately outside the supported set even though its BusyBox
-image carries a ``sysctl`` applet.
+every other module's wave. Target families are ``Ubuntu`` and ``RedHat``,
+matching the module's supported families; ``Alpine`` is deliberately outside
+the supported set even though its BusyBox image carries a ``sysctl`` applet.
 """
 
 from collections.abc import Generator

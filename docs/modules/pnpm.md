@@ -10,23 +10,17 @@ compose a package manager (or tooling such as a version manager) for the runtime
     options:
       show_root_heading: false
       members:
+        - PnpmModulesUpToDate
+        - PnpmOutdated
+        - PnpmOutdatedInfo
         - PnpmPackageInfo
         - PnpmPackages
-        - PnpmOutdatedInfo
-        - PnpmOutdated
-        - PnpmModulesUpToDate
         - PnpmVersion
-
-## Operations
-
-::: reemote.modules.pnpm.pnpm
-    options:
-      show_root_heading: false
-      members:
-        - packages
         - install
-        - update
+        - packages
         - run
+        - update
+
 
 
 <!---

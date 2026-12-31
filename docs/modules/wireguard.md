@@ -6,10 +6,11 @@ operations for installation, keys, configuration, peers and service state. It
 targets WireGuard only; installation, key, configuration and peer-sync
 operations cover Ubuntu, RedHat and Alpine, while service facts and service
 reconciliation use systemd.
-OpenRC hosts manage their init system separately — the Alpine examples layer
-reemote's `openrc` and `files` operations (a `/etc/init.d/wg-quick.wg0` symlink
-to the init script supplied by `wireguard-tools-openrc`, plus `openrc.service`)
-alongside the module's systemd `manage_service` on Ubuntu and RedHat.
+OpenRC hosts manage their init system separately — OpenRC users layer
+reemote's `openrc` and `files` operations (a `/etc/init.d/wg-quick.<iface>`
+symlink to the init script supplied by `wireguard-tools-openrc`, plus
+`openrc.service`) alongside the module's systemd `manage_service` on systemd
+families.
 
 Interface configuration uses the base64 private key required by `wg-quick`,
 not a filename. `configure_interface` uploads a secret-free template, validates
@@ -108,15 +109,15 @@ peer-sync operations but must manage their init system separately.
     options:
       show_root_heading: false
       members:
-        - WireguardInterfaces
-        - WireguardPublicKey
-        - WireguardPeers
-        - WireguardPeerInfo
-        - WireguardServiceState
         - WireguardConfig
+        - WireguardInterfaces
         - WireguardPeerConfig
-        - install_wireguard
-        - ensure_keypair
+        - WireguardPeerInfo
+        - WireguardPeers
+        - WireguardPublicKey
+        - WireguardServiceState
         - configure_interface
-        - sync_peers
+        - ensure_keypair
+        - install_wireguard
         - manage_service
+        - sync_peers

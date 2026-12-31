@@ -54,8 +54,8 @@
 #   ``op()`` (that prefix reaches only the *sent* commands), so a home-installed
 #   rustup would fail every idempotence read with CommandNotFoundError. A distro
 #   package keeps the binaries on the PATH. Ubuntu installs the ``rustup`` deb
-#   (the examples/modules/rustup/provision_rustup.py precedent), which also
-#   places the ``cargo`` shim. RedHat installs the AppStream ``rust``, ``cargo``,
+#   (the ``rustup.provision`` wave precedent), which also places the ``cargo``
+#   shim. RedHat installs the AppStream ``rust``, ``cargo``,
 #   ``rustfmt`` and ``clippy`` RPMs instead, because **no Enterprise Linux 9
 #   repository ships a ``rustup`` RPM at all**: verified live on CentOS Stream 9
 #   with EPEL enabled, ``dnf repoquery --enablerepo='*'`` finds neither a
@@ -111,8 +111,8 @@
 #   would add a second barrier to a shape every caller plans against. Narrowing
 #   the inventory is the caller's job -- the ``examples/roles/rustup.py`` gate
 #   does exactly that, and ``UBUNTU_RUSTUP_DEB_MAJOR`` in
-#   ``examples/modules/rustup/provision_rustup.py`` shows the static-download
-#   route for an older Ubuntu.
+#   ``reemote.provision.rustup.provision`` shows the static-download route for
+#   an older Ubuntu.
 # * Upstream's empty ``handlers/main.yml`` needs no reemote counterpart -- there
 #   is nothing to notify, so no checkpoint closes the wave (design doc §4.3).
 # """
@@ -157,7 +157,7 @@ REDHAT_PACKAGES = ("rust", "cargo", "rustfmt", "clippy")
 TARGET_FAMILIES = ("Ubuntu", "RedHat")
 
 #: The ``rustup`` binary Ubuntu's package ships at this path (verified via
-#: ``examples/modules/rustup/provision_rustup.py``); it also places ``cargo``.
+#: ``reemote.provision.rustup.provision``); it also places ``cargo``.
 RUSTUP_BIN = "/usr/bin/rustup"
 
 #: The ``cargo`` binary RedHat's AppStream ``cargo`` RPM ships -- the binary that

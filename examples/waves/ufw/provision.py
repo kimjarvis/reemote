@@ -3,11 +3,9 @@
 
 """Provision or deprovision ufw through the ``ufw.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/ufw/provision_ufw.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.ufw.provision` through
+This standalone CLI accepts ``--inventory`` and ``--present`` parameters and
+resolves the wave's ``present`` role variable before delegating the per-host
+work to :func:`reemote.provision.ufw.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/ufw/provision.py --inventory inventory.json --present True
@@ -33,7 +31,7 @@ from reemote import (
 )
 from reemote.provision import ufw
 
-# Families the ufw examples cover; an inventory entry of any other family is
+# Families ufw supports; an inventory entry of any other family is
 # left alone entirely (ufw is unsupported and not recommended on RedHat).
 SUPPORTED_FAMILIES = ("Ubuntu", "Alpine")
 

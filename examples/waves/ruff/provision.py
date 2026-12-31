@@ -3,10 +3,8 @@
 
 """Provision or deprovision Ruff (and the uv it installs through) via the wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/ruff/provision_ruff.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
+This CLI accepts ``--inventory`` and ``--present``, prints user-facing
+messages, resolves the wave's ``present`` role variable and delegates the
 per-host work to :func:`waves.ruff.provision` through
 :func:`reemote.run_waves`::
 
@@ -33,7 +31,7 @@ from reemote import (
 )
 from reemote.provision import ruff
 
-# Families the ruff examples cover; an inventory entry of any other family is
+# Families the ruff wave covers; an inventory entry of any other family is
 # left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 

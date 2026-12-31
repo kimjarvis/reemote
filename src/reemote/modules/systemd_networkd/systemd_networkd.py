@@ -1,18 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# The ``systemd_networkd`` module: persistent ``.network``/``.netdev``/``.link``
-# unit files under ``/etc/systemd/network``, the runtime link state
-# ``networkctl`` reports and changes, and the effective manager configuration.
-# This is a reemote original adapted from a proposed pyinfra API; pyinfra has no
-# ``systemd_networkd`` namespace to port. The CLI grammar and JSON shape were
-# verified against systemd 255 (a live ``networkctl list --json=short`` dump) and
-# the upstream ``networkctl.xml``/``systemd.network`` documentation, which
-# corrects three details of the proposal: the JSON document is an object with an
-# ``Interfaces`` array rather than a bare list, ``HardwareAddress`` and each
-# ``Addresses`` row's ``Address`` are byte arrays rather than strings, and
-# ``networkctl`` needs no ``requires_command`` gate -- a missing binary exits
-# 127, so ``Host.run_shell`` raises ``CommandNotFoundError`` by itself.
+# The ``systemd_networkd`` module: persistent ``.network``/``.netdev``/``.link`` unit
+# files under ``/etc/systemd/network``, the runtime link state ``networkctl`` reports
+# and changes, and the effective manager configuration. The CLI grammar and JSON shape
+# were verified against systemd 255 (a live ``networkctl list --json=short`` dump) and
+# the upstream ``networkctl.xml``/``systemd.network`` documentation. The JSON document
+# is an object with an ``Interfaces`` array rather than a bare list, ``HardwareAddress``
+# and each ``Addresses`` row's
+# ``Address`` are byte arrays rather than strings, and ``networkctl`` needs no
+# ``requires_command`` gate -- a missing binary exits 127, so ``Host.run_shell`` raises
+# ``CommandNotFoundError`` by itself.
 #
 # Operation side: ``network_unit`` owns one unit file end to end. The whole
 # content is compared against ``NetworkdUnitFile`` (the ``systemd.dropin`` /
@@ -84,7 +82,11 @@ _AF_INET6 = 10
 
 
 def _json_object(output: Iterable[str]) -> dict[str, Any]:
-    """Decode a JSON object, returning no data for empty or malformed output."""
+    """Decode a JSON object, returning no data for empty or malformed output.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     text = "\n".join(output).strip()
     if not text:
         return {}
@@ -99,8 +101,11 @@ def _unit_kind(filename: str) -> str | None:
     """The managed unit kind a path or filename ends with, else None.
 
     ``network``/``netdev``/``link`` (the suffix without its dot) for the three
-    systemd-networkd file kinds; anything else -- an unmatched glob that stayed
-    literal, a ``.conf``, a dotfile -- is not a managed unit.
+      systemd-networkd file kinds; anything else -- an unmatched glob that stayed
+      literal, a ``.conf``, a dotfile -- is not a managed unit.
+
+    Args:
+        filename (str): The ``filename`` parameter.
     """
     suffix = filename.rsplit(".", 1)[-1] if "." in filename else ""
     return suffix if suffix in _UNIT_SUFFIXES else None
@@ -110,8 +115,14 @@ def _unit_path(filename: str) -> str:
     """The ``/etc/systemd/network`` path a bare unit filename maps to.
 
     The operation manages files *in* that directory only, so a name carrying a
-    separator (or a ``.``-prefixed hidden name) is rejected rather than quoted
-    into a path outside it, and only the three managed suffixes are accepted.
+      separator (or a ``.``-prefixed hidden name) is rejected rather than quoted into
+      a path outside it, and only the three managed suffixes are accepted.
+
+    Args:
+        filename (str): The ``filename`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     if not filename or "/" in filename or filename.startswith("."):
         raise ValueError(
@@ -128,10 +139,13 @@ def _unit_path(filename: str) -> str:
 def _normalize_mode(mode: str | None) -> str | None:
     """Keep a ``stat -c %a`` octal-digits mode, rejecting shell noise.
 
-    ``stat`` prints no leading zero (``644``, ``600``, ``1777``). An empty
-    capture -- ``stat`` absent or unable to read the file, as on a non-GNU
-    coreutils host -- normalises to None: the mode is informational metadata,
-    never a reason to treat a unit file as missing.
+    ``stat`` prints no leading zero (``644``, ``600``, ``1777``). An empty capture --
+      ``stat`` absent or unable to read the file, as on a non-GNU coreutils host --
+      normalises to None: the mode is informational metadata, never a reason to treat a
+      unit file as missing.
+
+    Args:
+        mode (str | None): The ``mode`` parameter.
     """
     return mode if mode and mode.isdigit() else None
 
@@ -141,11 +155,14 @@ def _unit_rows(
 ) -> list[tuple[str, str | None, list[str]]]:
     """Split a marker-delimited multi-file walk into per-file sections.
 
-    Each marker line carries the file path and (for the unit walk) the mode,
-    the mode last so a path containing a space still splits with
-    ``rpartition``; every following row belongs to that file until the next
-    marker. Rows before the first marker are ignored -- a hostile or broken
-    ``cat`` cannot forge a section. Pure and testable.
+    Each marker line carries the file path and (for the unit walk) the mode, the mode
+      last so a path containing a space still splits with ``rpartition``; every following row
+      belongs to that file until the next marker. Rows before the first marker are
+      ignored -- a hostile or broken ``cat`` cannot forge a section. Pure and testable.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        marker (str): The ``marker`` parameter.
     """
     files: list[tuple[str, str | None, list[str]]] = []
     prefix = f"{marker} "
@@ -159,19 +176,31 @@ def _unit_rows(
 
 
 def _opt_str(value: Any) -> str | None:
-    """Project a JSON string field, treating anything else as absent."""
+    """Project a JSON string field, treating anything else as absent.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     return value if isinstance(value, str) and value else None
 
 
 def _opt_int(value: Any) -> int | None:
-    """Project a JSON integer field, rejecting bools and anything else."""
+    """Project a JSON integer field, rejecting bools and anything else.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value
 
 
 def _byte_array(value: Any) -> bytes | None:
-    """Decode a JSON array of octet integers (networkctl's raw address form)."""
+    """Decode a JSON array of octet integers (networkctl's raw address form).
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     if not isinstance(value, list) or not value:
         return None
     if any(
@@ -185,10 +214,12 @@ def _byte_array(value: Any) -> bytes | None:
 def _format_hardware_address(value: Any) -> str | None:
     """Render ``HardwareAddress`` as a colon-separated MAC address.
 
-    systemd 255's JSON encodes the link-layer address as an octet array
-    (``[188, 36, 17, 238, 58, 4]`` -> ``bc:24:11:ee:3a:04``); a plain string --
-    the older or per-device spelling -- is kept lowercased. A loopback or
-    other address-less interface reads None.
+    systemd 255's JSON encodes the link-layer address as an octet array (``[188, 36, 17, 238, 58, 4]`` ->
+      ``bc:24:11:ee:3a:04``); a plain string -- the older or per-device spelling -- is kept
+      lowercased. A loopback or other address-less interface reads None.
+
+    Args:
+        value (Any): The ``value`` parameter.
     """
     if isinstance(value, str):
         return value.lower() or None
@@ -201,10 +232,14 @@ def _format_hardware_address(value: Any) -> str | None:
 def _format_ip(value: Any, family: Any) -> str | None:
     """Render one ``Addresses`` row's ``Address`` as its printable form.
 
-    The row carries the raw octets (4 for IPv4, 16 for IPv6) beside ``Family``
-    (2/10), so the standard library decodes them; the length decides when
-    ``Family`` is missing, and an undecodable row reads as absent rather than
-    raising. A row already spelled as a string is kept verbatim.
+    The row carries the raw octets (4 for IPv4, 16 for IPv6) beside ``Family`` (2/10), so
+      the standard library decodes them; the length decides when ``Family`` is missing, and
+      an undecodable row reads as absent rather than raising. A row already spelled as a
+      string is kept verbatim.
+
+    Args:
+        value (Any): The ``value`` parameter.
+        family (Any): The ``family`` parameter.
     """
     if isinstance(value, str):
         return value or None
@@ -226,11 +261,13 @@ def _format_ip(value: Any, family: Any) -> str | None:
 def _format_addresses(value: Any) -> list[str]:
     """Render each ``Addresses`` row as ``address/prefixlen`` (CIDR form).
 
-    Rows that are not dicts, carry an undecodable address or an unusable
-    ``PrefixLength`` degrade to the bare address or are skipped, so a
-    partially-modelled row never loses the whole interface's list. The order
-    follows the JSON (link-local first on the observed hosts), and an
-    address-less interface reads ``[]``.
+    Rows that are not dicts, carry an undecodable address or an unusable ``PrefixLength``
+      degrade to the bare address or are skipped, so a partially-modelled row never
+      loses the whole interface's list. The order follows the JSON (link-local first on
+      the observed hosts), and an address-less interface reads ``[]``.
+
+    Args:
+        value (Any): The ``value`` parameter.
     """
     if not isinstance(value, list):
         return []
@@ -247,7 +284,11 @@ def _format_addresses(value: Any) -> list[str]:
 
 
 def _sysfs_flags(value: str) -> int | None:
-    """Parse a ``/sys/class/net/<iface>/flags`` value such as ``0x83``."""
+    """Parse a ``/sys/class/net/<iface>/flags`` value such as ``0x83``.
+
+    Args:
+        value (str): The ``value`` parameter.
+    """
     text = value.strip()
     if not text:
         return None
@@ -263,13 +304,16 @@ def _sysfs_flags(value: str) -> int | None:
 def _link_is_up(item: dict[str, Any], sysfs_flags: int | None = None) -> bool:
     """Whether the kernel has ``IFF_UP`` set on the interface.
 
-    ``networkctl up``/``down`` toggle exactly that flag (upstream
-    ``link_up_or_down_now`` sets ``IFF_UP`` in a ``RTM_SETLINK``), so it is the
-    observable state ``link_state`` reconciles against. The numeric ``Flags``
-    bitmask is authoritative; ``FlagsString`` (``"up,broadcast,running"``) is
-    the fallback for a release that omits the number. A release that omits both
-    (systemd 249 on Ubuntu 22.04) falls back to the ``/sys/class/net`` flags
-    value read in the same round-trip, which exposes the same kernel bit.
+    ``networkctl up``/``down`` toggle exactly that flag (upstream ``link_up_or_down_now`` sets ``IFF_UP`` in a
+      ``RTM_SETLINK``), so it is the observable state ``link_state`` reconciles against. The numeric
+      ``Flags`` bitmask is authoritative; ``FlagsString`` (``"up,broadcast,running"``) is the fallback for a release
+      that omits the number. A release that omits both (systemd 249 on Ubuntu 22.04)
+      falls back to the ``/sys/class/net`` flags value read in the same round-trip, which exposes
+      the same kernel bit.
+
+    Args:
+        item (dict[str, Any]): The ``item`` parameter.
+        sysfs_flags (int | None, optional): The ``sysfs_flags`` parameter. Defaults to None.
     """
     flags = _opt_int(item.get("Flags"))
     if flags is not None:
@@ -286,10 +330,13 @@ def _parse_networkd_conf(rows: Iterable[str]) -> dict[str, str]:
     """Parse networkd manager config text into ``Section.Key`` -> value.
 
     Comment rows (``#``/``;``), blank lines and rows without a ``=`` are
-    skipped; a ``[Section]`` header prefixes every later key, and a row before
-    the first header keeps its bare key. Values stay the stripped raw text --
-    networkd's own units are case-sensitive INI files, so nothing is folded or
-    coerced. Within one file the last assignment wins.
+      skipped; a ``[Section]`` header prefixes every later key, and a row before the first
+      header keeps its bare key. Values stay the stripped raw text -- networkd's own
+      units are case-sensitive INI files, so nothing is folded or coerced. Within one
+      file the last assignment wins.
+
+    Args:
+        rows (Iterable[str]): The ``rows`` parameter.
     """
     config: dict[str, str] = {}
     section = ""
@@ -313,13 +360,22 @@ def _parse_networkd_conf(rows: Iterable[str]) -> dict[str, str]:
 
 
 class NetworkdUnitInfo(TypedDict):
-    """
+    """``NetworkdUnitInfo`` response fields.
+
+    Returned by [`NetworkdUnits`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnits].
 
     Attributes:
-        kind: The unit kind -- ``network``, ``netdev`` or ``link``.
-        path: The absolute path under ``/etc/systemd/network``.
-        mode: The octal permission digits ``stat -c %a`` reports (no leading
+        kind (str): The unit kind -- ``network``, ``netdev`` or ``link``.
+        path (str): The absolute path under ``/etc/systemd/network``.
+        mode (str | None): The octal permission digits ``stat -c %a`` reports (no leading
             zero, e.g. ``"644"``); None when ``stat`` could not answer.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     kind: str
@@ -328,7 +384,11 @@ class NetworkdUnitInfo(TypedDict):
 
 
 def _sort_units(units: dict[str, NetworkdUnitInfo]) -> dict[str, NetworkdUnitInfo]:
-    """Order unit entries the way the shell walk emits them (kind, then path)."""
+    """Order unit entries the way the shell walk emits them (kind, then path).
+
+    Args:
+        units (dict[str, NetworkdUnitInfo]): The ``units`` parameter.
+    """
     order = {kind: index for index, kind in enumerate(_UNIT_SUFFIXES)}
     return dict(
         sorted(
@@ -344,23 +404,33 @@ class NetworkdUnits:
     **Commands:**
 
     ```bash
-    for f in /etc/systemd/network/*.network /etc/systemd/network/*.netdev /etc/systemd/network/*.link; do test -f "$f" && { m=$(stat -c %a -- "$f" 2>/dev/null); printf '#reemote-systemd-networkd-units %s %s\n' "$f" "$m"; }; done || true
+        for f in /etc/systemd/network/*.network /etc/systemd/network/*.netdev /etc/systemd/network/*.link; do test -f "$f" && { m=$(stat -c %a -- "$f" 2>/dev/null); printf '#reemote-systemd-networkd-units %s %s
+    ' "$f" "$m"; }; done || true
     ```
 
     **Returns:**
 
-    ```python
-    dict[str, NetworkdUnitInfo]
-    ```
+    `dict[str, `[`NetworkdUnitInfo`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnitInfo]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        so operations detect drift or stale files"). One round-trip walks the three
+          glob groups; each file contributes only a marker row, never its content,
+          because an interleaved ``cat`` walk loses every file's trailing newline
+          through the transport's line split -- whole-file idempotence therefore
+          compares [`NetworkdUnitFile`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnitFile] instead. An unmatched glob stays literal and fails ``test -f``,
+          so a host with only ``.network`` files simply contributes no ``.netdev``/``.link`` rows,
+          and an empty directory (very common: netplan writes ``/run/systemd/network``) reads as ``{}``.
+          Keys are the basenames -- the name an operation takes -- and the dict keeps
+          the walk's order: kind group first, then path. Vendor (``/usr/lib/systemd/network``) and volatile
+          (``/run/systemd/network``) units are deliberately out of scope; this fact reports the
+          admin-managed files the operations write. : Marker prefix printed before each
+          unit file's row, followed by the path: and the octal mode, so ``parse`` can
+          attribute each row to its file.
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_networkd_units.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original, the inventory half of the proposal's ``NetworkdUnits``
@@ -396,9 +466,8 @@ class NetworkdUnits:
     def parse(cls, output: Iterable[str]) -> dict[str, NetworkdUnitInfo]:
         """Turn the walk's marker rows into the filename -> info dict.
 
-        Unmanaged suffixes are skipped, a mode that is not all digits becomes
-        None, and the result keeps the walk's kind-group then path order. Pure
-        and testable.
+        Unmanaged suffixes are skipped, a mode that is not all digits becomes None, and
+          the result keeps the walk's kind-group then path order. Pure and testable.
         """
         units: dict[str, NetworkdUnitInfo] = {}
         for path, mode, _rows in _unit_rows(output, cls.MARKER):
@@ -442,6 +511,8 @@ class NetworkdUnits:
 class NetworkdUnitFile:
     """The raw text of one systemd-networkd unit file, or None when absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(NetworkdUnitFile, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -450,18 +521,22 @@ class NetworkdUnitFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The marker distinguishes an existing-but-empty file ("") from a missing one
+          (None), so a removal is gated on real existence. Any unit path reads here --
+          the operation's ``/etc/systemd/network`` file as much as a ``/run`` or vendor copy a caller
+          wants to diff against. : Marker printed before the ``cat``'d content, only
+          when ``test -e``: passes, so ``process`` can tell an existing (possibly empty) file
+          from a: missing one (no marker on stdout).
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_networkd_unit_file.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original, added to the proposal's three facts because whole-file
@@ -481,7 +556,9 @@ class NetworkdUnitFile:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing ``MARKER`` then the file's content, only if it exists."""
+        """Shell printing ``MARKER`` then the file's content, only if it exists.
+
+        """
         quoted = shlex.quote(path)
         return f"test -e {quoted} && {{ printf '{cls.MARKER}\\n'; cat -- {quoted}; }}"
 
@@ -503,25 +580,34 @@ class NetworkdUnitFile:
 
 
 class NetworkdLinkInfo(TypedDict):
-    """
+    """``NetworkdLinkInfo`` response fields.
+
+    Returned by [`NetworkdLinks`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdLinks].
 
     Attributes:
-        index: The kernel interface index; None when the field is absent.
-        type: The link type as ``networkctl`` prints it (``ether``, ``bridge``,
-            ``loopback``, ...); empty when absent.
-        administrative_state: What systemd-networkd was asked to do with the
-            link -- ``pending``, ``initialized``, ``configuring``,
-            ``configured``, ``unmanaged`` or ``failed``; empty when absent.
-        operational_state: The carrier-level state -- ``routable``,
-            ``enslaved``, ``no-carrier``, ``off``, ...; empty when absent.
-        up: Whether the kernel ``IFF_UP`` flag is set, the state
-            ``link_state`` reconciles.
-        mac: The hardware address as ``bc:24:11:ee:3a:04``; None for a
-            link-less interface.
-        addresses: Every address in ``address/prefixlen`` form.
-        network_file: The ``.network`` file the link matched, which may live
-            under ``/run/systemd/network`` (what netplan writes); None when
-            the interface is unmanaged.
+        index (int | None): The kernel interface index; None when the field is
+            absent.
+        type (str): The link type as ``networkctl`` prints it (``ether``, ``bridge``, ``loopback``,
+            ...); empty when absent.
+        administrative_state (str): What systemd-networkd was asked to do with the
+            link -- ``pending``, ``initialized``, ``configuring``, ``configured``, ``unmanaged`` or ``failed``; empty when
+            absent.
+        operational_state (str): The carrier-level state -- ``routable``, ``enslaved``,
+            ``no-carrier``, ``off``, ...; empty when absent.
+        up (bool): Whether the kernel ``IFF_UP`` flag is set, the state ``link_state``
+            reconciles.
+        mac (str | None): The hardware address as ``bc:24:11:ee:3a:04``; None for a link-less
+            interface.
+        addresses (list[str]): Every address in ``address/prefixlen`` form.
+        network_file (str | None): The ``.network`` file the link matched, which may live
+            under ``/run/systemd/network`` (what netplan writes); None when the interface is unmanaged.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     index: int | None
@@ -540,23 +626,35 @@ class NetworkdLinks:
     **Commands:**
 
     ```bash
-    networkctl list --json=short && for d in /sys/class/net/*; do printf '#reemote-systemd-networkd-link-flags %s %s\n' "${d##*/}" "$(cat "$d/flags" 2>/dev/null)"; done
+        networkctl list --json=short && for d in /sys/class/net/*; do printf '#reemote-systemd-networkd-link-flags %s %s
+    ' "${d##*/}" "$(cat "$d/flags" 2>/dev/null)"; done
     ```
 
     **Returns:**
 
-    ```python
-    dict[str, NetworkdLinkInfo]
-    ```
+    `dict[str, `[`NetworkdLinkInfo`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdLinkInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``--json=short`` emits one compact object whose ``Interfaces`` array carries every field this
+          fact projects; the CLI emits an object, not a bare JSON list
+          (a list-shaped document simply parses as ``{}``). The document's ``RoutingPolicyRules``
+          array is out of scope. Malformed or empty output reads as ``{}`` -- an
+          interface missing from the dict is "unknown to networkctl", which is what
+          ``link_state`` needs to know. Systemd 249 (Ubuntu 22.04) omits both ``Flags`` and
+          ``FlagsString`` from its JSON, so the same shell appends a ``/sys/class/net/<name>/flags`` marker per
+          interface (``&&`` keeps a missing networkctl's exit 127 as the command's
+          status); ``parse`` feeds the marker values into ``_link_is_up`` as the last-resort
+          fallback. : Seam attribute holding a [`NetworkdLinkInfo`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdLinkInfo]-shaped table per name.
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_networkd_links.py``.
+        Transport uses ``run_shell`` transport. On ``SimulatedHost`` it reads the ``networkd_links`` state store,
+          deep-copying simulated values before returning. ``parse`` works by returning
+          ``deepcopy`` results so callers never mutate simulated state, returning ``{}``
+          when input is empty or unmatched.
     """
 
     # ``--json=short`` emits one compact object whose ``Interfaces`` array
@@ -594,12 +692,11 @@ class NetworkdLinks:
     def parse(cls, output: Iterable[str]) -> dict[str, NetworkdLinkInfo]:
         """Project the ``Interfaces`` array onto the public per-link records.
 
-        Marker rows appended by ``COMMAND`` carry each interface's kernel flags
-        from sysfs, the ``IFF_UP`` fallback for a release whose JSON omits both
-        ``Flags`` and ``FlagsString`` (systemd 249). An entry without a usable
-        ``Name`` is skipped; every other field degrades to its documented empty
-        value rather than raising, so one unexpected release cannot lose the
-        whole table. Pure and testable.
+        Marker rows appended by ``COMMAND`` carry each interface's kernel flags from sysfs,
+          the ``IFF_UP`` fallback for a release whose JSON omits both ``Flags`` and ``FlagsString``
+          (systemd 249). An entry without a usable ``Name`` is skipped; every other field
+          degrades to its documented empty value rather than raising, so one unexpected
+          release cannot lose the whole table. Pure and testable.
         """
         json_lines: list[str] = []
         sysfs_flags: dict[str, int] = {}
@@ -653,23 +750,32 @@ class NetworkdConfig:
     **Commands:**
 
     ```bash
-    for f in /etc/systemd/networkd.conf /etc/systemd/networkd.conf.d/*.conf; do test -f "$f" && { printf '#reemote-systemd-networkd-conf %s\n' "$f"; cat -- "$f"; }; done || true
+        for f in /etc/systemd/networkd.conf /etc/systemd/networkd.conf.d/*.conf; do test -f "$f" && { printf '#reemote-systemd-networkd-conf %s
+    ' "$f"; cat -- "$f"; }; done || true
     ```
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        systemd-networkd's own configuration is ``networkd.conf`` plus
+        ``networkd.conf.d/*.conf`` drop-ins -- ``systemd-networkd.service`` drop-ins are
+        systemd's unit-file business and are what
+        [`systemd.dropin`][reemote.modules.systemd.systemd.dropin] manages, and
+        ``/run/systemd/resolve`` belongs to systemd-resolved, a different daemon. Keys
+        are flattened to ``Section.Key`` (``Network.WatchdogSec``, ``Resolve.MDNS``)
+        because the sections are only a namespacing device in this file format, and a
+        single flat mapping is the *effective* answer: drop-ins are read after the main
+        file and an earlier assignment is overwritten, matching networkd's
+        last-one-wins behaviour. Ubuntu's default ``networkd.conf`` comments out every
+        row, so a stock host reads ``{}`` rather than a wall of defaults. A marker
+        prefix is printed before each file's content, followed by its path.
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_networkd_config.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # The proposal's ``NetworkdConfig`` ("reads drop-ins or overrides"), with
@@ -702,9 +808,8 @@ class NetworkdConfig:
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
         """Merge the marker-delimited sections into the effective mapping.
 
-        Files are merged in the order the walk emitted them (main file first,
-        drop-ins sorted), so a later file wins; within a file a later row wins.
-        Pure and testable.
+        Files are merged in the order the walk emitted them (main file first, drop-ins
+          sorted), so a later file wins; within a file a later row wins. Pure and testable.
         """
         config: dict[str, str] = {}
         for _path, _mode, rows in _unit_rows(output, cls.MARKER):
@@ -740,15 +845,17 @@ class NetworkdConfig:
 def _spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool path ``network_unit`` uploads to.
 
-    Same sha1-derived-directory scheme as the other spool-and-install
-    namespaces: the name is a function of the managed path, so it is identical
-    across the two deploy phases (a per-materialization temp name would diverge
-    and trip the determinism guard) while two managed units get two spools, and
-    the elevated install ``rm -rf``s the whole directory so no leftover lands
-    in ``/tmp``. The directory stays world-writable ``/tmp`` because the
-    *unprivileged* scp has to create it; on a multi-tenant host the spool is
-    still a symlink-race exposure (the trade-off every spool-and-install
-    operation here makes).
+    Same sha1-derived-directory scheme as the other spool-and-install namespaces: the
+      name is a function of the managed path, so it is identical across the two deploy
+      phases (a per-materialization temp name would diverge and trip the determinism
+      guard) while two managed units get two spools, and the elevated install ``rm -rf``s
+      the whole directory so no leftover lands in ``/tmp``. The directory stays
+      world-writable ``/tmp`` because the *unprivileged* scp has to create it; on a
+      multi-tenant host the spool is still a symlink-race exposure (the trade-off every
+      spool-and-install operation here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
 
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
@@ -759,16 +866,19 @@ def _spool_path(dest: str) -> str:
 class NetworkdFileUploadCommand(TransferCommand):
     """Spool unit-file content to a ``/tmp`` path on the target.
 
-    The first half of ``network_unit``'s write direction and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like the other namespaces' upload
-    descriptors the content is the text the operation writes (a plain ``str``
-    -- hashable and identical across phases), wrapped in a fresh ``io.BytesIO``
-    only at transfer time. The copy rides as the login user (transfers are
-    unprivileged, so the request's ``sudo`` does not apply), which is why the
-    spool path is world-writable ``/tmp`` and not the root-owned unit directory.
+    The first half of ``network_unit``'s write direction and a *non-shell* descriptor: it
+      copies the content over the connection's scp channel via ``Host.upload_file`` rather than
+      running shell text, so it has no ``shell()`` and its loggable form is the ``__str__``
+      rendering ``command_shell`` falls back to. Like the other namespaces' upload descriptors the
+      content is the text the operation writes (a plain ``str`` -- hashable and
+      identical across phases), wrapped in a fresh ``io.BytesIO`` only at transfer time. The
+      copy rides as the login user (transfers are unprivileged, so the request's ``sudo``
+      does not apply), which is why the spool path is world-writable ``/tmp`` and not the
+      root-owned unit directory.
+
+    Yielded by [`network_unit`][reemote.modules.systemd_networkd.systemd_networkd.network_unit] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the unit-file text the operation writes
@@ -790,16 +900,20 @@ class NetworkdFileUploadCommand(TransferCommand):
 class NetworkdFileInstallCommand(Command):
     """Install the spooled unit file ``0644``, then remove the spool dir.
 
-    The second half of ``network_unit``'s write direction and the elevated one:
-    writing under ``/etc`` needs root, so the request is flagged ``sudo=True``
-    and the whole sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix
-    would elevate only the first command of the ``&&`` chain. The sequence
-    creates the directory (``mkdir -p``: a minimal host has no
-    ``/etc/systemd/network`` yet), copies the spooled content over the target,
-    chmods it ``0644`` (the mode ``systemd.network`` documents for unit files;
-    a ``.link`` file that needs to stay root-only is better managed by
-    ``files.install``) and removes the whole sha1-derived spool directory. All
-    paths are shell-quoted.
+    The second half of ``network_unit``'s write direction and the elevated one: writing under
+      ``/etc`` needs root, so the request is flagged ``sudo=True`` and the whole sequence is
+      wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
+      of the ``&&`` chain. The sequence creates the directory (``mkdir -p``: a minimal host
+      has no ``/etc/systemd/network`` yet), copies the spooled content over the target, chmods it ``0644``
+      (the mode ``systemd.network`` documents for unit files; a ``.link`` file that needs to stay
+      root-only is better managed by [`files.install`][reemote.modules.files.files.install]) and removes the whole sha1-derived spool
+      directory. All paths are shell-quoted.
+
+    Yielded by [`network_unit`][reemote.modules.systemd_networkd.systemd_networkd.network_unit] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where NetworkdFileUploadCommand wrote the content
@@ -823,10 +937,15 @@ class NetworkdFileInstallCommand(Command):
 class NetworkdFileRemoveCommand(Command):
     """``rm -f <path>``: delete a systemd-networkd unit file.
 
-    The removal mutation ``network_unit(present=False)`` yields when
-    ``NetworkdUnitFile`` reports the file present. ``rm -f`` tolerates an
-    absent path, and deleting under ``/etc`` needs root, so flag the request
-    ``sudo=True`` (or ``su=True``). The path is shell-quoted.
+    The removal mutation ``network_unit(present=False)`` yields when [`NetworkdUnitFile`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnitFile] reports the file present. ``rm -f``
+      tolerates an absent path, and deleting under ``/etc`` needs root, so flag the
+      request ``sudo=True`` (or ``su=True``). The path is shell-quoted.
+
+    Yielded by [`network_unit`][reemote.modules.systemd_networkd.systemd_networkd.network_unit] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -839,14 +958,19 @@ class NetworkdFileRemoveCommand(Command):
 class NetworkctlCommand(Command):
     """One ``networkctl <action> [<interface> ...]`` invocation.
 
-    ``action`` is ``up`` or ``down`` (toggle the kernel ``IFF_UP`` flag),
-    ``renew`` (ask for a fresh DHCP lease), ``reconfigure`` (re-apply the
-    matching ``.network``/``.netdev`` to the listed links *without* re-reading
-    the unit files) or ``reload`` (re-read the unit files, then reconfigure the
-    matching interfaces). ``interfaces`` is empty only for ``reload``; every
-    name is shell-quoted, and ``action`` is a ``Literal`` that call sites
-    select from, never user text. The mutating actions need root (networkctl
-    asks the bus for a privileged write), so flag the request ``sudo=True``.
+    ``action`` is ``up`` or ``down`` (toggle the kernel ``IFF_UP`` flag), ``renew`` (ask for a
+      fresh DHCP lease), ``reconfigure`` (re-apply the matching ``.network``/``.netdev`` to the listed
+      links *without* re-reading the unit files) or ``reload`` (re-read the unit files,
+      then reconfigure the matching interfaces). ``interfaces`` is empty only for ``reload``;
+      every name is shell-quoted, and ``action`` is a ``Literal`` that call sites select
+      from, never user text. The mutating actions need root (networkctl asks the bus for
+      a privileged write), so flag the request ``sudo=True``.
+
+    Yielded by [`network_unit`][reemote.modules.systemd_networkd.systemd_networkd.network_unit] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``interfaces``.
     """
 
     action: Literal["up", "down", "renew", "reconfigure", "reload"]
@@ -869,37 +993,40 @@ async def network_unit(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        filename (str): The bare unit filename to manage (``20-eth0.network``,
-            ``10-br0.netdev`` or ``90-lan.link``). A directory component is
-            rejected -- the operation always writes under
-            ``/etc/systemd/network`` -- and the suffix must be one of those
-            three.
+        filename (str): The bare unit filename to manage (``20-eth0.network``, ``10-br0.netdev`` or
+            ``90-lan.link``). A directory component is rejected -- the operation always writes
+            under ``/etc/systemd/network`` -- and the suffix must be one of those three.
         content (str | None, optional): The whole file text, compared against
-            ``NetworkdUnitFile`` byte for byte (so the caller owns the trailing
-            newline). Required when ``present=True``; ignored when it is
-            False. Defaults to None.
-        present (bool, optional): Whether the file should exist. ``False``
-            removes it. Defaults to True.
-        reload (bool, optional): Chain ``networkctl reload`` after a *changed*
-            write or removal of a ``.network``/``.netdev`` file, the step that
-            makes the daemon re-read its units and reconfigure matching
-            links. A ``.link`` write never chains it (systemd-udevd owns those
-            files) and an unchanged file never chains it either. Defaults to
+            [`NetworkdUnitFile`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnitFile] byte for byte (so the caller owns the trailing newline). Required
+            when ``present=True``; ignored when it is False. Defaults to None.
+        present (bool, optional): Whether the file should exist. ``False`` removes it.
+            Defaults to True.
+        reload (bool, optional): Chain ``networkctl reload`` after a *changed* write or removal of
+            a ``.network``/``.netdev`` file, the step that makes the daemon re-read its units and
+            reconfigure matching links. A ``.link`` write never chains it (systemd-udevd
+            owns those files) and an unchanged file never chains it either. Defaults to
             True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + elevated install (+ reload) when the
-            content differs, or a removal (+ reload) when ``present=False``
-            and the file exists.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    networkctl reload
     ```
 
+    The spool transfer + elevated install (+ reload) when the content differs, or a
+      removal (+ reload) when ``present=False`` and the file exists.
+
+    Descriptor types yielded on changes: ``NetworkdFileUploadCommand``, ``NetworkdFileInstallCommand``, ``NetworkdFileRemoveCommand``, ``NetworkctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, systemd_networkd
 
@@ -934,7 +1061,15 @@ async def network_unit(
         )
         ```
 
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_network_unit.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NetworkdUnitFile`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnitFile].
+        Early-return gates skip yielding when ``not present`` or ``content == current`` or ``current is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``NetworkdFileUploadCommand`` then ``NetworkdFileInstallCommand`` then ``NetworkdFileRemoveCommand``
+          then ``NetworkctlCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original adapting the proposal's ``network_unit``. Three
@@ -991,23 +1126,31 @@ async def link_state(
     Args:
         ctx (OpContext): Execution context for the operation.
         interface (str): The interface name as ``networkctl list`` reports it.
-        up (bool, optional): True brings the link up with ``networkctl up``;
-            False takes it down with ``networkctl down``. Note that taking
-            down the interface carrying the connection drops the session.
-            Defaults to True.
+        up (bool, optional): True brings the link up with ``networkctl up``; False takes it
+            down with ``networkctl down``. Note that taking down the interface carrying the
+            connection drops the session. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One ``networkctl up``/``down`` when the kernel flag differs
-            from the request.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
+    ```bash
+    networkctl list
+    networkctl up
+    networkctl down
     ```
 
+    One ``networkctl up``/``down`` when the kernel flag differs from the request.
+
+    Descriptor types yielded on changes: ``NetworkctlCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, systemd_networkd
 
@@ -1030,7 +1173,14 @@ async def link_state(
         )
         ```
 
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_link_state.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NetworkdLinks`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdLinks].
+        Early-return gates skip yielding when ``info['up'] == up`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``NetworkctlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Idempotence reads the kernel flag rather than networkd's
@@ -1068,24 +1218,28 @@ async def reconfigure_links(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        interfaces (tuple[str, ...]): The interfaces to reconfigure; at least
-            one. A tuple, not a list: ``op()`` rejects unhashable arguments.
-        renew (bool, optional): Ask for a fresh DHCP lease
-            (``networkctl renew``) instead of re-applying the unit files
-            (``networkctl reconfigure``). Defaults to False.
+        interfaces (tuple[str, ...]): The interfaces to reconfigure; at least one. A
+            tuple, not a list: ``op()`` rejects unhashable arguments.
+        renew (bool, optional): Ask for a fresh DHCP lease (``networkctl renew``) instead of
+            re-applying the unit files (``networkctl reconfigure``). Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One ``networkctl reconfigure``/``renew`` naming every
-            interface.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```bash
+    networkctl renew
+    networkctl reconfigure
     ```
 
+    One ``networkctl reconfigure``/``renew`` naming every interface.
+
+    Descriptor types yielded on changes: ``NetworkctlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+
     Examples:
+
         ```python
         from reemote import op, systemd_networkd
 
@@ -1107,7 +1261,11 @@ async def reconfigure_links(
         )
         ```
 
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py``.
+    Note: Implementation details
+        Descriptors are constructed in code order (``NetworkctlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Deliberately STATELESS (the ``firewalld.reload`` precedent): there is no
@@ -1137,16 +1295,18 @@ async def reload(
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One ``networkctl reload``.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    networkctl reload
     ```
 
+    One ``networkctl reload``.
+
+    Descriptor types yielded on changes: ``NetworkctlCommand``.
+
     Examples:
+
         ```python
         from reemote import op, systemd_networkd
 
@@ -1156,7 +1316,13 @@ async def reload(
         yield op(systemd_networkd.reload, name="Re-read networkd units", sudo=True)
         ```
 
-        Examples can be found in ``examples/modules/systemd_networkd/systemd_networkd_reload.py``.
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``networkctl reload will run``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``NetworkctlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Deliberately STATELESS (the ``selinux.restorecon`` / ``apt.update`` /

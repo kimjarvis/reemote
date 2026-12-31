@@ -3,8 +3,8 @@
 
 """No-op provisioning wave for the systemd_journald module.
 
-This is the wave form of ``examples/modules/systemd_journald/provision_systemd_journald.py``.
-The ``systemd-journald`` daemon plus the ``journalctl`` and ``systemd-analyze``
+It drives ``systemd-journald`` on Ubuntu and RedHat through the uniform wave
+interface. The ``systemd-journald`` daemon plus the ``journalctl`` and ``systemd-analyze``
 clients the module drives ship inside the baseline ``systemd`` package on Ubuntu
 and RedHat, so there is no supporting package, runtime, tool or daemon to
 install and nothing this wave installed to remove. Both directions are explicit
@@ -15,8 +15,7 @@ never contacted.
 
 The wave exists so systemd_journald has the same uniform provisioning interface
 as every other module's wave and its examples can run the shared workflow. Target
-families are ``Ubuntu`` and ``RedHat``, matching the module example's guard;
-``Alpine`` runs OpenRC and has no systemd, so it is deliberately outside the
+families are ``Ubuntu`` and ``RedHat``; ``Alpine`` runs OpenRC and has no systemd, so it is deliberately outside the
 supported set.
 """
 

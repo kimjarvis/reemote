@@ -3,17 +3,14 @@
 
 # The ``ufw`` module: facts and operations in one source.
 #
-# Everything here is a reemote original (the comprehensive-ufw
-# proposal, answered with the developer's locked decisions). Fact side:
-# ``UfwStatus`` (active flag, logging level and the three default policies
-# from ``ufw status verbose`` -- the standalone
-# ``DefaultPolicy``/``defaults`` fact proposals are folded into this one
-# record, the iptables module's IptablesDefaultPolicies precedent),
-# ``UfwRules`` (the numbered ruleset from ``ufw status numbered``, parsed
-# into structured ``UfwRule`` entries with port/protocol/app/address
-# decomposition, source ports, v6 markers, input/output interfaces, log flags
-# and comments) and ``UfwApplications`` (the installed application profiles from
-# ``ufw app list``). Like every fact they are phase-unaware: their
+# Fact side: ``UfwStatus`` (active flag, logging level and the three default policies
+# from ``ufw status verbose`` -- the standalone ``DefaultPolicy``/``defaults`` facts are
+# folded into this one record, following the iptables module's
+# IptablesDefaultPolicies precedent), ``UfwRules`` (the numbered ruleset from ``ufw
+# status numbered``, parsed into structured ``UfwRule`` entries with
+# port/protocol/app/address decomposition, source ports, v6 markers, input/output
+# interfaces, log flags and comments) and ``UfwApplications`` (the installed application
+# profiles from ``ufw app list``). Like every fact they are phase-unaware: their
 # ``process`` coroutine just gathers the raw value.
 #
 # Privilege note: ``ufw status`` needs root on the target. Every
@@ -63,7 +60,6 @@
 # facts, set ``ctx.changed``/``ctx.reason``, and yield command
 # descriptors; they never touch the host directly.
 
-
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -80,11 +76,10 @@ from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 class _ReadDenied:
     """Sentinel type: a root read the login user could not make.
 
-    Answered both by a refusal (the login user and the in-shell
-    ``sudo -n`` retry were denied) and by an escalation tier with no
-    usable tool at all -- in both cases the state is not observable
-    from where the fact stands, and the caller decides what that reads
-    as.
+    Answered both by a refusal (the login user and the in-shell ``sudo -n`` retry were
+      denied) and by an escalation tier with no usable tool at all -- in both cases the
+      state is not observable from where the fact stands, and the caller decides what
+      that reads as.
     """
 
 
@@ -128,14 +123,16 @@ _PROBE_TOOL_MISSING = (
 def _root_read_shell(command: str) -> str:
     """Wrap a root-read command with the cheap passwordless ``sudo -n`` tier.
 
-    The first tier still runs as the login user, so a root login or a
-    NOPASSWD sudoers rule answers in one round trip without ever
-    touching the elevation layer (facts stay side-effect free and
-    prompt-free). Nothing is masked: the denial text and the exit
-    status survive for ``_root_read`` to classify, and a missing binary
-    is no longer hidden behind ``|| true``. A host with no ``sudo`` at
-    all fails this tier with exit 127, which ``_root_read`` reads as a
-    denial so the elevated tier can pick the host's own tool.
+    The first tier still runs as the login user, so a root login or a NOPASSWD sudoers
+      rule answers in one round trip without ever touching the elevation layer (facts
+      stay side-effect free and prompt-free). Nothing is masked: the denial text and the
+      exit status survive for ``_root_read`` to classify, and a missing binary is no longer
+      hidden behind ``|| true``. A host with no ``sudo`` at all fails this tier with exit
+      127, which ``_root_read`` reads as a denial so the elevated tier can pick the host's own
+      tool.
+
+    Args:
+        command (str): The ``command`` parameter.
     """
     return f"{command} || {_PROBE_TOOL} -n {command}"
 
@@ -143,9 +140,12 @@ def _root_read_shell(command: str) -> str:
 def _drop_probe_tool_noise(text: str) -> str:
     """The lowercased failure text with the probe tool's own complaint removed.
 
-    Returned unchanged when the tool did not complain, so a caller tells
-    "the retry tier could not run at all" from "the target binary is
-    missing" by comparing the two.
+    Returned unchanged when the tool did not complain, so a caller tells "the retry
+      tier could not run at all" from "the target binary is missing" by comparing the
+      two.
+
+    Args:
+        text (str): The ``text`` parameter.
     """
     kept = [
         line
@@ -158,17 +158,22 @@ def _drop_probe_tool_noise(text: str) -> str:
 async def _root_read(host: Host, command: str) -> str | _ReadDenied:
     """Run one root-read probe over the raw transport and classify it.
 
-    A missing ufw surfaces as ``CommandNotFoundError`` (either tier
-    reports the absence as ``command not found``), and a denial --
-    permission error or ``sudo -n`` asking for a password -- surfaces as
-    the ``_DENIED`` sentinel, which the fact's ``process`` turns into
-    one elevated re-read through ``run_shell_privileged``. Every other
-    outcome, including the legitimate ``Status: inactive`` print of a
-    disabled firewall, returns the stdout for the fact's parser. A host
-    shipping no ``sudo`` makes the retry tier itself fail with 127;
-    that is a missing *escalation tool*, not a missing target binary,
-    so it also reads as ``_DENIED`` and the elevated re-read picks the
-    host's own tool (issue #78).
+    A missing ufw surfaces as ``CommandNotFoundError`` (either tier reports the absence as ``command not found``),
+      and a denial -- permission error or ``sudo -n`` asking for a password -- surfaces as
+      the ``_DENIED`` sentinel, which the fact's ``process`` turns into one elevated re-read
+      through ``run_shell_privileged``. Every other outcome, including the legitimate ``Status: inactive`` print of a
+      disabled firewall, returns the stdout for the fact's parser. A host shipping no
+      ``sudo`` makes the retry tier itself fail with 127; that is a missing *escalation
+      tool*, not a missing target binary, so it also reads as ``_DENIED`` and the elevated
+      re-read picks the host's own tool.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
     """
     shell = _root_read_shell(command)
     result = await host.run_shell_result(shell)
@@ -193,11 +198,14 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
 def _seam_denied(host: Host, privileged: bool) -> bool:
     """Whether the SimulatedHost seam should answer the denial sentinel.
 
-    The ``firewall_reads_denied`` field models a login that can read the
-    firewall state neither directly nor through passwordless sudo; only
-    the unprivileged tier honours it, so the elevated re-read of the
-    same seam succeeds offline exactly as ``run_shell_privileged`` does
-    over SSH.
+    The ``firewall_reads_denied`` field models a login that can read the firewall state neither directly
+      nor through passwordless sudo; only the unprivileged tier honours it, so the
+      elevated re-read of the same seam succeeds offline exactly as ``run_shell_privileged`` does over
+      SSH.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        privileged (bool): The ``privileged`` parameter.
     """
     return not privileged and bool(getattr(host, "firewall_reads_denied", False))
 
@@ -224,7 +232,11 @@ _ATTRIB_PATTERN = re.compile(r"\s+\((log(?:-all)?(?:, out)?|out)\)$")
 
 
 def _looks_like_address(token: str) -> bool:
-    """Whether a location token is an address/CIDR rather than a word."""
+    """Whether a location token is an address/CIDR rather than a word.
+
+    Args:
+        token (str): The ``token`` parameter.
+    """
     return bool(_ADDR_PATTERN.fullmatch(token)) and any(
         char in token for char in "0123456789:"
     )
@@ -233,12 +245,14 @@ def _looks_like_address(token: str) -> bool:
 def _parse_location(text: str) -> dict[str, str | bool]:
     """Decompose one To/From column into its parts. Pure and testable.
 
-    ufw builds each column as ``[address] [port|app][/protocol] [(v6)]
-    [on interface]`` (the backend_iptables ``get_status`` format): the
-    interface suffix comes last, then the v6 marker, then the protocol
-    suffix. An ``Anywhere/tcp`` column is a protocol-only rule -- the
-    ``/proto`` suffix is stripped before the address/port split, while a
-    CIDR's ``/24`` (all digits) stays part of the address.
+    ufw builds each column as ``[address] [port|app][/protocol] [(v6)] [on interface]`` (the backend_iptables ``get_status`` format): the
+      interface suffix comes last, then the v6 marker, then the protocol suffix. An
+      ``Anywhere/tcp`` column is a protocol-only rule -- the ``/proto`` suffix is stripped before
+      the address/port split, while a CIDR's ``/24`` (all digits) stays part of the
+      address.
+
+    Args:
+        text (str): The ``text`` parameter.
     """
     text = text.strip()
     interface = ""
@@ -273,15 +287,17 @@ def _parse_location(text: str) -> dict[str, str | bool]:
 
 
 def _parse_rule_line(line: str) -> "UfwRule | None":
-    """Parse one ``ufw status numbered`` row into a ``UfwRule``. Pure.
+    """Parse one ``ufw status numbered`` row into a [`UfwRule`][reemote.modules.ufw.ufw.UfwRule]. Pure.
 
-    Returns None for every non-rule line (the status header, the
-    To/Action/From table header, blank lines). The comment is split off
-    first (``" # "``), then the action words anchor the column split, then
-    the trailing ``(log)``/ ``(log-all)``/ ``(out)`` attribute group is
-    stripped from the From column before both locations are decomposed.
-    ``log-all`` reads as ``log=True`` -- the fact records that the rule
-    logs, not which log type (the rule operation only sets ``log``).
+    Returns None for every non-rule line (the status header, the To/Action/From table
+      header, blank lines). The comment is split off first (``" # "``), then the action
+      words anchor the column split, then the trailing ``(log)``/ ``(log-all)``/ ``(out)``
+      attribute group is stripped from the From column before both locations are
+      decomposed. ``log-all`` reads as ``log=True`` -- the fact records that the rule logs, not
+      which log type (the rule operation only sets ``log``).
+
+    Args:
+        line (str): The ``line`` parameter.
     """
     match = _RULE_LINE_PATTERN.match(line)
     if not match:
@@ -346,22 +362,25 @@ _TUPLE_COMMENT_PATTERN = re.compile(r"[0-9a-f]+")
 
 
 def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
-    """Parse one ``### tuple ###`` user.rules line into a ``UfwRule``. Pure.
+    """Parse one ``### tuple ###`` user.rules line into a [`UfwRule`][reemote.modules.ufw.ufw.UfwRule]. Pure.
 
-    Returns None for a token shape the numbered listing does not model
-    (an unknown direction, an unparsable comment hex, more trailing fields
-    than the profile spelling ufw writes). The addresses normalize through
-    ``_normalize_addr``, so a v4 row's ``0.0.0.0/0`` and a v6 row's ``::/0``
-    both read ``Anywhere`` exactly as the ``ufw status`` columns do; ``v6``
-    comes from the file the line was read from, not the address spellings.
+    Returns None for a token shape the numbered listing does not model (an unknown
+      direction, an unparsable comment hex, more trailing fields than the profile
+      spelling ufw writes). The addresses normalize through ``_normalize_addr``, so a v4 row's
+      ``0.0.0.0/0`` and a v6 row's ``::/0`` both read ``Anywhere`` exactly as the ``ufw status`` columns
+      do; ``v6`` comes from the file the line was read from, not the address spellings.
 
-    A profile row gives up the fields the listing hides with it: ufw's
-    non-verbose status prints ``<dapp>`` where the port would go (and
-    ``<sapp>`` likewise on the From side) and suppresses the ``/proto``
-    suffix for the whole rule, so an app tuple reads ``app`` with an empty
-    ``port``, ``from_port`` and ``protocol``. That keeps the stored file and
-    the numbered listing two spellings of one rule -- which is what the
-    rule operation matches against and what the ``ufw_rules`` seam stores.
+    A profile row gives up the fields the listing hides with it: ufw's non-verbose
+      status prints ``<dapp>`` where the port would go (and ``<sapp>`` likewise on the From
+      side) and suppresses the ``/proto`` suffix for the whole rule, so an app tuple reads
+      ``app`` with an empty ``port``, ``from_port`` and ``protocol``. That keeps the stored file and
+      the numbered listing two spellings of one rule -- which is what the rule operation
+      matches against and what the ``ufw_rules`` seam stores.
+
+    Args:
+        line (str): The ``line`` parameter.
+        v6 (bool): The ``v6`` parameter.
+        number (int): The ``number`` parameter.
     """
     match = _TUPLE_PATTERN.match(line.strip())
     if not match:
@@ -463,11 +482,13 @@ def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
 def _rule_to_tuple_line(rule: "UfwRule") -> str:
     """Render a rule entry as the ``### tuple ###`` line ufw stores.
 
-    The inverse of ``_parse_tuple_line`` for the fields the rule
-    operation sets (an application profile has a separate tuple spelling);
-    the any-address renders ``0.0.0.0/0`` or ``::/0`` like the v4/v6 files
-    do, and a comment hex-encodes the way ufw's own writer does. It pins
-    the tuple-line grammar as the exact inverse of the parser.
+    The inverse of ``_parse_tuple_line`` for the fields the rule operation sets (an application
+      profile has a separate tuple spelling); the any-address renders ``0.0.0.0/0`` or ``::/0``
+      like the v4/v6 files do, and a comment hex-encodes the way ufw's own writer does.
+      It pins the tuple-line grammar as the exact inverse of the parser.
+
+    Args:
+        rule ('UfwRule'): The ``rule`` parameter.
     """
     protocol = rule["protocol"] or "any"
     port = rule["port"] or "any"
@@ -522,21 +543,32 @@ _KEY_FIELDS = (
 
 
 def _rule_key(rule: "UfwRule") -> dict[str, Any]:
-    """Project a parsed rule onto its identity fields. Pure."""
+    """Project a parsed rule onto its identity fields. Pure.
+
+    Args:
+        rule ('UfwRule'): The ``rule`` parameter.
+    """
     return {field: rule.get(field, "") for field in _KEY_FIELDS}  # type: ignore[literal-required]
 
 
 def _copy_rule(rule: "UfwRule") -> "UfwRule":
-    """Copy one rule entry (flat str/int/bool values)."""
+    """Copy one rule entry (flat str/int/bool values).
+
+    Args:
+        rule ('UfwRule'): The ``rule`` parameter.
+    """
     return dict(rule)  # type: ignore[return-value]
 
 
 def _normalize_port(port: int | str | tuple[int | str, ...] | None) -> str:
     """Render a port argument as ufw's port token ("" when absent).
 
-    A tuple becomes one comma multiport (``(80, 443)`` -> ``"80,443"``);
-    a range is the colon string form (``"8000:8010"``). ufw prints the
-    token back verbatim, so no sorting or expansion happens here.
+    A tuple becomes one comma multiport (``(80, 443)`` -> ``"80,443"``); a range is the colon
+      string form (``"8000:8010"``). ufw prints the token back verbatim, so no sorting or
+      expansion happens here.
+
+    Args:
+        port (int | str | tuple[int | str, ...] | None): The ``port`` parameter.
     """
     if port is None:
         return ""
@@ -548,9 +580,12 @@ def _normalize_port(port: int | str | tuple[int | str, ...] | None) -> str:
 def _normalize_addr(value: str | None) -> str:
     """Normalize an address argument to the column form ufw prints.
 
-    None/``any``/``0.0.0.0/0``/``::/0`` all read as ``Anywhere`` -- the
-    any-address column text -- so a desired rule compares equal to the
-    parsed row regardless of which spelling the deploy used.
+    None/``any``/``0.0.0.0/0``/``::/0`` all read as ``Anywhere`` -- the any-address column text --
+      so a desired rule compares equal to the parsed row regardless of which spelling
+      the deploy used.
+
+    Args:
+        value (str | None): The ``value`` parameter.
     """
     if value is None or value in ("any", "Anywhere", "0.0.0.0/0", "::/0"):
         return "Anywhere"
@@ -558,7 +593,12 @@ def _normalize_addr(value: str | None) -> str:
 
 
 def _is_v6(from_ip: str | None, to_ip: str | None) -> bool:
-    """Whether a rule spec addresses IPv6 (a colon in either address)."""
+    """Whether a rule spec addresses IPv6 (a colon in either address).
+
+    Args:
+        from_ip (str | None): The ``from_ip`` parameter.
+        to_ip (str | None): The ``to_ip`` parameter.
+    """
     return ":" in (from_ip or "") or ":" in (to_ip or "")
 
 
@@ -566,22 +606,33 @@ def _is_v6(from_ip: str | None, to_ip: str | None) -> bool:
 
 
 class UfwStatusInfo(TypedDict):
-    """
+    """``UfwStatusInfo`` response fields.
+
+    Returned by [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus].
+
     Attributes:
-        active: Whether ``ufw status verbose`` reported ``Status:
-            active``; False for an inactive firewall, a missing binary
-            or an unprivileged read.
-        logging: The logging level word (``off``, ``low``, ``medium``,
-            ``high``, ``full`` or ``unknown`` when ufw cannot read its
-            loglevel); ``""`` when inactive or unreadable.
-        default_incoming: The default incoming policy (``deny``,
-            ``allow`` or ``reject``); ``""`` when inactive or
-            unreadable.
-        default_outgoing: The default outgoing policy; ``""`` when
-            inactive or unreadable.
-        default_routed: The default routed (forwarded) policy
-            (``disabled``, ``deny``, ``allow`` or ``reject``); ``""``
-            when inactive or unprinted.
+        active (bool): Whether ``ufw status verbose`` reported ``Status: active``; False for an inactive
+            firewall, a missing binary or an unprivileged read.
+        logging (str): The logging level word (``off``, ``low``, ``medium``, ``high``,
+            ``full`` or ``unknown`` when ufw cannot read its loglevel); ``""`` when inactive
+            or unreadable.
+        default_incoming (str): The default incoming policy (``deny``, ``allow`` or
+            ``reject``); ``""`` when inactive or unreadable.
+        default_outgoing (str): The default outgoing policy; ``""`` when inactive
+            or unreadable.
+        default_routed (str): The default routed (forwarded) policy (``disabled``,
+            ``deny``, ``allow`` or ``reject``); ``""`` when inactive or unprinted.
+
+    Note: Implementation details
+        The single record [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus] returns. An inactive ufw prints only ``Status: inactive`` --
+          every other field keeps its empty default, which is real state (the module
+          header's privilege note covers denied reads and missing binaries).
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The single record ``UfwStatus`` returns. An inactive ufw prints
@@ -607,19 +658,26 @@ class UfwStatus:
 
     **Returns:**
 
-    ```python
-    UfwStatusInfo
-    ```
+    [`UfwStatusInfo`][reemote.modules.ufw.ufw.UfwStatusInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The ``New profiles:`` line and the rule table the verbose listing also prints are
+          ignored -- [`UfwRules`][reemote.modules.ufw.ufw.UfwRules] answers the ruleset with rule numbers. The read is two-tier
+          (the module header's privilege note): the in-shell passwordless ``sudo -n`` retry,
+          then an elevated re-read on a denial; a missing ufw raises ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``ufw_status`` field stores the whole record; an
+          unseeded host reads the inactive/empty record. The ``firewall_reads_denied`` field makes the
+          unprivileged tier answer the denial sentinel; the elevated re-read then
+          returns to the seam for the answer.
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/ufw/ufw_ufw_status.py``.
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the Status/DefaultPolicy/defaults proposals
@@ -645,7 +703,9 @@ class UfwStatus:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> UfwStatusInfo:
-        """Parse the verbose status header lines into the record. Pure."""
+        """Parse the verbose status header lines into the record. Pure.
+
+        """
         info = UfwStatusInfo(
             active=False,
             logging="",
@@ -712,37 +772,49 @@ class UfwStatus:
 
 
 class UfwRule(TypedDict):
-    """
+    """``UfwRule`` response fields.
+
+    Returned by [`UfwRules`][reemote.modules.ufw.ufw.UfwRules].
+
     Attributes:
-        number: The 1-based rule number (the ``[ N]`` column of ``ufw
-            status numbered``).
-        action: The verdict word (``ALLOW``, ``DENY``, ``REJECT`` or
-            ``LIMIT``).
-        direction: The direction word (``IN``, ``OUT`` or ``FWD`` for a
-            route rule).
-        log: Whether the rule logs (the trailing ``(log)``/``(log-all)``
-            attribute).
-        v6: Whether the row is the IPv6 family member (the ``(v6)``
-            marker on either column).
-        to_addr: The destination address/CIDR (``Anywhere`` when the
-            rule targets any address).
-        port: The destination port token (``22``, ``80,443``,
-            ``8000:8010``); ``""`` when the rule names no port.
-        protocol: The protocol suffix (``tcp``/``udp``); ``""`` when the
-            rule covers both.
-        app: The application profile name (``Nginx Full``); ``""`` when
-            the rule is not profile-based.
-        from_addr: The source address/CIDR (``Anywhere`` when the rule
-            accepts any source).
-        from_port: The source port token (``1024``, ``1024:65535``,
-            ``80,443``); ``""`` when the rule names no source port.
-        interface: The incoming interface for a route rule, or the
-            bound interface for an ordinary in/out rule; ``""`` when
-            unbound.
-        interface_out: The outgoing interface for a route rule; ``""``
-            for ordinary rules and route rules without an output binding.
-        comment: The rule comment (the trailing ``# ...`` text); ``""``
-            when uncommented.
+        number (int): The 1-based rule number (the ``[ N]`` column of ``ufw status numbered``).
+        action (str): The verdict word (``ALLOW``, ``DENY``, ``REJECT`` or ``LIMIT``).
+        direction (str): The direction word (``IN``, ``OUT`` or ``FWD`` for a route
+            rule).
+        log (bool): Whether the rule logs (the trailing ``(log)``/``(log-all)`` attribute).
+        v6 (bool): Whether the row is the IPv6 family member (the ``(v6)`` marker on
+            either column).
+        to_addr (str): The destination address/CIDR (``Anywhere`` when the rule targets
+            any address).
+        port (str): The destination port token (``22``, ``80,443``, ``8000:8010``); ``""``
+            when the rule names no port.
+        protocol (str): The protocol suffix (``tcp``/``udp``); ``""`` when the rule
+            covers both.
+        app (str): The application profile name (``Nginx Full``); ``""`` when the rule is
+            not profile-based.
+        from_addr (str): The source address/CIDR (``Anywhere`` when the rule accepts any
+            source).
+        from_port (str): The source port token (``1024``, ``1024:65535``, ``80,443``); ``""``
+            when the rule names no source port.
+        interface (str): The incoming interface for a route rule, or the bound
+            interface for an ordinary in/out rule; ``""`` when unbound.
+        interface_out (str): The outgoing interface for a route rule; ``""`` for
+            ordinary rules and route rules without an output binding.
+        comment (str): The rule comment (the trailing ``# ...`` text); ``""`` when
+            uncommented.
+
+    Note: Implementation details
+        One parsed numbered row ([`UfwRules`][reemote.modules.ufw.ufw.UfwRules]' entry). Every field is always present with
+          an empty default so entries stay uniformly shaped and JSON-serializable. The
+          To column is decomposed into to_addr/port/protocol/app; the From column
+          contributes from_addr and from_port. Route rules report their input interface
+          under From and their output interface under To.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One parsed numbered row (``UfwRules``' entry). Every field is
@@ -780,19 +852,42 @@ class UfwRules:
 
     **Returns:**
 
-    ```python
-    list[UfwRule]
-    ```
+    `list[`[`UfwRule`][reemote.modules.ufw.ufw.UfwRule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The numbered form is used rather than the verbose one because it keeps
+          application profiles collapsed to one row per rule and carries the numbers
+          deletes and inserts address. An ACTIVE firewall answers that listing; an
+          inactive one prints only ``Status: inactive`` while its stored rules keep living as the
+          ``### tuple ###`` lines of the v4 and v6 user.rules files -- under /etc/ufw on the
+          Debian/Ubuntu build and under /var/lib/ufw on the RHEL-family EPEL build
+          (`rpm -qc ufw` answers /var/lib/ufw/user.rules there) -- which is exactly the state
+          a demo builds while the firewall is down, so the fact follows the listing with
+          the file read whenever the status comes back inactive. The files need root
+          (0640); the same two-tier privilege note as every other ufw fact applies. The
+          numbered read still runs first: a missing ufw must raise ``CommandNotFoundError`` rather than
+          read "no files". Both roots are named in one listing because a host carries
+          exactly one of them, so no rule is reported twice, and grep keeps the argument
+          order -- v4 before v6 -- that the numbered listing prints. The paths are
+          walked one at a time because grep exits 2 when any named file is absent, and a
+          root read that fails is classified as a denial: filtering on ``-f`` first
+          keeps an absent package layout a plain skip while a present-but-unreadable
+          file (the Debian 0640 rulesets) still fails the tier into the retry. A
+          file-less failure (neither root present) reads the empty ruleset, matching the
+          empty listing an inactive ufw prints there.
+        SimulatedHost seam note: the ``ufw_rules`` field stores the entry list in numbered
+          order and is the single ruleset source -- it backs both the active numbered
+          listing and the inactive fallback (which reads the same field back, never an
+          unseedable file read). The ``firewall_reads_denied`` field makes the unprivileged tier answer
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/ufw/ufw_ufw_rules.py``.
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the Rules proposal): every ``[ N]`` row of
@@ -855,7 +950,9 @@ class UfwRules:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[UfwRule]:
-        """Parse numbered status rows into rule entries. Pure and total."""
+        """Parse numbered status rows into rule entries. Pure and total.
+
+        """
         rules = []
         for line in output:
             rule = _parse_rule_line(line)
@@ -867,10 +964,9 @@ class UfwRules:
     def parse_files(cls, output: Iterable[str]) -> list[UfwRule]:
         """Parse ``grep -H``'d ``### tuple ###`` lines into rule entries.
 
-        Pure and total: every other line, and every token shape the
-        numbered listing does not model, is skipped. The v4 file's rows
-        number first, then the v6 file's, mirroring how ``ufw status
-        numbered`` prints the twins after the v4 section.
+        Pure and total: every other line, and every token shape the numbered listing does
+          not model, is skipped. The v4 file's rows number first, then the v6 file's,
+          mirroring how ``ufw status numbered`` prints the twins after the v4 section.
         """
         rules: list[UfwRule] = []
         for line in output:
@@ -954,19 +1050,25 @@ class UfwApplications:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        These are the names ``ufw.rule(app=...)`` references. A host with no profiles prints just
+          the header and reads []. The read is two-tier (the module header's privilege
+          note): the in-shell passwordless ``sudo -n`` retry, then an elevated re-read on a
+          denial; a missing ufw raises ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``ufw_applications`` field stores the name list; an unseeded
+          host reads []. The ``firewall_reads_denied`` field makes the unprivileged tier answer the denial
+          sentinel; the elevated re-read then returns to the seam for the answer.
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/ufw/ufw_ufw_applications.py``.
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the Applications/app_profiles proposal): the
@@ -990,7 +1092,9 @@ class UfwApplications:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Keep the profile names under the header, stripped. Pure."""
+        """Keep the profile names under the header, stripped. Pure.
+
+        """
         names = []
         for line in output:
             name = line.strip()
@@ -1048,10 +1152,15 @@ class UfwApplications:
 class UfwStateCommand(Command):
     """``ufw --force enable`` / ``ufw disable``: toggle the firewall.
 
-    The descriptor ``ufw.state`` yields. ``--force`` on enable skips the
-    interactive "may disrupt existing ssh connections" prompt; disable
-    never prompts. Enabling also makes ufw start on boot (ufw manages its
-    own service enablement).
+    The descriptor [`ufw.state`][reemote.modules.ufw.ufw.state] yields. ``--force`` on enable skips the interactive "may
+      disrupt existing ssh connections" prompt; disable never prompts. Enabling also
+      makes ufw start on boot (ufw manages its own service enablement).
+
+    Yielded by [`state`][reemote.modules.ufw.ufw.state] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``enabled``.
     """
 
     enabled: bool = True
@@ -1069,20 +1178,23 @@ async def state(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        enabled (bool, optional): Whether the firewall should be active
-            (and start on boot). Defaults to True.
+        enabled (bool, optional): Whether the firewall should be active (and start
+            on boot). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ufw state commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated ufw state commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``UfwStateCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, ufw
 
@@ -1102,7 +1214,12 @@ async def state(
         )
         ```
 
-        Examples can be found in ``examples/modules/ufw/ufw_state.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus].
+        Descriptors are constructed in code order (``UfwStateCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the state/enable/disable proposals): idempotent
@@ -1132,9 +1249,14 @@ async def state(
 class UfwDefaultPolicyCommand(Command):
     """``ufw default <policy> <direction>``: set one default policy.
 
-    The descriptor ``ufw.default_policy`` yields. The policy and
-    direction words are validated by the operation before the descriptor
-    is built, and ``shlex``-quoted here.
+    The descriptor [`ufw.default_policy`][reemote.modules.ufw.ufw.default_policy] yields. The policy and direction words are validated by the
+      operation before the descriptor is built, and ``shlex``-quoted here.
+
+    Yielded by [`default_policy`][reemote.modules.ufw.ufw.default_policy] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``policy``, ``direction``.
     """
 
     policy: str
@@ -1156,23 +1278,26 @@ async def default_policy(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        direction (str, optional): Which default policy to manage:
-            ``incoming``, ``outgoing`` or ``routed``. Defaults to
-            "incoming".
-        policy (str, optional): The fallback verdict: ``allow``, ``deny``
-            or ``reject``. Defaults to "deny".
+        direction (str, optional): Which default policy to manage: ``incoming``, ``outgoing``
+            or ``routed``. Defaults to 'incoming'.
+        policy (str, optional): The fallback verdict: ``allow``, ``deny`` or ``reject``.
+            Defaults to 'deny'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ufw default-policy commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated ufw default-policy commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``UfwDefaultPolicyCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, ufw
 
@@ -1204,7 +1329,12 @@ async def default_policy(
         )
         ```
 
-        Examples can be found in ``examples/modules/ufw/ufw_default_policy.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus].
+        Descriptors are constructed in code order (``UfwDefaultPolicyCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the default/default_policy proposals):
@@ -1237,9 +1367,14 @@ async def default_policy(
 class UfwLoggingCommand(Command):
     """``ufw logging <level>``: set the logging level.
 
-    The descriptor ``ufw.logging`` yields. ``level`` is the validated
-    word (``off``, ``on``, ``low``, ``medium``, ``high`` or ``full``),
-    ``shlex``-quoted.
+    The descriptor [`ufw.logging`][reemote.modules.ufw.ufw.logging] yields. ``level`` is the validated word (``off``, ``on``,
+      ``low``, ``medium``, ``high`` or ``full``), ``shlex``-quoted.
+
+    Yielded by [`logging`][reemote.modules.ufw.ufw.logging] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``level``.
     """
 
     level: str
@@ -1257,22 +1392,26 @@ async def logging(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        level (str, optional): The logging level: ``off``, ``on``,
-            ``low``, ``medium``, ``high`` or ``full``. ``on`` enables
-            logging at the current level (``low`` when currently off),
-            mirroring ufw's own semantics. Defaults to "low".
+        level (str, optional): The logging level: ``off``, ``on``, ``low``,
+            ``medium``, ``high`` or ``full``. ``on`` enables logging at the current level
+            (``low`` when currently off), mirroring ufw's own semantics. Defaults to
+            'low'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ufw logging commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated ufw logging commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``UfwLoggingCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, ufw
 
@@ -1292,7 +1431,12 @@ async def logging(
         )
         ```
 
-        Examples can be found in ``examples/modules/ufw/ufw_logging.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus].
+        Descriptors are constructed in code order (``UfwLoggingCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the logging proposal): idempotent on the
@@ -1329,9 +1473,13 @@ async def logging(
 class UfwResetCommand(Command):
     """``ufw --force reset``: reset to installation defaults.
 
-    The descriptor ``ufw.reset`` yields. ``--force`` skips the interactive
-    confirmation. The real command backs up the current rules, deletes
-    every user rule and disables the firewall.
+    The descriptor [`ufw.reset`][reemote.modules.ufw.ufw.reset] yields. ``--force`` skips the interactive confirmation. The
+      real command backs up the current rules, deletes every user rule and disables the
+      firewall.
+
+    Yielded by [`reset`][reemote.modules.ufw.ufw.reset] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
     """
 
     def shell(self) -> str:
@@ -1348,16 +1496,18 @@ async def reset(
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The reset command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    None
+    ```bash
+    ufw --force reset
     ```
 
+    The reset command, always (the operation is stateless).
+
+    Descriptor types yielded on changes: ``UfwResetCommand``.
+
     Examples:
+
         ```python
         from reemote import op, ufw
 
@@ -1371,7 +1521,13 @@ async def reset(
         )
         ```
 
-        Examples can be found in ``examples/modules/ufw/ufw_reset.py``.
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``ufw will be reset to installation defaults (all rules deleted)``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``UfwResetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the reset proposal): deliberately STATELESS
@@ -1395,18 +1551,22 @@ async def reset(
 class UfwRuleCommand(Command):
     """``ufw [route] allow|deny|reject|limit ...``: one rule change.
 
-    The descriptor ``ufw.rule`` yields. ``present=False`` renders
-    ``ufw delete <action> <spec>`` -- ufw's delete grammar is the add
-    form with the verb (there is no ``--force`` for delete, and no
-    ``comment`` clause: the spec matches on every other field and
-    removes the stored comment with the rule; ``log`` stays in the spec
-    because ufw keys logged rules separately, so a delete without it
-    never matches a logged rule; a ``route`` rule renders
-    ``ufw route delete <action> <spec>``); ``present=True`` renders the
-    add form, with ``insert N`` when a position is requested. Every
-    field is a normalized hashable string the operation built: ``port``
-    and ``from_port`` are joined tokens, empty strings mean "unset", and
-    user-supplied words are ``shlex``-quoted at render time.
+    The descriptor [`ufw.rule`][reemote.modules.ufw.ufw.rule] yields. ``present=False`` renders ``ufw delete <action> <spec>`` -- ufw's delete grammar is
+      the add form with the verb (there is no ``--force`` for delete, and no ``comment`` clause:
+      the spec matches on every other field and removes the stored comment with the
+      rule; ``log`` stays in the spec because ufw keys logged rules separately, so a
+      delete without it never matches a logged rule; a ``route`` rule renders ``ufw route delete <action> <spec>``);
+      ``present=True`` renders the add form, with ``insert N`` when a position is requested. Every
+      field is a normalized hashable string the operation built: ``port`` and ``from_port``
+      are joined tokens, empty strings mean "unset", and user-supplied words are
+      ``shlex``-quoted at render time.
+
+    Yielded by [`rule`][reemote.modules.ufw.ufw.rule] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``direction``, ``route``, ``port``, ``protocol``, ``app``, ``from_ip``,
+      ``to_ip``, ``interface``, ``log``, ``comment``, ``insert``, ``present``, ``from_port``, ``interface_out``.
     """
 
     action: str = "allow"
@@ -1501,9 +1661,12 @@ class UfwRuleCommand(Command):
 def _command_rule_key(cmd: UfwRuleCommand) -> dict[str, Any]:
     """Project a rule descriptor onto the identity fields. Pure.
 
-    The SimulatedHost delete mutator matches stored rows through this
-    projection so the simulation deletes exactly what the operation
-    matched (the ``_rule_key`` counterpart for the command side).
+    The SimulatedHost delete mutator matches stored rows through this projection so
+      the simulation deletes exactly what the operation matched (the ``_rule_key`` counterpart
+      for the command side).
+
+    Args:
+        cmd (UfwRuleCommand): The ``cmd`` parameter.
     """
     return {
         "action": cmd.action.upper(),
@@ -1545,57 +1708,62 @@ async def rule(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        port (int | str | tuple[int | str, ...] | None, optional): The
-            destination port: a single port (``22``), a colon range
-            (``"8000:8010"``) or a tuple multiport (``(80, 443)``).
-            Multiports and ranges require ``protocol``. Defaults to None.
-        protocol (str | None, optional): The protocol, ``tcp`` or ``udp``;
-            None covers both. Defaults to None.
-        action (str, optional): The verdict: ``allow``, ``deny``,
-            ``reject`` or ``limit`` (rate limiting). Defaults to "allow".
-        present (bool, optional): Whether the rule should exist.
-            Defaults to True.
-        direction (str, optional): Traffic direction, ``in`` or ``out``.
-            Defaults to "in".
-        route (bool, optional): Whether this is a routed (forwarded)
-            traffic rule (``ufw route ...``). Defaults to False.
-        from_ip (str | None, optional): Source address/CIDR restriction;
-            None means any source. Defaults to None.
-        to_ip (str | None, optional): Destination address/CIDR
-            restriction; None means any destination. Defaults to None.
-        app (str | None, optional): An application profile name (e.g.
-            ``"Nginx Full"``) instead of a port; mutually exclusive with
-            ``port``, ``from_port`` and ``protocol``. Defaults to None.
-        interface (str | None, optional): Bind the rule to an interface.
-            For route rules this is the incoming interface; for ordinary
-            rules it follows ``direction``. Defaults to None.
-        log (bool, optional): Whether matched packets are logged.
-            Defaults to False.
-        comment (str | None, optional): Rule comment -- the reliable
-            auditing marker, shown by ``ufw status``. Defaults to None.
-        insert (int | None, optional): The 1-based position to insert a
-            new rule at; an existing rule is never repositioned, and
-            deletion ignores it. Defaults to None.
-        from_port (int | str | tuple[int | str, ...] | None, optional): The
-            source port: a single port, colon range or tuple multiport.
-            Multiports and ranges require ``protocol``. Defaults to None.
-        interface_in (str | None, optional): Explicit incoming interface
-            for a route rule; mutually exclusive with ``interface``.
+        port (int | str | tuple[int | str, ...] | None, optional): The destination
+            port: a single port (``22``), a colon range (``"8000:8010"``) or a tuple multiport
+            (``(80, 443)``). Multiports and ranges require ``protocol``. Defaults to None.
+        protocol (str | None, optional): The protocol, ``tcp`` or ``udp``; None
+            covers both. Defaults to None.
+        action (str, optional): The verdict: ``allow``, ``deny``, ``reject`` or ``limit``
+            (rate limiting). Defaults to 'allow'.
+        present (bool, optional): Whether the rule should exist. Defaults to True.
+        direction (str, optional): Traffic direction, ``in`` or ``out``. Defaults
+            to 'in'.
+        route (bool, optional): Whether this is a routed (forwarded) traffic rule
+            (``ufw route ...``). Defaults to False.
+        from_ip (str | None, optional): Source address/CIDR restriction; None means
+            any source. Defaults to None.
+        to_ip (str | None, optional): Destination address/CIDR restriction; None
+            means any destination. Defaults to None.
+        app (str | None, optional): An application profile name (e.g. ``"Nginx Full"``)
+            instead of a port; mutually exclusive with ``port``, ``from_port`` and ``protocol``.
             Defaults to None.
-        interface_out (str | None, optional): Explicit outgoing interface
-            for a route rule. Defaults to None.
+        interface (str | None, optional): Bind the rule to an interface. For route
+            rules this is the incoming interface; for ordinary rules it follows ``direction``.
+            Defaults to None.
+        log (bool, optional): Whether matched packets are logged. Defaults to False.
+        comment (str | None, optional): Rule comment -- the reliable auditing
+            marker, shown by ``ufw status``. Defaults to None.
+        insert (int | None, optional): The 1-based position to insert a new rule at;
+            an existing rule is never repositioned, and deletion ignores it. Defaults to
+            None.
+        from_port (int | str | tuple[int | str, ...] | None, optional): The source
+            port: a single port, colon range or tuple multiport. Multiports and ranges
+            require ``protocol``. Defaults to None.
+        interface_in (str | None, optional): Explicit incoming interface for a route
+            rule; mutually exclusive with ``interface``. Defaults to None.
+        interface_out (str | None, optional): Explicit outgoing interface for a
+            route rule. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ufw rule commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError, ValueError
+    ```bash
+    ufw route ...
+    ufw status
     ```
 
+    Generated ufw rule commands.
+
+    Descriptor types yielded on changes: ``UfwRuleCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, ufw
 
@@ -1671,7 +1839,16 @@ async def rule(
         )
         ```
 
-        Examples can be found in ``examples/modules/ufw/ufw_rule.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`UfwRules`][reemote.modules.ufw.ufw.UfwRules].
+        Early-return gates skip yielding when ``matches`` or ``not matches`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``ufw rule exists``; ``ufw rule will be added``;
+          ``ufw rule does not exist``), and ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``UfwRuleCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the rule/application proposals): the desired

@@ -87,12 +87,18 @@ def _psql_base(
 ) -> str:
     """Render the psql invocation prefix.
 
-    The flag order is ``-d`` database, ``-U`` user, ``-h``
-    host, ``-p`` port -- with the ``PGPASSWORD`` prefix deliberately
-    dropped (the credentials decision above). Every user-supplied operand
-    is ``shlex``-quoted, a deliberate deviation from raw
-    interpolation; plain values quote to themselves, so command parity
-    holds for ordinary names.
+    The flag order is ``-d`` database, ``-U`` user, ``-h`` host, ``-p`` port --
+      with the ``PGPASSWORD`` prefix deliberately dropped (the credentials decision above).
+      Every user-supplied operand is ``shlex``-quoted, a deliberate deviation from raw
+      interpolation; plain values quote to themselves, so ordinary names render unchanged.
+
+    Args:
+        psql_user (str | None, optional): The ``psql_user`` parameter. Defaults to None.
+        psql_host (str | None, optional): The ``psql_host`` parameter. Defaults to None.
+        psql_port (int | None, optional): The ``psql_port`` parameter. Defaults to None.
+        psql_database (str | None, optional): The ``psql_database`` parameter. Defaults to
+            None.
+        executable (str, optional): The ``executable`` parameter. Defaults to 'psql'.
     """
     parts = [executable]
     if psql_database:
@@ -116,9 +122,17 @@ def _psql_sql(
 ) -> str:
     """Render ``psql ... -Ac '<sql>'``.
 
-    ``-A`` is unaligned output and ``-c`` runs one command and exits, so
-    the answer is a ``|``-separated header row, one row per record and a
-    trailing ``(N rows)`` count -- the shape ``_parse_rows`` reads.
+    ``-A`` is unaligned output and ``-c`` runs one command and exits, so the answer
+      is a ``|``-separated header row, one row per record and a trailing ``(N rows)`` count
+      -- the shape ``_parse_rows`` reads.
+
+    Args:
+        sql (str): The ``sql`` parameter.
+        psql_user (str | None, optional): The ``psql_user`` parameter. Defaults to None.
+        psql_host (str | None, optional): The ``psql_host`` parameter. Defaults to None.
+        psql_port (int | None, optional): The ``psql_port`` parameter. Defaults to None.
+        psql_database (str | None, optional): The ``psql_database`` parameter. Defaults to
+            None.
     """
     base = _psql_base(
         psql_user=psql_user,
@@ -132,9 +146,11 @@ def _psql_sql(
 def _quote_ident(name: str) -> str:
     """Quote a SQL identifier, doubling any embedded double quote.
 
-    A raw ``f'"{name}"'`` interpolation breaks on a name
-    containing a double quote; reemote escapes it the way PostgreSQL's
-    own ``quote_ident`` does.
+    A raw ``f'"{name}"'`` interpolation breaks on a name containing a double quote; reemote
+      escapes it the way PostgreSQL's own ``quote_ident`` does.
+
+    Args:
+        name (str): The ``name`` parameter.
     """
     return '"' + name.replace('"', '""') + '"'
 
@@ -142,19 +158,29 @@ def _quote_ident(name: str) -> str:
 def _quote_qualified(name: str) -> str:
     """Quote a possibly schema-qualified object name part by part.
 
-    ``public.mytable`` becomes ``"public"."mytable"``; a bare name quotes
-    as a single identifier.
+    ``public.mytable`` becomes ``"public"."mytable"``; a bare name quotes as a single identifier.
+
+    Args:
+        name (str): The ``name`` parameter.
     """
     return ".".join(_quote_ident(part) for part in name.split("."))
 
 
 def _quote_literal(value: str) -> str:
-    """Quote a SQL string literal, doubling any embedded single quote."""
+    """Quote a SQL string literal, doubling any embedded single quote.
+
+    Args:
+        value (str): The ``value`` parameter.
+    """
     return "'" + value.replace("'", "''") + "'"
 
 
 def _try_int(value: str | None) -> int | str | None:
-    """Return an integer when the text is numeric, else the raw value."""
+    """Return an integer when the text is numeric, else the raw value.
+
+    Args:
+        value (str | None): The ``value`` parameter.
+    """
     if value is None:
         return None
     try:
@@ -168,13 +194,16 @@ def _parse_rows(
 ) -> list[dict[str, str | None]]:
     """Parse ``psql -Ac`` output into header-keyed row dicts.
 
-    Reads ``|``-separated
-    output: the first line names the columns (an optional ``rol``/``dat``
-    prefix is stripped, as for pg_roles/pg_database), each
-    following line is one row, and an empty field reads as None. The
-    trailing ``(N rows)`` count line is dropped by pattern rather than
-    an unconditional last-line chop, so empty output parses to
-    ``[]`` instead of raising -- a deliberate hardening deviation.
+    Reads ``|``-separated output: the first line names the columns (an optional
+      ``rol``/``dat`` prefix is stripped, as for pg_roles/pg_database), each following
+      line is one row, and an empty field reads as None. The trailing ``(N rows)`` count line
+      is dropped by pattern rather than an unconditional last-line chop, so empty output
+      parses to ``[]`` instead of raising -- a deliberate hardening deviation.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        remove_prefix (str | None, optional): The ``remove_prefix`` parameter. Defaults to
+            None.
     """
     lines = list(output)
     if not lines:
@@ -199,10 +228,12 @@ def _parse_rows(
 def _parse_array(value: str | None) -> list[str]:
     """Parse a psql-rendered ``text[]`` literal (``{a,b}``) into a list.
 
-    The empty array ``{}`` (and a NULL column) reads as ``[]``. Used for
-    ``pg_subscription.subpublications``; publication/role names cannot
-    contain commas or braces unquoted, which the subscription operation
-    validates against.
+    The empty array ``{}`` (and a NULL column) reads as ``[]``. Used for ``pg_subscription.subpublications``;
+      publication/role names cannot contain commas or braces unquoted, which the
+      subscription operation validates against.
+
+    Args:
+        value (str | None): The ``value`` parameter.
     """
     if not value or value == "{}":
         return []
@@ -221,20 +252,17 @@ _PEER_AUTH_MARKERS = ("peer authentication failed", "no pg_hba.conf entry")
 class _PostgresqlFact:
     """Shared transport plumbing for the psql-backed facts.
 
-    Holds the ``command`` renderer (the fact's ``PSQL`` query wrapped in
-    the psql invocation) and the ``_gather`` real-transport tail, so each
-    fact body is just its seam read plus ``parse``. Never exported or
-    rendered; every concrete fact keeps its own ``process`` classmethod
-    choosing between the SimulatedHost seam and ``_gather``.
+    Holds the ``command`` renderer (the fact's ``PSQL`` query wrapped in the psql
+      invocation) and the ``_gather`` real-transport tail, so each fact body is just its
+      seam read plus ``parse``. Never exported or rendered; every concrete fact keeps its
+      own ``process`` classmethod choosing between the SimulatedHost seam and ``_gather``.
 
-    The real-transport read is two-tier (the ``_MysqlFact._run``
-    precedent): the query rides the login user first, and a read the
-    server denies -- a peer-auth ``pg_hba.conf`` admits only the
-    matching OS user -- is re-read elevated with ``sudo``, so the peer
-    authentication the operations ride keeps the facts idempotent
-    instead of parsing the denial as an empty cluster. The run-as user
-    and any password come from the inventory ``privilege`` data, never
-    from an operation.
+    The real-transport read is two-tier (the ``_MysqlFact._run`` precedent): the query rides the
+      login user first, and a read the server denies -- a peer-auth ``pg_hba.conf`` admits only
+      the matching OS user -- is re-read elevated with ``sudo``, so the peer
+      authentication the operations ride keeps the facts idempotent instead of parsing
+      the denial as an empty cluster. The run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
     """
 
     PSQL: str
@@ -248,7 +276,9 @@ class _PostgresqlFact:
         psql_port: int | None = None,
         psql_database: str | None = None,
     ) -> str:
-        """Shell running this fact's query through ``psql -Ac``."""
+        """Shell running this fact's query through ``psql -Ac``.
+
+        """
         return _psql_sql(
             cls.PSQL,
             psql_user=psql_user,
@@ -315,17 +345,27 @@ _USER_SCHEMAS = (
 
 
 class PostgresqlConnection(TypedDict):
-    """
+    """``PostgresqlConnection`` response fields.
+
+    Returned by [`PostgresqlConnections`][reemote.modules.postgresql.postgresql.PostgresqlConnections].
+
     Attributes:
-        pid: The backend process ID.
-        database: The database the backend is connected to; None for
+        pid (int): The backend process ID.
+        database (str | None): The database the backend is connected to; None for
             background workers with no database.
-        username: The role the backend authenticated as; None for
+        username (str | None): The role the backend authenticated as; None for
             background workers.
-        client_addr: The client's IP address; None for local (Unix
+        client_addr (str | None): The client's IP address; None for local (Unix
             socket) connections.
-        state: The backend state (``active``, ``idle``,
-            ``idle in transaction``, ...); None for background workers.
+        state (str | None): The backend state (``active``, ``idle``, ``idle in transaction``, ...); None
+            for background workers.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     pid: int
@@ -338,10 +378,13 @@ class PostgresqlConnection(TypedDict):
 class PostgresqlConnections(_PostgresqlFact):
     """The server's client connections, without the query text.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -351,15 +394,24 @@ class PostgresqlConnections(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlConnection]
-    ```
+    `list[`[`PostgresqlConnection`][reemote.modules.postgresql.postgresql.PostgresqlConnection]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          pg_stat_activity but deliberately omits the ``query`` column -- the SQL text can
+          carry literal credentials and personal data, so the fact reports only who is
+          connected, from where, and in what state. Background workers (checkpointer,
+          walwriter, ...) appear with None database/username/state, exactly as the view
+          reports them.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other connection-visibility fact. Reads
@@ -376,7 +428,9 @@ class PostgresqlConnections(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlConnection]:
-        """Parse pg_stat_activity rows into connection entries."""
+        """Parse pg_stat_activity rows into connection entries.
+
+        """
         return [
             {
                 "pid": int(row["pid"] or 0),
@@ -412,24 +466,35 @@ class PostgresqlConnections(_PostgresqlFact):
 
 
 class PostgresqlDatabase(TypedDict):
-    """
+    """``PostgresqlDatabase`` response fields.
+
+    Returned by [`PostgresqlDatabases`][reemote.modules.postgresql.postgresql.PostgresqlDatabases].
+
     Attributes:
-        dba: The OID of the owning role (``pg_database.datdba``).
-        encoding: The character encoding name, e.g. ``UTF8`` (resolved
+        dba (int | str): The OID of the owning role (``pg_database.datdba``).
+        encoding (str | None): The character encoding name, e.g. ``UTF8`` (resolved
             from the numeric encoding through ``pg_encoding_to_char``).
-        collate: The ``LC_COLLATE`` setting; None when unset.
-        ctype: The ``LC_CTYPE`` setting; None when unset.
-        istemplate: Whether the database is a template database.
-        allowconn: Whether connections are allowed (``datallowconn``).
-        connlimit: The connection limit; -1 means no limit.
-        lastsysoid: The last system OID (absent on PostgreSQL 12+).
-        frozenxid: The transaction-ID freeze horizon.
-        minmxid: The multixact-ID freeze horizon.
-        tablespace: The OID of the default tablespace (not its name).
-        acl: The raw ACL string; None when default privileges apply.
-        owner: The owning role's name (resolved via ``pg_get_userbyid``).
-        oid: The database's OID; present on PostgreSQL 12+ (where ``oid``
-            became a regular ``pg_database`` column), None on older servers.
+        collate (str | None): The ``LC_COLLATE`` setting; None when unset.
+        ctype (str | None): The ``LC_CTYPE`` setting; None when unset.
+        istemplate (bool): Whether the database is a template database.
+        allowconn (bool): Whether connections are allowed (``datallowconn``).
+        connlimit (int | str): The connection limit; -1 means no limit.
+        lastsysoid (int | str | None): The last system OID (absent on PostgreSQL
+            12+).
+        frozenxid (int | str): The transaction-ID freeze horizon.
+        minmxid (int | str): The multixact-ID freeze horizon.
+        tablespace (int | str): The OID of the default tablespace (not its name).
+        acl (str | None): The raw ACL string; None when default privileges apply.
+        owner (str | None): The owning role's name (resolved via ``pg_get_userbyid``).
+        oid (int | str | None): The database's OID; present on PostgreSQL 12+ (where
+            ``oid`` became a regular ``pg_database`` column), None on older servers.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     dba: int | str
@@ -451,10 +516,13 @@ class PostgresqlDatabase(TypedDict):
 class PostgresqlDatabases(_PostgresqlFact):
     """The cluster's databases and their metadata, keyed by database name.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -464,15 +532,27 @@ class PostgresqlDatabases(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    dict[str, PostgresqlDatabase]
-    ```
+    `dict[str, `[`PostgresqlDatabase`][reemote.modules.postgresql.postgresql.PostgresqlDatabase]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``SELECT *`` over pg_database with the encoding resolved to its name and the owner
+          OID resolved to a role name, the ``dat`` column prefix stripped, OID/limit
+          columns coerced with try_int and istemplate/allowconn coerced from t/f. The
+          name-keyed outer dict is kept (the device-keyed-mapping exception to the
+          entry-list guideline) with a PostgresqlDatabase entry per database. The column
+          set follows the server version -- ``datlastsysoid`` disappeared in PostgreSQL 12 (when
+          ``oid`` became a regular column) -- and the header-driven parse simply carries
+          whatever columns the server reports. There is no command-existence gate: a
+          missing psql exits 127, reported as CommandNotFoundError.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # ``SELECT *`` over pg_database with
@@ -495,7 +575,9 @@ class PostgresqlDatabases(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, PostgresqlDatabase]:
-        """Parse pg_database rows into the name-keyed database mapping."""
+        """Parse pg_database rows into the name-keyed database mapping.
+
+        """
         databases: dict[str, PostgresqlDatabase] = {}
         for row in _parse_rows(output, remove_prefix="dat"):
             details = dict(row)
@@ -537,19 +619,28 @@ class PostgresqlDatabases(_PostgresqlFact):
 
 
 class PostgresqlDefaultPrivilege(TypedDict):
-    """
+    """``PostgresqlDefaultPrivilege`` response fields.
+
+    Returned by [`PostgresqlDefaultPrivileges`][reemote.modules.postgresql.postgresql.PostgresqlDefaultPrivileges].
+
     Attributes:
-        target_role: The role whose future objects the default applies to
+        target_role (str): The role whose future objects the default applies to
             (``pg_default_acl.defaclrole`` resolved to a role name).
-        schema: The schema the default is scoped to; None for a
+        schema (str | None): The schema the default is scoped to; None for a
             database-wide default (``defaclnamespace`` 0).
-        object_class: The kind of future object the default covers:
-            ``TABLES``, ``SEQUENCES``, ``FUNCTIONS``, ``TYPES`` or
-            ``SCHEMAS`` (decoded from ``defaclobjtype``).
-        grantee: The role the default privilege is granted to; ``PUBLIC``
-            for the implicit grant to every role.
-        privilege: The privilege name, e.g. ``SELECT``, ``USAGE``.
-        grantable: Whether the default grant carries WITH GRANT OPTION.
+        object_class (str): The kind of future object the default covers: ``TABLES``,
+            ``SEQUENCES``, ``FUNCTIONS``, ``TYPES`` or ``SCHEMAS`` (decoded from ``defaclobjtype``).
+        grantee (str): The role the default privilege is granted to; ``PUBLIC`` for the
+            implicit grant to every role.
+        privilege (str): The privilege name, e.g. ``SELECT``, ``USAGE``.
+        grantable (bool): Whether the default grant carries WITH GRANT OPTION.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     target_role: str
@@ -563,10 +654,13 @@ class PostgresqlDefaultPrivilege(TypedDict):
 class PostgresqlDefaultPrivileges(_PostgresqlFact):
     """The ALTER DEFAULT PRIVILEGES grants recorded in a database.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -576,15 +670,25 @@ class PostgresqlDefaultPrivileges(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlDefaultPrivilege]
-    ```
+    `list[`[`PostgresqlDefaultPrivilege`][reemote.modules.postgresql.postgresql.PostgresqlDefaultPrivilege]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Backs the idempotence of [`postgresql.privilege`][reemote.modules.postgresql.postgresql.privilege]'s default_privs object type
+          -- PostgresqlPrivileges reports grants on EXISTING objects, while
+          pg_default_acl records the defaults applied to objects created in the future.
+          Database-scoped. One aclexplode sweep over pg_default_acl yields one entry per
+          (target role, schema, object class, grantee, privilege); defaclobjtype decodes
+          to the GRANT ... ON <class> plural word, defaclnamespace 0 (no IN SCHEMA)
+          reads as a None schema, and a grantee OID of 0 resolves to PUBLIC.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.privilege``'s
@@ -612,7 +716,9 @@ class PostgresqlDefaultPrivileges(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlDefaultPrivilege]:
-        """Parse the pg_default_acl aclexplode rows into default-grant entries."""
+        """Parse the pg_default_acl aclexplode rows into default-grant entries.
+
+        """
         return [
             {
                 "target_role": cast(str, row["target_role"]),
@@ -649,11 +755,21 @@ class PostgresqlDefaultPrivileges(_PostgresqlFact):
 
 
 class PostgresqlExtension(TypedDict):
-    """
+    """``PostgresqlExtension`` response fields.
+
+    Returned by [`PostgresqlExtensions`][reemote.modules.postgresql.postgresql.PostgresqlExtensions].
+
     Attributes:
-        name: The extension name, e.g. ``pg_stat_statements``.
-        version: The installed version string, e.g. ``1.10``.
-        schema: The schema the extension's objects live in.
+        name (str): The extension name, e.g. ``pg_stat_statements``.
+        version (str): The installed version string, e.g. ``1.10``.
+        schema (str): The schema the extension's objects live in.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -664,10 +780,13 @@ class PostgresqlExtension(TypedDict):
 class PostgresqlExtensions(_PostgresqlFact):
     """The extensions installed in a database, with versions and schemas.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -677,15 +796,22 @@ class PostgresqlExtensions(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlExtension]
-    ```
+    `list[`[`PostgresqlExtension`][reemote.modules.postgresql.postgresql.PostgresqlExtension]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Database-scoped
+          (extensions are per-database objects): ``psql_database`` selects the database,
+          defaulting to psql's own default. The always-present ``plpgsql`` extension is
+          included, as pg_extension lists it.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other extension fact. Database-scoped
@@ -702,7 +828,9 @@ class PostgresqlExtensions(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlExtension]:
-        """Parse pg_extension rows into extension entries."""
+        """Parse pg_extension rows into extension entries.
+
+        """
         return [
             {
                 "name": cast(str, row["extname"]),
@@ -738,16 +866,26 @@ class PostgresqlExtensions(_PostgresqlFact):
 
 
 class PostgresqlIndex(TypedDict):
-    """
+    """``PostgresqlIndex`` response fields.
+
+    Returned by [`PostgresqlIndexes`][reemote.modules.postgresql.postgresql.PostgresqlIndexes].
+
     Attributes:
-        schema: The schema the index lives in.
-        name: The index name.
-        table: The name of the table the index covers (unqualified).
-        owner: The owning role's name.
-        tablespace: The index's tablespace name; None when it uses the
+        schema (str): The schema the index lives in.
+        name (str): The index name.
+        table (str): The name of the table the index covers (unqualified).
+        owner (str): The owning role's name.
+        tablespace (str | None): The index's tablespace name; None when it uses the
             database default.
-        unique: Whether the index enforces uniqueness.
-        method: The access method, e.g. ``btree``, ``gin``, ``gist``.
+        unique (bool): Whether the index enforces uniqueness.
+        method (str): The access method, e.g. ``btree``, ``gin``, ``gist``.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     schema: str
@@ -762,10 +900,13 @@ class PostgresqlIndex(TypedDict):
 class PostgresqlIndexes(_PostgresqlFact):
     """The user indexes in a database, with table, owner and access method.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -775,15 +916,23 @@ class PostgresqlIndexes(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlIndex]
-    ```
+    `list[`[`PostgresqlIndex`][reemote.modules.postgresql.postgresql.PostgresqlIndex]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Database-scoped; system
+          schemas are filtered out. The indexed *columns* are deliberately not reported
+          (pg_index.indkey needs per-column expansion); the [`postgresql.index`][reemote.modules.postgresql.postgresql.index] operation therefore
+          keys idempotence on the index name and checks table/unique/method/ tablespace
+          for drift, not the column list.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other index fact. Database-scoped;
@@ -809,7 +958,9 @@ class PostgresqlIndexes(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlIndex]:
-        """Parse the index join rows into index entries."""
+        """Parse the index join rows into index entries.
+
+        """
         return [
             {
                 "schema": cast(str, row["schema"]),
@@ -847,18 +998,27 @@ class PostgresqlIndexes(_PostgresqlFact):
 
 
 class PostgresqlPrivilege(TypedDict):
-    """
+    """``PostgresqlPrivilege`` response fields.
+
+    Returned by [`PostgresqlPrivileges`][reemote.modules.postgresql.postgresql.PostgresqlPrivileges].
+
     Attributes:
-        object_type: The granted-on object kind: ``database``, ``schema``,
-            ``table``, ``view``, ``materialized_view``, ``foreign_table``,
-            ``sequence``, ``function`` or ``tablespace``.
-        schema: The object's schema; None for databases, schemas and
+        object_type (str): The granted-on object kind: ``database``, ``schema``, ``table``,
+            ``view``, ``materialized_view``, ``foreign_table``, ``sequence``, ``function`` or ``tablespace``.
+        schema (str | None): The object's schema; None for databases, schemas and
             tablespaces (which are not schema-qualified).
-        name: The object's name (unqualified).
-        grantee: The role the privilege is granted to; ``PUBLIC`` for the
+        name (str): The object's name (unqualified).
+        grantee (str): The role the privilege is granted to; ``PUBLIC`` for the
             implicit grant to every role.
-        privilege: The privilege name, e.g. ``SELECT``, ``USAGE``.
-        grantable: Whether the grant carries WITH GRANT OPTION.
+        privilege (str): The privilege name, e.g. ``SELECT``, ``USAGE``.
+        grantable (bool): Whether the grant carries WITH GRANT OPTION.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     object_type: str
@@ -872,10 +1032,13 @@ class PostgresqlPrivilege(TypedDict):
 class PostgresqlPrivileges(_PostgresqlFact):
     """The object-level privilege grants visible from a database.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -885,15 +1048,31 @@ class PostgresqlPrivileges(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlPrivilege]
-    ```
+    `list[`[`PostgresqlPrivilege`][reemote.modules.postgresql.postgresql.PostgresqlPrivilege]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Nothing else reports who is granted what -- the core
+          permission blind spot this fact closes. One aclexplode sweep over a UNION of
+          pg_database.datacl, pg_tablespace.spcacl, pg_namespace.nspacl, pg_class.relacl
+          (tables, views, materialized views, foreign tables, sequences, partitioned
+          tables) and pg_proc.proacl yields one entry per (object, grantee, privilege).
+          A grantee OID of 0 resolves to PUBLIC via the COALESCE. Database and
+          tablespace ACLs are cluster-wide but reported alongside the connected
+          database's object ACLs; the other catalogs are database-scoped, so ``psql_database``
+          selects whose tables/schemas/functions are seen. NULL ACLs (default
+          privileges: owner-only) are NOT expanded -- aclexplode of NULL yields no rows,
+          matching what GRANT would change. System schemas are filtered out. The
+          Commands block above abbreviates the UNION subquery; the exact shell is PSQL
+          below.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: nothing else reports who is granted what --
@@ -942,7 +1121,9 @@ class PostgresqlPrivileges(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlPrivilege]:
-        """Parse the aclexplode rows into privilege entries."""
+        """Parse the aclexplode rows into privilege entries.
+
+        """
         return [
             {
                 "object_type": cast(str, row["object_type"]),
@@ -979,14 +1160,24 @@ class PostgresqlPrivileges(_PostgresqlFact):
 
 
 class PostgresqlPublication(TypedDict):
-    """
+    """``PostgresqlPublication`` response fields.
+
+    Returned by [`PostgresqlPublications`][reemote.modules.postgresql.postgresql.PostgresqlPublications].
+
     Attributes:
-        name: The publication name.
-        owner: The owning role's name.
-        all_tables: Whether the publication covers ALL TABLES.
-        tables: The schema-qualified table names the publication covers,
-            sorted; empty for an ALL TABLES publication (or one created
-            FOR TABLE with no tables yet).
+        name (str): The publication name.
+        owner (str): The owning role's name.
+        all_tables (bool): Whether the publication covers ALL TABLES.
+        tables (list[str]): The schema-qualified table names the publication covers,
+            sorted; empty for an ALL TABLES publication (or one created FOR TABLE with
+            no tables yet).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -998,10 +1189,13 @@ class PostgresqlPublication(TypedDict):
 class PostgresqlPublications(_PostgresqlFact):
     """The logical-replication publications in a database, with their tables.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1011,15 +1205,24 @@ class PostgresqlPublications(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlPublication]
-    ```
+    `list[`[`PostgresqlPublication`][reemote.modules.postgresql.postgresql.PostgresqlPublication]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Backs the idempotence of [`postgresql.publication`][reemote.modules.postgresql.postgresql.publication]. Database-scoped.
+          pg_publication_tables is aggregated per publication into a comma-joined
+          ``schema.table`` list (sorted), so one row per publication survives the GROUP BY; an
+          ALL TABLES publication also lists its tables there, but ``all_tables`` is the
+          authoritative flag the operation compares. Publication-level WITH options
+          (publish=...) are not reported.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.publication``.
@@ -1042,7 +1245,9 @@ class PostgresqlPublications(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlPublication]:
-        """Parse the grouped publication rows into publication entries."""
+        """Parse the grouped publication rows into publication entries.
+
+        """
         return [
             {
                 "name": cast(str, row["pubname"]),
@@ -1084,17 +1289,27 @@ class PostgresqlPublications(_PostgresqlFact):
 
 
 class PostgresqlReplicationClient(TypedDict):
-    """
+    """``PostgresqlReplicationClient`` response fields.
+
+    Returned by [`PostgresqlReplication`][reemote.modules.postgresql.postgresql.PostgresqlReplication].
+
     Attributes:
-        application_name: The standby's application name.
-        client_addr: The standby's IP address; None for a Unix-socket
+        application_name (str): The standby's application name.
+        client_addr (str | None): The standby's IP address; None for a Unix-socket
             connection.
-        state: The WAL sender state (``streaming``, ``catchup``, ...).
-        sync_state: The synchronization mode (``async``, ``sync``,
+        state (str | None): The WAL sender state (``streaming``, ``catchup``, ...).
+        sync_state (str | None): The synchronization mode (``async``, ``sync``,
             ``potential``, ``quorum``).
-        replay_lag: The interval between the last WAL flush locally and
-            its replay on the standby, as text (e.g. ``00:00:00.000512``);
-            None when the standby has not reported a replay position.
+        replay_lag (str | None): The interval between the last WAL flush locally and
+            its replay on the standby, as text (e.g. ``00:00:00.000512``); None when the standby has
+            not reported a replay position.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     application_name: str
@@ -1107,10 +1322,13 @@ class PostgresqlReplicationClient(TypedDict):
 class PostgresqlReplication(_PostgresqlFact):
     """The streaming-replication standbys connected to this server.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1120,15 +1338,24 @@ class PostgresqlReplication(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlReplicationClient]
-    ```
+    `list[`[`PostgresqlReplicationClient`][reemote.modules.postgresql.postgresql.PostgresqlReplicationClient]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          pg_stat_replication on the PRIMARY (an empty list on a server with no
+          connected standbys -- a standalone or a replica). LSN columns are deliberately
+          not reported; ``replay_lag`` (a PostgreSQL 10+ interval) is the lag measure. The
+          interval stays text so no timedelta parsing dependency is introduced (the
+          dateutil-free parsing precedent).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other replication visibility. Reads
@@ -1146,7 +1373,9 @@ class PostgresqlReplication(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlReplicationClient]:
-        """Parse pg_stat_replication rows into standby entries."""
+        """Parse pg_stat_replication rows into standby entries.
+
+        """
         return [
             {
                 "application_name": cast(str, row["application_name"] or ""),
@@ -1184,11 +1413,21 @@ class PostgresqlReplication(_PostgresqlFact):
 
 
 class PostgresqlRoleMembership(TypedDict):
-    """
+    """``PostgresqlRoleMembership`` response fields.
+
+    Returned by [`PostgresqlRoleMemberships`][reemote.modules.postgresql.postgresql.PostgresqlRoleMemberships].
+
     Attributes:
-        role: The granted (group) role's name.
-        member: The member role's name.
-        admin_option: Whether the membership carries WITH ADMIN OPTION.
+        role (str): The granted (group) role's name.
+        member (str): The member role's name.
+        admin_option (bool): Whether the membership carries WITH ADMIN OPTION.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     role: str
@@ -1199,10 +1438,13 @@ class PostgresqlRoleMembership(TypedDict):
 class PostgresqlRoleMemberships(_PostgresqlFact):
     """The role-to-role membership grants in the cluster.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1212,15 +1454,22 @@ class PostgresqlRoleMemberships(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlRoleMembership]
-    ```
+    `list[`[`PostgresqlRoleMembership`][reemote.modules.postgresql.postgresql.PostgresqlRoleMembership]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Backs the idempotence of [`postgresql.membership`][reemote.modules.postgresql.postgresql.membership] (GRANT role TO member).
+          Cluster-wide. PostgreSQL 16 added per-grant inherit_option/set_option columns
+          to pg_auth_members; only the long-stable admin_option is reported, so the fact
+          works across supported server versions.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.membership``
@@ -1239,7 +1488,9 @@ class PostgresqlRoleMemberships(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlRoleMembership]:
-        """Parse pg_auth_members rows into membership entries."""
+        """Parse pg_auth_members rows into membership entries.
+
+        """
         return [
             {
                 "role": cast(str, row["role"]),
@@ -1274,22 +1525,33 @@ class PostgresqlRoleMemberships(_PostgresqlFact):
 
 
 class PostgresqlRole(TypedDict):
-    """
+    """``PostgresqlRole`` response fields.
+
+    Returned by [`PostgresqlRoleMemberships`][reemote.modules.postgresql.postgresql.PostgresqlRoleMemberships] and [`PostgresqlRoles`][reemote.modules.postgresql.postgresql.PostgresqlRoles].
+
     Attributes:
-        super: Whether the role is a superuser (``rolsuper``).
-        inherit: Whether the role inherits granted roles' privileges.
-        createrole: Whether the role may create roles.
-        createdb: Whether the role may create databases.
-        canlogin: Whether the role may log in (``rolcanlogin``).
-        replication: Whether the role may initiate replication.
-        connlimit: The role's connection limit; -1 means no limit.
-        password: The stored password hash marker (``********``); None
-            when the role has no password. Never the password itself.
-        validuntil: The password expiry timestamp text; None when unset.
-        bypassrls: Whether the role bypasses row-level security.
-        config: The role's per-role configuration overrides; None when
+        super (bool): Whether the role is a superuser (``rolsuper``).
+        inherit (bool): Whether the role inherits granted roles' privileges.
+        createrole (bool): Whether the role may create roles.
+        createdb (bool): Whether the role may create databases.
+        canlogin (bool): Whether the role may log in (``rolcanlogin``).
+        replication (bool): Whether the role may initiate replication.
+        connlimit (int | str): The role's connection limit; -1 means no limit.
+        password (str | None): The stored password hash marker (``********``); None when
+            the role has no password. Never the password itself.
+        validuntil (str | None): The password expiry timestamp text; None when
             unset.
-        oid: The role's OID.
+        bypassrls (bool): Whether the role bypasses row-level security.
+        config (str | None): The role's per-role configuration overrides; None when
+            unset.
+        oid (int | str): The role's OID.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     super: bool
@@ -1309,10 +1571,13 @@ class PostgresqlRole(TypedDict):
 class PostgresqlRoles(_PostgresqlFact):
     """The cluster's roles and their attributes, keyed by role name.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1322,15 +1587,26 @@ class PostgresqlRoles(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    dict[str, PostgresqlRole]
-    ```
+    `dict[str, `[`PostgresqlRole`][reemote.modules.postgresql.postgresql.PostgresqlRole]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``SELECT *`` over pg_roles, the ``rol`` column prefix stripped, oid/connlimit
+          coerced with try_int and the t/f attribute columns coerced to bool. The
+          name-keyed outer dict is kept (the device-keyed-mapping exception) with a
+          PostgresqlRole entry per role. Note the fact keys are the *catalog* names
+          (``super``, ``canlogin``, ``connlimit``) -- the [`postgresql.role`][reemote.modules.postgresql.postgresql.role] operation maps its option names
+          onto them. ``password`` is only ever the server's ``********`` hash marker, never a
+          usable credential. There is no command-existence gate: a missing psql exits
+          127 (CommandNotFoundError).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # ``SELECT *`` over pg_roles, the
@@ -1348,7 +1624,9 @@ class PostgresqlRoles(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, PostgresqlRole]:
-        """Parse pg_roles rows into the name-keyed role mapping."""
+        """Parse pg_roles rows into the name-keyed role mapping.
+
+        """
         roles: dict[str, PostgresqlRole] = {}
         for row in _parse_rows(output, remove_prefix="rol"):
             details = dict(row)
@@ -1397,10 +1675,20 @@ class PostgresqlRoles(_PostgresqlFact):
 
 
 class PostgresqlSchema(TypedDict):
-    """
+    """``PostgresqlSchema`` response fields.
+
+    Returned by [`PostgresqlSchemas`][reemote.modules.postgresql.postgresql.PostgresqlSchemas].
+
     Attributes:
-        name: The schema name.
-        owner: The owning role's name.
+        name (str): The schema name.
+        owner (str): The owning role's name.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -1410,10 +1698,13 @@ class PostgresqlSchema(TypedDict):
 class PostgresqlSchemas(_PostgresqlFact):
     """The non-system schemas in a database, with their owners.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1423,15 +1714,22 @@ class PostgresqlSchemas(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlSchema]
-    ```
+    `list[`[`PostgresqlSchema`][reemote.modules.postgresql.postgresql.PostgresqlSchema]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Backs the idempotence of [`postgresql.schema`][reemote.modules.postgresql.postgresql.schema]. Database-scoped; the
+          system schemas (pg_catalog, pg_toast, ...) and information_schema are filtered
+          out, but ``public`` is included -- it is a user schema an operator may re-own or
+          drop.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.schema``.
@@ -1448,7 +1746,9 @@ class PostgresqlSchemas(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlSchema]:
-        """Parse pg_namespace rows into schema entries."""
+        """Parse pg_namespace rows into schema entries.
+
+        """
         return [
             {
                 "name": cast(str, row["name"]),
@@ -1481,16 +1781,27 @@ class PostgresqlSchemas(_PostgresqlFact):
 
 
 class PostgresqlSetting(TypedDict):
-    """
+    """``PostgresqlSetting`` response fields.
+
+    Returned by [`PostgresqlSettings`][reemote.modules.postgresql.postgresql.PostgresqlSettings].
+
     Attributes:
-        name: The configuration parameter name, e.g. ``max_connections``.
-        setting: The active value as text, in the parameter's ``unit``
-            (e.g. ``262144`` in 8kB blocks for shared_buffers).
-        unit: The value's unit (``8kB``, ``ms``, ...); None when unitless.
-        source: Where the active value comes from (``default``,
-            ``configuration file``, ``override``, ...).
-        pending_restart: Whether a changed value is waiting for a server
+        name (str): The configuration parameter name, e.g. ``max_connections``.
+        setting (str): The active value as text, in the parameter's ``unit`` (e.g.
+            ``262144`` in 8kB blocks for shared_buffers).
+        unit (str | None): The value's unit (``8kB``, ``ms``, ...); None when
+            unitless.
+        source (str): Where the active value comes from (``default``, ``configuration file``, ``override``,
+            ...).
+        pending_restart (bool): Whether a changed value is waiting for a server
             restart to take effect.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -1503,10 +1814,13 @@ class PostgresqlSetting(TypedDict):
 class PostgresqlSettings(_PostgresqlFact):
     """The server's active configuration parameters (GUCs).
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1516,15 +1830,25 @@ class PostgresqlSettings(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlSetting]
-    ```
+    `list[`[`PostgresqlSetting`][reemote.modules.postgresql.postgresql.PostgresqlSetting]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The configuration-drift visibility nothing else reports;
+          backs [`postgresql.setting`][reemote.modules.postgresql.postgresql.setting]. Cluster-wide (GUCs are server-scoped). ``setting`` is the raw
+          pg_settings text in the parameter's own unit -- the fact does NOT normalize
+          units, and neither does the operation (a deliberate simplification over
+          Ansible's postgresql_set: pass values in the canonical unit, e.g. "262144" for
+          shared_buffers in 8kB blocks, or accept that a differently-spelled value
+          re-issues ALTER SYSTEM each run).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: the configuration-drift visibility nothing else
@@ -1543,7 +1867,9 @@ class PostgresqlSettings(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlSetting]:
-        """Parse pg_settings rows into setting entries."""
+        """Parse pg_settings rows into setting entries.
+
+        """
         return [
             {
                 "name": cast(str, row["name"]),
@@ -1578,13 +1904,23 @@ class PostgresqlSettings(_PostgresqlFact):
 
 
 class PostgresqlSubscription(TypedDict):
-    """
+    """``PostgresqlSubscription`` response fields.
+
+    Returned by [`PostgresqlSubscriptions`][reemote.modules.postgresql.postgresql.PostgresqlSubscriptions].
+
     Attributes:
-        name: The subscription name.
-        owner: The owning role's name.
-        enabled: Whether the subscription is enabled.
-        publications: The publication names on the publisher, in
-            catalog order; empty when none are set.
+        name (str): The subscription name.
+        owner (str): The owning role's name.
+        enabled (bool): Whether the subscription is enabled.
+        publications (list[str]): The publication names on the publisher, in catalog
+            order; empty when none are set.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -1596,10 +1932,13 @@ class PostgresqlSubscription(TypedDict):
 class PostgresqlSubscriptions(_PostgresqlFact):
     """The logical-replication subscriptions in a database.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1609,15 +1948,26 @@ class PostgresqlSubscriptions(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlSubscription]
-    ```
+    `list[`[`PostgresqlSubscription`][reemote.modules.postgresql.postgresql.PostgresqlSubscription]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Backs the idempotence of [`postgresql.subscription`][reemote.modules.postgresql.postgresql.subscription]. Database-scoped. ``subconninfo``
+          is deliberately NOT selected -- the connection string can embed a password,
+          and reemote facts never surface credentials (the same reason
+          pg_stat_activity's query text is dropped). The operation therefore cannot
+          detect connection-string drift, only publication and enabled-state drift.
+          Reading pg_subscription requires superuser (or pg_read_all_stats on newer
+          servers); a permission-denied psql exits non-zero and surfaces as CommandError
+          at gather time, not a silent empty list.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: backs the idempotence of
@@ -1640,7 +1990,9 @@ class PostgresqlSubscriptions(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlSubscription]:
-        """Parse pg_subscription rows into subscription entries."""
+        """Parse pg_subscription rows into subscription entries.
+
+        """
         return [
             {
                 "name": cast(str, row["name"]),
@@ -1682,15 +2034,25 @@ class PostgresqlSubscriptions(_PostgresqlFact):
 
 
 class PostgresqlTable(TypedDict):
-    """
+    """``PostgresqlTable`` response fields.
+
+    Returned by [`PostgresqlTables`][reemote.modules.postgresql.postgresql.PostgresqlTables] and [`PostgresqlTablespaces`][reemote.modules.postgresql.postgresql.PostgresqlTablespaces].
+
     Attributes:
-        schema: The schema the table lives in.
-        name: The table name.
-        owner: The owning role's name.
-        tablespace: The table's tablespace name; None when it uses the
+        schema (str): The schema the table lives in.
+        name (str): The table name.
+        owner (str): The owning role's name.
+        tablespace (str | None): The table's tablespace name; None when it uses the
             database default.
-        rows: The planner's row estimate (``reltuples``); -1 when the
-            table has never been vacuumed or analyzed.
+        rows (int): The planner's row estimate (``reltuples``); -1 when the table has
+            never been vacuumed or analyzed.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     schema: str
@@ -1703,10 +2065,13 @@ class PostgresqlTable(TypedDict):
 class PostgresqlTables(_PostgresqlFact):
     """The user tables in a database, with owners and row estimates.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1716,15 +2081,24 @@ class PostgresqlTables(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlTable]
-    ```
+    `list[`[`PostgresqlTable`][reemote.modules.postgresql.postgresql.PostgresqlTable]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Table-level visibility nothing else reports.
+          Database-scoped; ordinary and partitioned tables (relkind r/p), system schemas
+          filtered out. ``rows`` is the planner ESTIMATE (reltuples cast to bigint so a
+          fractional estimate never carries a decimal point), not a COUNT(*) -- counting
+          every table would be a full scan per fact read. Views/sequences are covered by
+          PostgresqlPrivileges' object sweep instead.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: table-level visibility nothing else reports.
@@ -1748,7 +2122,9 @@ class PostgresqlTables(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlTable]:
-        """Parse the table join rows into table entries."""
+        """Parse the table join rows into table entries.
+
+        """
         return [
             {
                 "schema": cast(str, row["schema"]),
@@ -1784,15 +2160,24 @@ class PostgresqlTables(_PostgresqlFact):
 
 
 class PostgresqlTablespace(TypedDict):
-    """
+    """``PostgresqlTablespace`` response fields.
+
+    Returned by [`PostgresqlTablespaces`][reemote.modules.postgresql.postgresql.PostgresqlTablespaces].
+
     Attributes:
-        oid: The tablespace's OID (what ``pg_database.dattablespace``
-            stores -- the database operation resolves names through it).
-        name: The tablespace name.
-        owner: The owning role's name.
-        location: The filesystem directory; None for the built-in
-            ``pg_default``/``pg_global`` tablespaces, whose location
-            lives inside the data directory.
+        oid (int): The tablespace's OID (what ``pg_database.dattablespace`` stores -- the database
+            operation resolves names through it).
+        name (str): The tablespace name.
+        owner (str): The owning role's name.
+        location (str | None): The filesystem directory; None for the built-in
+            ``pg_default``/``pg_global`` tablespaces, whose location lives inside the data directory.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     oid: int
@@ -1804,10 +2189,13 @@ class PostgresqlTablespace(TypedDict):
 class PostgresqlTablespaces(_PostgresqlFact):
     """The cluster's tablespaces and their filesystem locations.
 
-    A read the server denies the login user (a peer-auth ``pg_hba.conf``
-    admits only the matching OS user) is re-read elevated with ``sudo``
-    -- the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
+      matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
+      password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
+      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -1817,15 +2205,23 @@ class PostgresqlTablespaces(_PostgresqlFact):
 
     **Returns:**
 
-    ```python
-    list[PostgresqlTablespace]
-    ```
+    `list[`[`PostgresqlTablespace`][reemote.modules.postgresql.postgresql.PostgresqlTablespace]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Backs [`postgresql.tablespace`][reemote.modules.postgresql.postgresql.tablespace] and lets [`postgresql.database`][reemote.modules.postgresql.postgresql.database] resolve a tablespace NAME to
+          the OID its fact reports (a naive database operation compares the OID column
+          against a name string, which never matches -- a bug this OID column exists to
+          avoid). Cluster-wide. pg_tablespace_location answers '' for
+          pg_default/pg_global, which reads as None.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: backs ``postgresql.tablespace`` and lets
@@ -1845,7 +2241,9 @@ class PostgresqlTablespaces(_PostgresqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[PostgresqlTablespace]:
-        """Parse pg_tablespace rows into tablespace entries."""
+        """Parse pg_tablespace rows into tablespace entries.
+
+        """
         return [
             {
                 "oid": int(row["oid"] or 0),
@@ -1885,10 +2283,11 @@ class PostgresqlTablespaces(_PostgresqlFact):
 class _PsqlCommand(Command):
     """Shared psql connection fields for every postgresql descriptor.
 
-    ``kw_only`` so concrete descriptors can declare their required
-    operands positionally while the connection tail keeps its defaults.
-    Never exported or rendered; the concrete descriptors beside each
-    operation carry the SQL semantics.
+    ``kw_only`` so concrete descriptors can declare their required operands positionally
+      while the connection tail keeps its defaults. Never exported or rendered; the
+      concrete descriptors beside each operation carry the SQL semantics.
+
+    Dataclass fields: ``psql_user``, ``psql_host``, ``psql_port``, ``psql_database``.
     """
 
     psql_user: str | None = None
@@ -1913,16 +2312,21 @@ class _PsqlCommand(Command):
 class PostgresqlDatabaseCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/ALTER/DROP DATABASE ...'``: manage one database.
 
-    One present/alter-flagged descriptor for all three directions (the
-    ``server.ModprobeCommand`` precedent): ``present=False`` renders DROP
-    DATABASE, ``alter=True`` renders one ALTER DATABASE statement per
-    non-None field (OWNER TO / SET TABLESPACE / CONNECTION LIMIT / WITH
-    ALLOW_CONNECTIONS), and the create form renders CREATE DATABASE with
-    the canonical clause order (OWNER, TEMPLATE, ENCODING, LC_COLLATE,
-    LC_CTYPE, TABLESPACE, CONNECTION LIMIT) plus ALLOW_CONNECTIONS.
-    Identifiers are double-quote-escaped and literals single-quote-
-    escaped (rather than interpolated raw); ENCODING is rendered as a quoted
-    literal, which PostgreSQL accepts identically to a bare word.
+    One present/alter-flagged descriptor for all three directions (the ``server.ModprobeCommand``
+      precedent): ``present=False`` renders DROP DATABASE, ``alter=True`` renders one ALTER DATABASE
+      statement per non-None field (OWNER TO / SET TABLESPACE / CONNECTION LIMIT / WITH
+      ALLOW_CONNECTIONS), and the create form renders CREATE DATABASE with the canonical
+      clause order (OWNER, TEMPLATE, ENCODING, LC_COLLATE, LC_CTYPE, TABLESPACE,
+      CONNECTION LIMIT) plus ALLOW_CONNECTIONS. Identifiers are double-quote-escaped and
+      literals single-quote-escaped (rather than interpolated raw); ENCODING is
+      rendered as a quoted literal, which PostgreSQL accepts identically to a bare word.
+
+    Yielded by [`database`][reemote.modules.postgresql.postgresql.database] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``database``, ``present``, ``alter``, ``owner``, ``template``, ``encoding``, ``lc_collate``,
+      ``lc_ctype``, ``tablespace``, ``connection_limit``, ``allow_connections``.
     """
 
     database: str
@@ -2007,47 +2411,47 @@ async def database(
     Args:
         ctx (OpContext): Execution context for the operation.
         database (str): Name of the database to manage.
-        present (bool, optional): Whether the database should exist.
-            Defaults to True.
-        owner (str | None, optional): The role that should own the
-            database; altered on an existing database when it differs.
-            Defaults to None.
-        template (str | None, optional): Template database to create
-            from; creation-only (immutable afterwards). Defaults to None.
+        present (bool, optional): Whether the database should exist. Defaults to
+            True.
+        owner (str | None, optional): The role that should own the database; altered
+            on an existing database when it differs. Defaults to None.
+        template (str | None, optional): Template database to create from;
+            creation-only (immutable afterwards). Defaults to None.
         encoding (str | None, optional): Character encoding, e.g. UTF8;
             creation-only. Defaults to None.
-        lc_collate (str | None, optional): Collation locale;
-            creation-only. Defaults to None.
+        lc_collate (str | None, optional): Collation locale; creation-only. Defaults
+            to None.
         lc_ctype (str | None, optional): Character-classification locale;
             creation-only. Defaults to None.
-        tablespace (str | None, optional): Default tablespace name;
-            moved (SET TABLESPACE) on an existing database when it
-            differs. Defaults to None.
-        connection_limit (int | None, optional): Connection limit (-1
-            for unlimited); altered when it differs. Defaults to None.
-        allow_connections (bool | None, optional): Whether connections
-            are allowed; altered (WITH ALLOW_CONNECTIONS) when it
-            differs. Defaults to None.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to connect to for
-            issuing the command. Defaults to None.
+        tablespace (str | None, optional): Default tablespace name; moved (SET
+            TABLESPACE) on an existing database when it differs. Defaults to None.
+        connection_limit (int | None, optional): Connection limit (-1 for
+            unlimited); altered when it differs. Defaults to None.
+        allow_connections (bool | None, optional): Whether connections are allowed;
+            altered (WITH ALLOW_CONNECTIONS) when it differs. Defaults to None.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to connect to for issuing the
+            command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL database commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL database commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlDatabaseCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -2084,6 +2488,15 @@ async def database(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlDatabases`][reemote.modules.postgresql.postgresql.PostgresqlDatabases], [`PostgresqlTablespaces`][reemote.modules.postgresql.postgresql.PostgresqlTablespaces].
+        Early-return gates skip yielding when ``not present`` or ``database not in current`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlDatabaseCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``postgresql.database``: manage a database, extended. A baseline
@@ -2215,14 +2628,18 @@ async def database(
 class PostgresqlDumpCommand(_PsqlCommand):
     """``sh -c 'mkdir -p <parent> && pg_dump ... > <dest>'``: dump to a file.
 
-    The stateless mutation ``postgresql.dump`` yields. ``dest`` is a path
-    on the TARGET host (a shell redirect, not a transfer -- reemote's
-    IO-only transfer rule concerns controller-side paths, which a
-    dump never takes either). The parent directory is created when
-    missing, and the redirect is wrapped in ``sh -c`` so the whole write
-    runs elevated under ``sudo sh -c '...'`` -- a bare ``sudo pg_dump >
-    /var/lib/...`` would open the redirect as the login user (the
-    GpgExportCommand precedent).
+    The stateless mutation [`postgresql.dump`][reemote.modules.postgresql.postgresql.dump] yields. ``dest`` is a path on the TARGET host (a
+      shell redirect, not a transfer -- reemote's IO-only transfer rule concerns
+      controller-side paths, which a dump never takes either). The parent directory is
+      created when missing, and the redirect is wrapped in ``sh -c`` so the whole write
+      runs elevated under ``sudo sh -c '...'`` -- a bare ``sudo pg_dump > /var/lib/...`` would open the redirect as the login
+      user (the GpgExportCommand precedent).
+
+    Yielded by [`dump`][reemote.modules.postgresql.postgresql.dump] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``.
     """
 
     dest: str
@@ -2248,28 +2665,24 @@ async def dump(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        dest (str): Path on the target host to write the dump to; its
-            parent directory is created when missing.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to dump.
-            Defaults to None.
+        dest (str): Path on the target host to write the dump to; its parent
+            directory is created when missing.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to dump. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The pg_dump command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The pg_dump command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``PostgresqlDumpCommand``.
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -2284,6 +2697,12 @@ async def dump(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``PostgresqlDumpCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``postgresql.dump``: non-idempotent by design, always yields.
@@ -2309,10 +2728,15 @@ async def dump(
 class PostgresqlExtensionCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/ALTER/DROP EXTENSION ...'``: manage one extension.
 
-    ``present=False`` renders DROP EXTENSION (with CASCADE when asked);
-    ``alter_schema``/``alter_version`` render ALTER EXTENSION SET SCHEMA
-    / UPDATE TO; the create form renders CREATE EXTENSION with optional
-    WITH SCHEMA and VERSION clauses.
+    ``present=False`` renders DROP EXTENSION (with CASCADE when asked); ``alter_schema``/``alter_version`` render
+      ALTER EXTENSION SET SCHEMA / UPDATE TO; the create form renders CREATE EXTENSION
+      with optional WITH SCHEMA and VERSION clauses.
+
+    Yielded by [`extension`][reemote.modules.postgresql.postgresql.extension] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``extension``, ``present``, ``schema``, ``version``, ``alter_schema``, ``alter_version``, ``cascade``.
     """
 
     extension: str
@@ -2364,35 +2788,37 @@ async def extension(
     Args:
         ctx (OpContext): Execution context for the operation.
         extension (str): Name of the extension, e.g. ``pg_stat_statements``.
-        schema (str | None, optional): Schema to install the extension's
-            objects into; moved (SET SCHEMA) when it differs and the
-            extension is relocatable. Defaults to None.
-        version (str | None, optional): Extension version to install or
-            update to. Defaults to None.
-        present (bool, optional): Whether the extension should be
-            installed. Defaults to True.
-        cascade (bool, optional): DROP EXTENSION ... CASCADE on removal.
-            Defaults to False.
-        psql_user (str | None, optional): Role to connect as.
+        schema (str | None, optional): Schema to install the extension's objects
+            into; moved (SET SCHEMA) when it differs and the extension is relocatable.
             Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
+        version (str | None, optional): Extension version to install or update to.
             Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
+        present (bool, optional): Whether the extension should be installed.
+            Defaults to True.
+        cascade (bool, optional): DROP EXTENSION ... CASCADE on removal. Defaults to
+            False.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to manage the extension in.
             Defaults to None.
-        psql_database (str | None, optional): Database to manage the
-            extension in. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL extension commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL extension commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlExtensionCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -2430,6 +2856,15 @@ async def extension(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlExtensions`][reemote.modules.postgresql.postgresql.PostgresqlExtensions].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlExtensionCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other extension operation): idempotent
@@ -2502,11 +2937,17 @@ _INDEX_METHODS = ("btree", "hash", "gin", "gist", "spgist", "brin")
 class PostgresqlIndexCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/DROP INDEX ...'``: manage one index.
 
-    The create form renders CREATE [UNIQUE] INDEX [CONCURRENTLY] with
-    the access method, column list and tablespace; ``present=False``
-    renders DROP INDEX [CONCURRENTLY] [CASCADE]. CONCURRENTLY runs
-    outside a transaction block, which ``psql -c`` single-command mode
-    satisfies.
+    The create form renders CREATE [UNIQUE] INDEX [CONCURRENTLY] with the access
+      method, column list and tablespace; ``present=False`` renders DROP INDEX [CONCURRENTLY]
+      [CASCADE]. CONCURRENTLY runs outside a transaction block, which ``psql -c``
+      single-command mode satisfies.
+
+    Yielded by [`index`][reemote.modules.postgresql.postgresql.index] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``index``, ``table``, ``columns``, ``unique``, ``method``, ``tablespace``, ``concurrent``,
+      ``present``, ``cascade``.
     """
 
     index: str
@@ -2568,42 +3009,44 @@ async def index(
     Args:
         ctx (OpContext): Execution context for the operation.
         index (str): Name of the index (may be schema-qualified).
-        table (str | None, optional): Table to index; required when
-            present is True. Defaults to None.
-        columns (list[str] | None, optional): Column names or
-            expressions to index, in order; required when present is
-            True. Defaults to None.
+        table (str | None, optional): Table to index; required when present is True.
+            Defaults to None.
+        columns (list[str] | None, optional): Column names or expressions to index,
+            in order; required when present is True. Defaults to None.
         unique (bool, optional): Create a UNIQUE index. Defaults to False.
-        method (str, optional): Access method; one of btree, hash, gin,
-            gist, spgist, brin (validated). Defaults to "btree".
-        tablespace (str | None, optional): Tablespace for the index.
-            Defaults to None.
-        concurrent (bool, optional): CREATE/DROP INDEX CONCURRENTLY (no
-            write lock on the table). Defaults to False.
-        present (bool, optional): Whether the index should exist.
-            Defaults to True.
-        cascade (bool, optional): DROP INDEX ... CASCADE on removal.
-            Defaults to False.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database holding the
-            table. Defaults to None.
+        method (str, optional): Access method; one of btree, hash, gin, gist,
+            spgist, brin (validated). Defaults to 'btree'.
+        tablespace (str | None, optional): Tablespace for the index. Defaults to
+            None.
+        concurrent (bool, optional): CREATE/DROP INDEX CONCURRENTLY (no write lock
+            on the table). Defaults to False.
+        present (bool, optional): Whether the index should exist. Defaults to True.
+        cascade (bool, optional): DROP INDEX ... CASCADE on removal. Defaults to
+            False.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database holding the table. Defaults
+            to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL index commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL index commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlIndexCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -2646,6 +3089,15 @@ async def index(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlIndexes`][reemote.modules.postgresql.postgresql.PostgresqlIndexes].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlIndexCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other index operation), the Ansible
@@ -2744,12 +3196,17 @@ async def index(
 class PostgresqlLoadCommand(_PsqlCommand):
     """``sh -c 'psql ... < <src>'``: load a host-side SQL file.
 
-    The stateless mutation ``postgresql.load`` yields. ``src`` is a path
-    on the TARGET host (a shell redirect, not a transfer); to load
-    controller-side bytes, spool them with ``files.put`` first. The
-    ``<`` redirect is wrapped in ``sh -c`` so the read runs elevated
-    under ``sudo sh -c '...'`` even for a root-only dump file (the
-    IptablesRestoreCommand precedent).
+    The stateless mutation [`postgresql.load`][reemote.modules.postgresql.postgresql.load] yields. ``src`` is a path on the TARGET host (a
+      shell redirect, not a transfer); to load controller-side bytes, spool them with
+      [`files.put`][reemote.modules.files.files.put] first. The ``<`` redirect is wrapped in ``sh -c`` so the read runs
+      elevated under ``sudo sh -c '...'`` even for a root-only dump file (the IptablesRestoreCommand
+      precedent).
+
+    Yielded by [`load`][reemote.modules.postgresql.postgresql.load] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``.
     """
 
     src: str
@@ -2773,26 +3230,23 @@ async def load(
     Args:
         ctx (OpContext): Execution context for the operation.
         src (str): Path on the target host to read the SQL from.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to load into.
-            Defaults to None.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to load into. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The psql load command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The psql load command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``PostgresqlLoadCommand``.
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -2808,6 +3262,12 @@ async def load(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``PostgresqlLoadCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``postgresql.load``: non-idempotent by design, always yields.
@@ -2829,10 +3289,15 @@ async def load(
 class PostgresqlMembershipCommand(_PsqlCommand):
     """``psql -Ac 'GRANT/REVOKE <role> TO/FROM <member>'``: role membership.
 
-    ``present=True`` renders GRANT "role" TO "member" (WITH ADMIN OPTION
-    when asked); ``present=False`` renders REVOKE "role" FROM "member",
-    or REVOKE ADMIN OPTION FOR when only the admin option is withdrawn
-    (``admin_only``).
+    ``present=True`` renders GRANT "role" TO "member" (WITH ADMIN OPTION when asked); ``present=False``
+      renders REVOKE "role" FROM "member", or REVOKE ADMIN OPTION FOR when only the
+      admin option is withdrawn (``admin_only``).
+
+    Yielded by [`membership`][reemote.modules.postgresql.postgresql.membership] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``member``, ``role``, ``present``, ``admin_option``, ``admin_only``.
     """
 
     member: str
@@ -2874,32 +3339,33 @@ async def membership(
         ctx (OpContext): Execution context for the operation.
         role (str): The member role.
         target_role (str): The group role the member should belong to.
-        present (bool, optional): Whether the membership should exist.
-            Defaults to True.
-        admin_option (bool, optional): Whether the membership carries
-            WITH ADMIN OPTION (the member may grant it on); reconciled
-            in both directions on an existing membership. Defaults to
-            False.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to connect to for
-            issuing the command. Defaults to None.
+        present (bool, optional): Whether the membership should exist. Defaults to
+            True.
+        admin_option (bool, optional): Whether the membership carries WITH ADMIN
+            OPTION (the member may grant it on); reconciled in both directions on an
+            existing membership. Defaults to False.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to connect to for issuing the
+            command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL membership commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL membership commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlMembershipCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -2935,6 +3401,15 @@ async def membership(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlRoleMemberships`][reemote.modules.postgresql.postgresql.PostgresqlRoleMemberships].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``PostgresqlMembershipCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other membership operation), the
@@ -3073,9 +3548,13 @@ _PRIVILEGE_ALIASES = {
 def _normalize_object(object_type: str, name: str) -> tuple[str | None, str]:
     """Split an object name into (schema, name) the fact entries use.
 
-    Databases, schemas and tablespaces are not schema-qualified (None
-    schema); other kinds default to the ``public`` schema when unqualified
-    -- the simulation's search_path convention, documented on the operation.
+    Databases, schemas and tablespaces are not schema-qualified (None schema); other
+      kinds default to the ``public`` schema when unqualified -- the simulation's
+      search_path convention, documented on the operation.
+
+    Args:
+        object_type (str): The ``object_type`` parameter.
+        name (str): The ``name`` parameter.
     """
     if object_type in ("database", "schema", "tablespace"):
         return None, name
@@ -3087,13 +3566,18 @@ def _normalize_object(object_type: str, name: str) -> tuple[str | None, str]:
 class PostgresqlPrivilegeCommand(_PsqlCommand):
     """``psql -Ac 'GRANT/REVOKE ... ON ... TO/FROM ...'``: object privileges.
 
-    One present-flagged descriptor for both directions (the
-    ``server.ModprobeCommand`` precedent). The target is either an
-    explicit object list (``ON TABLE a, b``) or ``ALL <plural> IN SCHEMA
-    s``; ``grant_option`` appends WITH GRANT OPTION on a grant and
-    ``revoke_grant_option`` renders REVOKE GRANT OPTION FOR on a revoke.
-    ``session_role`` prefixes SET ROLE so the statement rides that SQL
-    role (Ansible's session_role) inside the same psql invocation.
+    One present-flagged descriptor for both directions (the ``server.ModprobeCommand`` precedent). The
+      target is either an explicit object list (``ON TABLE a, b``) or ``ALL <plural> IN SCHEMA s``; ``grant_option`` appends
+      WITH GRANT OPTION on a grant and ``revoke_grant_option`` renders REVOKE GRANT OPTION FOR on a
+      revoke. ``session_role`` prefixes SET ROLE so the statement rides that SQL role (Ansible's
+      session_role) inside the same psql invocation.
+
+    Yielded by [`privilege`][reemote.modules.postgresql.postgresql.privilege] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``privileges``, ``role``, ``object_type``, ``objects``, ``all_in_schema``, ``present``, ``grant_option``,
+      ``revoke_grant_option``, ``session_role``.
     """
 
     privileges: tuple[str, ...]
@@ -3133,14 +3617,19 @@ class PostgresqlPrivilegeCommand(_PsqlCommand):
 class PostgresqlDefaultPrivilegeCommand(_PsqlCommand):
     """``psql -Ac 'ALTER DEFAULT PRIVILEGES ... GRANT/REVOKE ...'``.
 
-    The default_privs arm of ``postgresql.privilege``: manages the
-    privileges future objects inherit, not grants on existing ones. One
-    present-flagged descriptor for both directions; ``target_role``
-    renders FOR ROLE (the role whose future objects the default covers),
-    ``schema`` renders IN SCHEMA (None for a database-wide default), and
-    ``object_class`` is the plural ON word (TABLES, SEQUENCES, FUNCTIONS,
-    TYPES, SCHEMAS). ``grant_option``/``revoke_grant_option`` and
-    ``session_role`` behave exactly as on PostgresqlPrivilegeCommand.
+    The default_privs arm of [`postgresql.privilege`][reemote.modules.postgresql.postgresql.privilege]: manages the privileges future objects inherit,
+      not grants on existing ones. One present-flagged descriptor for both directions;
+      ``target_role`` renders FOR ROLE (the role whose future objects the default covers),
+      ``schema`` renders IN SCHEMA (None for a database-wide default), and ``object_class`` is the
+      plural ON word (TABLES, SEQUENCES, FUNCTIONS, TYPES, SCHEMAS). ``grant_option``/``revoke_grant_option`` and
+      ``session_role`` behave exactly as on PostgresqlPrivilegeCommand.
+
+    Yielded by [`privilege`][reemote.modules.postgresql.postgresql.privilege] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``privileges``, ``role``, ``object_class``, ``schema``, ``target_role``, ``present``, ``grant_option``,
+      ``revoke_grant_option``, ``session_role``.
     """
 
     privileges: tuple[str, ...]
@@ -3198,61 +3687,57 @@ async def privilege(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        privileges (str | list[str]): Privilege names (SELECT, INSERT,
-            USAGE, ...) or the string "ALL" for the type's full set.
-        role (str | list[str]): The grantee role (or PUBLIC), or a list
-            of grantees -- each is reconciled against its own grants
-            (Ansible's roles plural).
-        object_type (str, optional): One of table, schema, sequence,
-            function, database, tablespace, default_privs. Defaults to
-            "table".
-        objects (list[str] | None, optional): Object names, schema-
-            qualified or defaulting to the public schema (databases,
-            schemas and tablespaces are never qualified). Mutually
-            exclusive with all_in_schema. For default_privs these are
-            object CLASSES instead (tables, sequences, functions, types,
-            schemas; singular or plural, defaulting to tables).
+        privileges (str | list[str]): Privilege names (SELECT, INSERT, USAGE, ...)
+            or the string "ALL" for the type's full set.
+        role (str | list[str]): The grantee role (or PUBLIC), or a list of grantees
+            -- each is reconciled against its own grants (Ansible's roles plural).
+        object_type (str, optional): One of table, schema, sequence, function,
+            database, tablespace, default_privs. Defaults to 'table'.
+        objects (list[str] | None, optional): Object names, schema-qualified or
+            defaulting to the public schema (databases, schemas and tablespaces are
+            never qualified). Mutually exclusive with all_in_schema. For default_privs
+            these are object CLASSES instead (tables, sequences, functions, types,
+            schemas; singular or plural, defaulting to tables). Defaults to None.
+        all_in_schema (str | None, optional): Apply to ALL objects of the type IN
+            SCHEMA this schema (not valid for databases or tablespaces). For
+            default_privs it scopes the default with IN SCHEMA and is optional (unset
+            means database-wide). Defaults to None.
+        present (bool, optional): Grant when True, revoke when False. Defaults to
+            True.
+        grant_option (bool, optional): WITH GRANT OPTION on a grant; on a revoke,
+            withdraw only the grant option (REVOKE GRANT OPTION FOR), keeping the
+            privilege. Defaults to False.
+        target_roles (str | list[str] | None, optional): default_privs only: the
+            roles whose FUTURE objects the defaults cover (ALTER DEFAULT PRIVILEGES FOR
+            ROLE). Unset targets the connecting role (psql_user, or postgres when unset
+            -- name target_roles explicitly when the login role differs). Defaults to
+            None.
+        session_role (str | None, optional): Prefix SET ROLE so the statement
+            executes as this SQL role (Ansible's session_role; the connecting role must
+            be a member of it). Defaults to None.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database whose objects are addressed.
             Defaults to None.
-        all_in_schema (str | None, optional): Apply to ALL objects of the
-            type IN SCHEMA this schema (not valid for databases or
-            tablespaces). For default_privs it scopes the default with
-            IN SCHEMA and is optional (unset means database-wide).
-            Defaults to None.
-        present (bool, optional): Grant when True, revoke when False.
-            Defaults to True.
-        grant_option (bool, optional): WITH GRANT OPTION on a grant; on
-            a revoke, withdraw only the grant option (REVOKE GRANT
-            OPTION FOR), keeping the privilege. Defaults to False.
-        target_roles (str | list[str] | None, optional): default_privs
-            only: the roles whose FUTURE objects the defaults cover
-            (ALTER DEFAULT PRIVILEGES FOR ROLE). Unset targets the
-            connecting role (psql_user, or postgres when unset -- name
-            target_roles explicitly when the login role differs).
-            Defaults to None.
-        session_role (str | None, optional): Prefix SET ROLE so the
-            statement executes as this SQL role (Ansible's session_role;
-            the connecting role must be a member of it). Defaults to None.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database whose objects are
-            addressed. Defaults to None.
-        **kwargs: Additional keyword arguments (Ansible's fail_on_role
-            convenience is deliberately out of scope and absorbed here).
+        **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL GRANT/REVOKE commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL GRANT/REVOKE commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlPrivilegeCommand``, ``PostgresqlDefaultPrivilegeCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -3310,6 +3795,16 @@ async def privilege(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlPrivileges`][reemote.modules.postgresql.postgresql.PostgresqlPrivileges], [`PostgresqlDefaultPrivileges`][reemote.modules.postgresql.postgresql.PostgresqlDefaultPrivileges].
+        Early-return gates skip yielding when ``object_type == 'default_privs'`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``PostgresqlPrivilegeCommand`` then ``PostgresqlDefaultPrivilegeCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # reemote-original (there is no other privilege operation -- a
@@ -3584,9 +4079,15 @@ async def privilege(
 class PostgresqlPublicationCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/ALTER/DROP PUBLICATION ...'``: logical replication.
 
-    The create form renders CREATE PUBLICATION ... FOR TABLE / FOR ALL
-    TABLES; ``alter=True`` renders ALTER PUBLICATION SET TABLE and/or
-    OWNER TO clauses; ``present=False`` renders DROP PUBLICATION.
+    The create form renders CREATE PUBLICATION ... FOR TABLE / FOR ALL TABLES; ``alter=True``
+      renders ALTER PUBLICATION SET TABLE and/or OWNER TO clauses; ``present=False`` renders DROP
+      PUBLICATION.
+
+    Yielded by [`publication`][reemote.modules.postgresql.postgresql.publication] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``publication``, ``tables``, ``all_tables``, ``owner``, ``present``, ``alter``.
     """
 
     publication: str
@@ -3622,9 +4123,11 @@ class PostgresqlPublicationCommand(_PsqlCommand):
 def _qualified_table(name: str) -> str:
     """Default an unqualified table name to the public schema.
 
-    The fact reports schema-qualified names, so the operation compares
-    on that footing (the same search_path convention as
-    ``postgresql.privilege``).
+    The fact reports schema-qualified names, so the operation compares on that footing
+      (the same search_path convention as [`postgresql.privilege`][reemote.modules.postgresql.postgresql.privilege]).
+
+    Args:
+        name (str): The ``name`` parameter.
     """
     return name if "." in name else f"public.{name}"
 
@@ -3647,35 +4150,39 @@ async def publication(
     Args:
         ctx (OpContext): Execution context for the operation.
         publication (str): Name of the publication.
-        tables (list[str] | None, optional): Tables to publish, schema-
-            qualified or defaulting to public; reconciled (SET TABLE)
-            on an existing publication. Defaults to None.
-        all_tables (bool, optional): Publish ALL TABLES instead of a
-            table list; immutable after creation. Defaults to False.
-        owner (str | None, optional): The role that should own the
-            publication; altered when it differs. Defaults to None.
-        present (bool, optional): Whether the publication should exist.
-            Defaults to True.
-        psql_user (str | None, optional): Role to connect as.
+        tables (list[str] | None, optional): Tables to publish, schema-qualified or
+            defaulting to public; reconciled (SET TABLE) on an existing publication.
             Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to publish from.
-            Defaults to None.
+        all_tables (bool, optional): Publish ALL TABLES instead of a table list;
+            immutable after creation. Defaults to False.
+        owner (str | None, optional): The role that should own the publication;
+            altered when it differs. Defaults to None.
+        present (bool, optional): Whether the publication should exist. Defaults to
+            True.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to publish from. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL publication commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL publication commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlPublicationCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -3713,6 +4220,15 @@ async def publication(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlPublications`][reemote.modules.postgresql.postgresql.PostgresqlPublications].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlPublicationCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other publication operation).
@@ -3810,11 +4326,17 @@ async def publication(
 class PostgresqlRoleCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/ALTER/DROP ROLE ...'``: manage one role.
 
-    One present/alter-flagged descriptor for all three directions. Each
-    attribute field is tri-state: None means "not part of this command",
-    so the create form carries every flag (rendered as X/NOX pairs) and
-    the alter form carries only the differing ones. ``present=False``
-    renders DROP ROLE.
+    One present/alter-flagged descriptor for all three directions. Each attribute
+      field is tri-state: None means "not part of this command", so the create form
+      carries every flag (rendered as X/NOX pairs) and the alter form carries only the
+      differing ones. ``present=False`` renders DROP ROLE.
+
+    Yielded by [`role`][reemote.modules.postgresql.postgresql.role] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``role``, ``present``, ``alter``, ``login``, ``superuser``, ``inherit``, ``createdb``,
+      ``createrole``, ``replication``, ``bypassrls``, ``connection_limit``.
     """
 
     role: str
@@ -3875,72 +4397,70 @@ async def role(
 ) -> AsyncGenerator[Command]:
     """Add, alter or remove a PostgreSQL role.
 
-    Every attribute option is tri-state (``bool | None``): ``None`` means
-    "leave the current value alone" on an existing role, while a concrete
-    ``True``/``False`` is reconciled through ``ALTER ROLE`` only when it
-    differs from the catalog. On the CREATE path the six boolean flags
-    fall back to their PostgreSQL ``CREATE ROLE`` defaults when unset
-    (``login=True``, ``superuser=False``, ``inherit=True``,
-    ``createdb=False``, ``createrole=False``, ``replication=False``) and
-    are rendered explicitly as X/NOX pairs, so a created role matches the
-    declared state rather than relying on server defaults. This mirrors
-    the Ansible ``community.postgresql.postgresql_user`` ``role_attr_flags``
-    partial semantics: only the flags the caller lists are compared and
-    altered, an unlisted attribute is never touched, and omitting every
-    flag is a presence-only no-op on an existing role.
+    Every attribute option is tri-state (``bool | None``): ``None`` means "leave the current
+      value alone" on an existing role, while a concrete ``True``/``False`` is reconciled
+      through ``ALTER ROLE`` only when it differs from the catalog. On the CREATE path the six
+      boolean flags fall back to their PostgreSQL ``CREATE ROLE`` defaults when unset (``login=True``,
+      ``superuser=False``, ``inherit=True``, ``createdb=False``, ``createrole=False``, ``replication=False``) and are rendered explicitly as
+      X/NOX pairs, so a created role matches the declared state rather than relying on
+      server defaults. This mirrors the Ansible ``community.postgresql.postgresql_user`` ``role_attr_flags`` partial semantics:
+      only the flags the caller lists are compared and altered, an unlisted attribute is
+      never touched, and omitting every flag is a presence-only no-op on an existing
+      role.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         role (str): Name of the role to manage.
-        present (bool, optional): Whether the role should exist.
-            Defaults to True.
-        login (bool | None, optional): Whether the role may log in;
-            reconciled on an existing role when set, left alone when
-            unset. Defaults to None (True on CREATE).
-        superuser (bool | None, optional): Whether the role is a
-            superuser; reconciled on an existing role when set, left
-            alone when unset. Defaults to None (False on CREATE).
-        inherit (bool | None, optional): Whether the role inherits
-            granted roles' privileges; reconciled on an existing role
-            when set, left alone when unset. Defaults to None (True on
-            CREATE, PostgreSQL's own default).
-        createdb (bool | None, optional): Whether the role may create
-            databases; reconciled on an existing role when set, left
-            alone when unset. Defaults to None (False on CREATE).
-        createrole (bool | None, optional): Whether the role may create
-            roles; reconciled on an existing role when set, left alone
-            when unset. Defaults to None (False on CREATE).
-        replication (bool | None, optional): Whether the role may
-            initiate replication; reconciled on an existing role when
-            set, left alone when unset. Defaults to None (False on
-            CREATE).
-        bypassrls (bool | None, optional): Whether the role bypasses
-            row-level security (BYPASSRLS/NOBYPASSRLS); reconciled on an
-            existing role when set, left alone when unset. Defaults to
+        present (bool, optional): Whether the role should exist. Defaults to True.
+        login (bool | None, optional): Whether the role may log in; reconciled on an
+            existing role when set, left alone when unset. Defaults to None.
+        superuser (bool | None, optional): Whether the role is a superuser;
+            reconciled on an existing role when set, left alone when unset. Defaults to
             None.
-        connection_limit (int | None, optional): Connection limit (-1
-            for unlimited); reconciled on an existing role when set,
+        inherit (bool | None, optional): Whether the role inherits granted roles'
+            privileges; reconciled on an existing role when set, left alone when unset.
+            Defaults to None.
+        createdb (bool | None, optional): Whether the role may create databases;
+            reconciled on an existing role when set, left alone when unset. Defaults to
+            None.
+        createrole (bool | None, optional): Whether the role may create roles;
+            reconciled on an existing role when set, left alone when unset. Defaults to
+            None.
+        replication (bool | None, optional): Whether the role may initiate
+            replication; reconciled on an existing role when set, left alone when unset.
+            Defaults to None.
+        bypassrls (bool | None, optional): Whether the role bypasses row-level
+            security (BYPASSRLS/NOBYPASSRLS); reconciled on an existing role when set,
             left alone when unset. Defaults to None.
-        psql_user (str | None, optional): Role to connect as.
+        connection_limit (int | None, optional): Connection limit (-1 for
+            unlimited); reconciled on an existing role when set, left alone when unset.
             Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to connect to for
-            issuing the command. Defaults to None.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to connect to for issuing the
+            command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL role commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    bool | None
     ```
 
+    Generated PostgreSQL role commands.
+
+    Descriptor types yielded on changes: ``PostgresqlRoleCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -3999,6 +4519,15 @@ async def role(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlRoles`][reemote.modules.postgresql.postgresql.PostgresqlRoles].
+        Early-return gates skip yielding when ``not present`` or ``role not in roles`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlRoleCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``postgresql.role``, reworked: a baseline alter
@@ -4114,9 +4643,15 @@ async def role(
 class PostgresqlSchemaCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/ALTER/DROP SCHEMA ...'``: manage one schema.
 
-    ``present=False`` renders DROP SCHEMA (CASCADE when asked);
-    ``alter=True`` renders ALTER SCHEMA OWNER TO; the create form
-    renders CREATE SCHEMA with an optional AUTHORIZATION clause.
+    ``present=False`` renders DROP SCHEMA (CASCADE when asked); ``alter=True`` renders ALTER SCHEMA
+      OWNER TO; the create form renders CREATE SCHEMA with an optional AUTHORIZATION
+      clause.
+
+    Yielded by [`schema`][reemote.modules.postgresql.postgresql.schema] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``schema``, ``present``, ``owner``, ``alter``, ``cascade``.
     """
 
     schema: str
@@ -4159,33 +4694,33 @@ async def schema(
     Args:
         ctx (OpContext): Execution context for the operation.
         schema (str): Name of the schema to manage.
-        owner (str | None, optional): The role that should own the
-            schema; altered on an existing schema when it differs.
+        owner (str | None, optional): The role that should own the schema; altered
+            on an existing schema when it differs. Defaults to None.
+        present (bool, optional): Whether the schema should exist. Defaults to True.
+        cascade (bool, optional): DROP SCHEMA ... CASCADE on removal (drops every
+            object in the schema). Defaults to False.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to manage the schema in.
             Defaults to None.
-        present (bool, optional): Whether the schema should exist.
-            Defaults to True.
-        cascade (bool, optional): DROP SCHEMA ... CASCADE on removal
-            (drops every object in the schema). Defaults to False.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to manage the
-            schema in. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL schema commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL schema commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlSchemaCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -4212,6 +4747,15 @@ async def schema(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlSchemas`][reemote.modules.postgresql.postgresql.PostgresqlSchemas].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``PostgresqlSchemaCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other schema operation), the Ansible
@@ -4259,10 +4803,15 @@ async def schema(
 class PostgresqlSettingCommand(_PsqlCommand):
     """``psql -Ac 'ALTER SYSTEM SET/RESET ...'``: tune one GUC.
 
-    ``present=True`` renders ALTER SYSTEM SET <name> = '<value>'
-    (writing postgresql.auto.conf); ``present=False`` renders ALTER
-    SYSTEM RESET <name>. The value is a quoted literal so unit-suffixed
-    settings (``'2GB'``) pass through verbatim.
+    ``present=True`` renders ALTER SYSTEM SET <name> = '<value>' (writing
+      postgresql.auto.conf); ``present=False`` renders ALTER SYSTEM RESET <name>. The value is a
+      quoted literal so unit-suffixed settings (``'2GB'``) pass through verbatim.
+
+    Yielded by [`setting`][reemote.modules.postgresql.postgresql.setting] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``name``, ``value``, ``present``.
     """
 
     name: str
@@ -4282,9 +4831,14 @@ class PostgresqlSettingCommand(_PsqlCommand):
 class PostgresqlSqlCommand(_PsqlCommand):
     """``psql -Ac '<sql>'``: run one arbitrary SQL statement.
 
-    The stateless mutation ``postgresql.sql`` yields, also reused by
-    ``postgresql.setting`` for its optional ``SELECT pg_reload_conf()``
-    follow-up.
+    The stateless mutation [`postgresql.sql`][reemote.modules.postgresql.postgresql.sql] yields, also reused by [`postgresql.setting`][reemote.modules.postgresql.postgresql.setting] for its optional
+      ``SELECT pg_reload_conf()`` follow-up.
+
+    Yielded by [`setting`][reemote.modules.postgresql.postgresql.setting] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``sql``.
     """
 
     sql: str
@@ -4309,36 +4863,37 @@ async def setting(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        setting (str): The configuration parameter name, e.g.
-            ``max_connections``.
-        value (str | None, optional): The desired value as text;
-            required when present is True. Defaults to None.
-        present (bool, optional): Set the value when True; RESET the
-            parameter to its default when False. Defaults to True.
-        reload (bool, optional): Follow a change with
-            ``SELECT pg_reload_conf()`` so reloadable parameters take
-            effect without a restart (restart-required parameters still
+        setting (str): The configuration parameter name, e.g. ``max_connections``.
+        value (str | None, optional): The desired value as text; required when
+            present is True. Defaults to None.
+        present (bool, optional): Set the value when True; RESET the parameter to
+            its default when False. Defaults to True.
+        reload (bool, optional): Follow a change with ``SELECT pg_reload_conf()`` so reloadable
+            parameters take effect without a restart (restart-required parameters still
             need a server restart). Defaults to False.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to connect to for
-            issuing the command. Defaults to None.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to connect to for issuing the
+            command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL configuration commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL configuration commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlSettingCommand``, ``PostgresqlSqlCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -4364,6 +4919,16 @@ async def setting(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlSettings`][reemote.modules.postgresql.postgresql.PostgresqlSettings].
+        Early-return gates skip yielding when ``current['setting'] == value`` or ``current['source'] == 'default'`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlSettingCommand`` then ``PostgresqlSqlCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # reemote-original (there is no other configuration operation), the
@@ -4431,26 +4996,23 @@ async def sql(
     Args:
         ctx (OpContext): Execution context for the operation.
         sql (str): SQL command(s) to execute.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to run against.
-            Defaults to None.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to run against. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The SQL command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The SQL command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``PostgresqlSqlCommand``.
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -4465,6 +5027,14 @@ async def sql(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``postgresql SQL will be executed``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``PostgresqlSqlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``postgresql.sql``: non-idempotent by design, always yields -- the
@@ -4488,12 +5058,17 @@ async def sql(
 class PostgresqlSubscriptionCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/ALTER/DROP SUBSCRIPTION ...'``: logical replication.
 
-    The create form renders CREATE SUBSCRIPTION ... CONNECTION '...'
-    PUBLICATION ... (WITH (enabled = false) when created disabled, or
-    WITH (connect = false, enabled = false) when ``connect=False`` --
-    the server then dials no publisher and creates no replication slot);
-    ``alter=True`` renders ALTER SUBSCRIPTION SET PUBLICATION and/or
-    ENABLE/DISABLE; ``present=False`` renders DROP SUBSCRIPTION.
+    The create form renders CREATE SUBSCRIPTION ... CONNECTION '...' PUBLICATION ...
+      (WITH (enabled = false) when created disabled, or WITH (connect = false, enabled =
+      false) when ``connect=False`` -- the server then dials no publisher and creates no
+      replication slot); ``alter=True`` renders ALTER SUBSCRIPTION SET PUBLICATION and/or
+      ENABLE/DISABLE; ``present=False`` renders DROP SUBSCRIPTION.
+
+    Yielded by [`subscription`][reemote.modules.postgresql.postgresql.subscription] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``subscription``, ``connection``, ``publications``, ``enabled``, ``connect``, ``present``, ``alter``.
     """
 
     subscription: str
@@ -4553,49 +5128,47 @@ async def subscription(
     Args:
         ctx (OpContext): Execution context for the operation.
         subscription (str): Name of the subscription.
-        connection (str | None, optional): libpq connection string to
-            the publisher; required when creating. Never embed a
-            password -- reference a host-side passfile or service
-            definition instead. Not compared on an existing
-            subscription (the fact deliberately hides conninfo).
-            Defaults to None.
-        publications (list[str] | None, optional): Publication names on
-            the publisher; required when creating, reconciled (SET
-            PUBLICATION) on an existing subscription. Defaults to None.
-        present (bool, optional): Whether the subscription should exist.
-            Defaults to True.
-        enabled (bool, optional): Whether the subscription should be
-            enabled; reconciled (ENABLE/DISABLE) when it differs.
-            Defaults to True.
-        connect (bool, optional): Create-time only: whether CREATE
-            SUBSCRIPTION dials the publisher at all. ``False`` renders
-            WITH (connect = false, enabled = false) -- no connection,
-            no replication slot, no table sync -- so a subscription can
-            be pre-provisioned before its publisher exists; requires
-            ``enabled=False`` when creating. Starting replication later
-            needs the slot created manually on the publisher, then
-            ENABLE. Ignored on an existing subscription (the catalog
-            stores no connect flag). Defaults to True.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to subscribe in.
-            Defaults to None.
+        connection (str | None, optional): libpq connection string to the publisher;
+            required when creating. Never embed a password -- reference a host-side
+            passfile or service definition instead. Not compared on an existing
+            subscription (the fact deliberately hides conninfo). Defaults to None.
+        publications (list[str] | None, optional): Publication names on the
+            publisher; required when creating, reconciled (SET PUBLICATION) on an
+            existing subscription. Defaults to None.
+        present (bool, optional): Whether the subscription should exist. Defaults to
+            True.
+        enabled (bool, optional): Whether the subscription should be enabled;
+            reconciled (ENABLE/DISABLE) when it differs. Defaults to True.
+        connect (bool, optional): Create-time only: whether CREATE SUBSCRIPTION
+            dials the publisher at all. ``False`` renders WITH (connect = false, enabled =
+            false) -- no connection, no replication slot, no table sync -- so a
+            subscription can be pre-provisioned before its publisher exists; requires
+            ``enabled=False`` when creating. Starting replication later needs the slot created
+            manually on the publisher, then ENABLE. Ignored on an existing subscription
+            (the catalog stores no connect flag). Defaults to True.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to subscribe in. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL subscription commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL subscription commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlSubscriptionCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -4637,6 +5210,15 @@ async def subscription(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlSubscriptions`][reemote.modules.postgresql.postgresql.PostgresqlSubscriptions].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlSubscriptionCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other subscription operation).
@@ -4746,9 +5328,15 @@ async def subscription(
 class PostgresqlTablespaceCommand(_PsqlCommand):
     """``psql -Ac 'CREATE/ALTER/DROP TABLESPACE ...'``: manage one tablespace.
 
-    ``present=False`` renders DROP TABLESPACE; ``alter=True`` renders
-    ALTER TABLESPACE OWNER TO; the create form renders CREATE TABLESPACE
-    with the optional OWNER clause and the required LOCATION literal.
+    ``present=False`` renders DROP TABLESPACE; ``alter=True`` renders ALTER TABLESPACE OWNER TO; the
+      create form renders CREATE TABLESPACE with the optional OWNER clause and the
+      required LOCATION literal.
+
+    Yielded by [`tablespace`][reemote.modules.postgresql.postgresql.tablespace] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``tablespace``, ``location``, ``owner``, ``present``, ``alter``.
     """
 
     tablespace: str
@@ -4789,34 +5377,38 @@ async def tablespace(
     Args:
         ctx (OpContext): Execution context for the operation.
         tablespace (str): Name of the tablespace to manage.
-        location (str | None, optional): Absolute filesystem directory
-            for the tablespace (must exist, be empty and be owned by the
-            server user -- prepare it out of band); required when
-            creating, immutable afterwards. Defaults to None.
-        owner (str | None, optional): The role that should own the
-            tablespace; altered when it differs. Defaults to None.
-        present (bool, optional): Whether the tablespace should exist.
-            Defaults to True.
-        psql_user (str | None, optional): Role to connect as.
-            Defaults to None.
-        psql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        psql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        psql_database (str | None, optional): Database to connect to for
-            issuing the command. Defaults to None.
+        location (str | None, optional): Absolute filesystem directory for the
+            tablespace (must exist, be empty and be owned by the server user -- prepare
+            it out of band); required when creating, immutable afterwards. Defaults to
+            None.
+        owner (str | None, optional): The role that should own the tablespace;
+            altered when it differs. Defaults to None.
+        present (bool, optional): Whether the tablespace should exist. Defaults to
+            True.
+        psql_user (str | None, optional): Role to connect as. Defaults to None.
+        psql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        psql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        psql_database (str | None, optional): Database to connect to for issuing the
+            command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PostgreSQL tablespace commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PostgreSQL tablespace commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PostgresqlTablespaceCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, postgresql
 
@@ -4842,6 +5434,15 @@ async def tablespace(
             psql_user="postgres",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PostgresqlTablespaces`][reemote.modules.postgresql.postgresql.PostgresqlTablespaces].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PostgresqlTablespaceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other tablespace operation), the

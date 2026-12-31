@@ -12,24 +12,18 @@ namespaces separately.
     options:
       show_root_heading: false
       members:
-        - NftablesRuleset
-        - NftablesTables
         - NftablesChains
-        - NftablesSets
         - NftablesRules
-
-## Operations
-
-::: reemote.modules.nftables.nftables
-    options:
-      show_root_heading: false
-      members:
-        - table
+        - NftablesRuleset
+        - NftablesSets
+        - NftablesTables
         - chain
-        - set
-        - set_elements
         - rule
         - ruleset
+        - set
+        - set_elements
+        - table
+
 
 <!---
 

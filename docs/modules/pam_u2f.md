@@ -99,13 +99,12 @@ tuples because reemote operation requests must be hashable and deterministic.
 ::: reemote.modules.pam_u2f.pam_u2f
     options:
       show_root_heading: false
-      show_root_toc_entry: false
       members:
-        - PamU2fInstalled
-        - PamU2fConfig
-        - PamU2fMappings
         - PamServiceU2fRule
-        - install_pam_u2f
+        - PamU2fConfig
+        - PamU2fInstalled
+        - PamU2fMappings
         - configure_pam_u2f
-        - sync_u2f_mappings
         - enable_pam_u2f_service
+        - install_pam_u2f
+        - sync_u2f_mappings

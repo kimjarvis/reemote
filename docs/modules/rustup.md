@@ -10,14 +10,15 @@ crates; use [`cargo`](cargo.md) for crates.
     options:
       show_root_heading: false
       members:
-        - RustupToolchainInfo
-        - RustupToolchains
+        - RustupComponents
         - RustupDefaultToolchain
         - RustupTargets
-        - RustupComponents
-        - toolchains
-        - targets
+        - RustupToolchainInfo
+        - RustupToolchains
         - components
+        - targets
+        - toolchains
+
 
 
 
@@ -110,6 +111,6 @@ before the subcommand, where rustup parses it, the facts' own grammar fix.
 same scope invariant as `cargo.packages`. Installing a toolchain downloads
 over the network and acts on the connecting user's `~/.rustup` tree, so the
 request stays unprivileged; provisioning the `rustup` binary itself is the
-examples' concern (see `examples/modules/rustup/provision_rustup.py`).
+`rustup.provision` wave's concern (see `examples/waves/rustup/provision.py`).
 
 --->

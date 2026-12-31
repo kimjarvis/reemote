@@ -3,8 +3,7 @@
 
 """Provision or deprovision Ruff and the uv that installs it on supported families.
 
-This is the wave form of ``examples/modules/ruff/provision_ruff.py``. The wave
-reads its per-host ``present`` flag from the resolved
+This wave reads its per-host ``present`` flag from the resolved
 :class:`RuffProvisionVars` role variables, brings up the family's uv carrier
 (the ``astral-uv`` snap on Ubuntu and RedHat, with EPEL's ``snapd`` and the
 snap setup shell ahead of the snap on RedHat, and the community ``uv`` apk on

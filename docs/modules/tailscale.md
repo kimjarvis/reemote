@@ -11,30 +11,25 @@ manage `tailscaled`; compose package-manager and `systemd.service` (or
     options:
       show_root_heading: false
       members:
-        - TailscaleStatus
-        - TailscaleStatusInfo
         - TailscaleIPs
+        - TailscalePeerCount
         - TailscalePrefs
         - TailscalePrefsInfo
-        - TailscalePeerCount
-
-## Operations
-
-::: reemote.modules.tailscale.tailscale
-    options:
-      show_root_heading: false
-      members:
-        - ensure_authenticated
-        - configure_node
-        - ensure_connection_state
+        - TailscaleStatus
+        - TailscaleStatusInfo
         - configure_ip_forwarding
+        - configure_node
+        - ensure_authenticated
+        - ensure_connection_state
+
 
 <!---
 
 `TailscaleStatus` normalizes `tailscale status --json`; `TailscaleIPs` and
 `TailscalePeerCount` project the same command. The peer count is the number of
 known peers, both online and offline. `TailscalePrefs` reads
-`tailscale debug prefs --json` and normalizes routes and booleans. All facts
+`tailscale debug prefs` and normalizes routes and booleans; advertising an exit
+node is derived from the two default routes in `AdvertiseRoutes`. All facts
 return their empty defaults for empty or malformed JSON, but a missing CLI
 raises `CommandNotFoundError`. The CLI exits non-zero when tailscaled is
 unreachable (older releases also exited non-zero for a node that is not
@@ -76,28 +71,5 @@ Every mutating operation needs root; flag its request `sudo=True` (or use the
 inventory-selected privilege mechanism). Enabling Tailscale SSH over a management
 connection carried by Tailscale can interrupt that connection, so use a separate
 management path.
-
-## Examples
-
-The scripts under [`examples/modules/tailscale/`](../examples/modules/tailscale.md)
-cover all four facts and four operations. Each reads the inventory file named by
-`--inventory` (for example `inventory.json`), validates it up front with
-`validate_inventory`, connects for real, and is never run by the offline pytest
-suite. They assume Tailscale is already provisioned: run the standalone
-`provision_tailscale.py --inventory inventory.json --present True` prerequisite
-first (and `--present False` to remove it afterwards). The examples do not
-provision it themselves and only import utility functions from the helper; each
-operation example undoes its own changes, except the authentication example
-whose enrollment is irreversible, and the dry-then-apply examples take `--check`
-to stop after the plan. The fact examples gather unprivileged and again with the
-family's escalator (`sudo` on Ubuntu/RedHat, `doas` on Alpine), with an opt-in
-`--su` path that needs inventory privilege credentials. The preference example
-exercises all six flags including implicit exit-node routes and route clearing;
-the connection-state example connects and disconnects; and the forwarding
-example covers the no-op, IPv4-only exit-node and IPv4+IPv6 route cases. The
-authentication example reads `TAILSCALE_AUTH_KEY` (plus optional hostname, login
-server and tag variables) from the controller environment; an unset key no-ops
-on already-running nodes and raises the operation's `OperationError` on
-non-running nodes.
 
 -->

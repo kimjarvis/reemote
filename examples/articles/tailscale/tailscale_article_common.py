@@ -21,12 +21,12 @@ INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 # Rows that run a ``tailscale`` command need the CLI and its daemon on the host.
 # Neither Ubuntu's archive nor the Enterprise Linux base repositories carry the
 # package, so Tailscale's official install script adds its own repository and
-# installs it -- and that provisioning already exists as the tailscale module
-# examples' idempotent helper, so this harness imports it rather than restaging
-# a second installer the article would have to keep in step.
+# installs it -- and that provisioning already exists as the article's sibling
+# ``provision_tailscale.py`` helper, so this harness imports it rather than
+# restaging a second installer the article would have to keep in step.
 # ``tailscale_install.py`` stays the article's own teaching row for the package
 # and unit requests the helper's later passes converge.
-_TAILSCALE_DIR = Path(__file__).resolve().parents[2] / "modules" / "tailscale"
+_TAILSCALE_DIR = Path(__file__).resolve().parent
 if str(_TAILSCALE_DIR) not in sys.path:
     sys.path.insert(0, str(_TAILSCALE_DIR))
 from provision_tailscale import provision_tailscale
@@ -94,7 +94,7 @@ async def converge(inventory):
     """Install the client and bring its daemon up for real, ahead of any preview.
 
     This is the one pass a row makes without ``--apply``, and it is deliberately
-    narrow: it is the module examples' own provisioner, which stages Tailscale's
+    narrow: it is the article's own provisioner, which stages Tailscale's
     official install script with ``files.download``, runs it elevated under
     ``sudo`` only where the client is missing, and starts ``tailscaled``,
     idempotent on the staged script, the installed commands and the unit facts.

@@ -14,10 +14,10 @@ keys.
         - GpgKeyDetails
         - GpgKeyInfo
         - GpgKeyMetadata
-        - GpgKeyTrust
         - GpgKeyring
         - GpgKeyrings
         - GpgKeys
+        - GpgKeyTrust
         - GpgSecretKeys
         - GpgTrust
         - GpgVerification
@@ -30,6 +30,7 @@ keys.
         - key
         - refresh_keys
         - trust
+
 
 
 

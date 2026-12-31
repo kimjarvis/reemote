@@ -3,12 +3,10 @@
 
 """Provision or deprovision the Smallstep binaries via the ``step_ca.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/step_ca/provision_step_ca.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`waves.step_ca.provision` through
-:func:`reemote.run_waves`::
+It accepts ``--inventory`` and ``--present`` parameters and prints the same
+user-facing messages as the other provisioning waves, resolving the wave's
+``present`` role variable and delegating the per-host work to
+:func:`waves.step_ca.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/step_ca/provision.py --inventory inventory.json --present True
 
@@ -33,8 +31,8 @@ from reemote import (
 )
 from reemote.provision import step_ca
 
-# Families the step_ca examples cover; an inventory entry of any other family
-# is left alone entirely.
+# Families the wave covers; an inventory entry of any other family is left
+# alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 #: Inventory ``roles`` key and resolve_vars role name for the wave's variables.
@@ -58,7 +56,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the step_ca examples for their inventory path."""
+    """Build the parser for the wave example's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",

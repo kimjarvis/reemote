@@ -6,22 +6,17 @@
 ``sysctl`` is a universal Linux interface: Ubuntu and RedHat ship it in the
 baseline ``procps``/``procps-ng`` package and Alpine's BusyBox carries its own
 ``sysctl`` applet. There is no supporting package, runtime, tool or daemon to
-install, so the provisioning boundary the module's examples need is empty in
-both directions and nothing this wave installed to remove.
+install, so the provisioning boundary is empty in both directions and there is
+nothing this wave installed to remove.
 
-The wave mirrors the explicit no-op provisioning boundary of
-``examples/modules/sysctl_d/provision_sysctl_d.py`` -- the ``sysctl`` example
-directory has no ``provision_sysctl.py`` because its examples run unguarded on
-every host and have no prerequisite to install. Both directions are explicit
-empty streams: a host in a supported family resolves its
-:class:`SysctlProvisionVars` variables and the stream ends without yielding,
-while a host outside them returns before its first yield and is never
+Both directions are explicit empty streams: a host in a supported family
+resolves its :class:`SysctlProvisionVars` variables and the stream ends without
+yielding, while a host outside them returns before its first yield and is never
 contacted.
 
 The wave exists so sysctl has the same uniform provisioning interface as every
-other module's wave and its examples can run the shared workflow. Target
-families are ``Ubuntu``, ``RedHat`` and ``Alpine``, matching the module's
-universal Linux scope.
+other module's wave. Target families are ``Ubuntu``, ``RedHat`` and ``Alpine``,
+matching the module's universal Linux scope.
 """
 
 from collections.abc import Generator

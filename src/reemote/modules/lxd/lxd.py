@@ -75,11 +75,13 @@ from ...trace import load_fact
 def _parse_json(output: Iterable[str]) -> Any:
     """Join lxc JSON stdout lines and decode the document.
 
-    Empty output reads as None -- the guarded single-target facts append
-    ``2>/dev/null || true``, so a missing instance/project/pool produces
-    no stdout at all. The decode itself is total over well-formed lxc
-    output; a non-JSON document would raise ``json.JSONDecodeError``,
-    which no real lxc success path produces.
+    Empty output reads as None -- the guarded single-target facts append ``2>/dev/null || true``, so a
+      missing instance/project/pool produces no stdout at all. The decode itself is
+      total over well-formed lxc output; a non-JSON document would raise ``json.JSONDecodeError``, which
+      no real lxc success path produces.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
     """
     text = "\n".join(output).strip()
     if not text:
@@ -90,12 +92,14 @@ def _parse_json(output: Iterable[str]) -> Any:
 def _lxc_command(parts: list[str], project: str = "") -> str:
     """Render ``lxc <parts...> [--project <project>]``.
 
-    The ``--project`` flag is appended only for a non-empty project, so
-    the parity descriptors (which carry ``project=""``) render the
-    exact unscoped shell. New operations pass their
-    ``project`` option through verbatim, rendering the flag explicitly
-    even for ``"default"`` -- the CLI's *current* project can be switched
-    with ``lxc project switch``, so relying on it would be ambiguous.
+    The ``--project`` flag is appended only for a non-empty project, so descriptors carrying ``project=""`` render the exact unscoped shell. New operations
+      pass their ``project`` option through verbatim, rendering the flag explicitly even for
+      ``"default"`` -- the CLI's *current* project can be switched with ``lxc project switch``, so relying on
+      it would be ambiguous.
+
+    Args:
+        parts (list[str]): The ``parts`` parameter.
+        project (str, optional): The ``project`` parameter. Defaults to ''.
     """
     command = " ".join(["lxc", *parts])
     if project:
@@ -106,9 +110,13 @@ def _lxc_command(parts: list[str], project: str = "") -> str:
 def _remote_name(name: str, remote: str) -> str:
     """Prefix a resource name with ``<remote>:`` when a remote is given.
 
-    The lxc CLI addresses remote resources as ``remote:name`` (and a
-    bare ``remote:`` for collection listings); an empty remote means the
-    local daemon. The composed string is quoted by the caller.
+    The lxc CLI addresses remote resources as ``remote:name`` (and a bare ``remote:`` for
+      collection listings); an empty remote means the local daemon. The composed string
+      is quoted by the caller.
+
+    Args:
+        name (str): The ``name`` parameter.
+        remote (str): The ``remote`` parameter.
     """
     return f"{remote}:{name}" if remote else name
 
@@ -116,13 +124,16 @@ def _remote_name(name: str, remote: str) -> str:
 def _lxc_query(path: str, remote: str = "", project: str = "") -> str:
     """Render ``lxc query '<remote>:<path>[?project=<project>]'``.
 
-    ``lxc query`` reads a REST resource as JSON without a ``--format``
-    flag (``lxc info`` and ``lxc config show`` have none), and it
-    rejects ``--project`` -- the project rides in the URL instead. The
-    path segments and the project value are percent-encoded, then the
-    whole URL is shell-quoted as one argument; a non-empty remote
-    prefixes the path the same way ``_remote_name`` prefixes a resource
-    name.
+    ``lxc query`` reads a REST resource as JSON without a ``--format`` flag (``lxc info`` and ``lxc config show``
+      have none), and it rejects ``--project`` -- the project rides in the URL instead. The
+      path segments and the project value are percent-encoded, then the whole URL is
+      shell-quoted as one argument; a non-empty remote prefixes the path the same way
+      ``_remote_name`` prefixes a resource name.
+
+    Args:
+        path (str): The ``path`` parameter.
+        remote (str, optional): The ``remote`` parameter. Defaults to ''.
+        project (str, optional): The ``project`` parameter. Defaults to ''.
     """
     url = f"{remote}:{path}" if remote else path
     if project:
@@ -134,9 +145,15 @@ def _lxc_query(path: str, remote: str = "", project: str = "") -> str:
 def _config_pairs(config: tuple[str, ...]) -> list[tuple[str, str]]:
     """Split ``"key=value"`` config strings into (key, value) pairs.
 
-    Values may themselves contain ``=`` (only the first one splits);
-    an entry without ``=`` or with an empty key raises ``ValueError`` in
-    prepare, before any command is planned.
+    Values may themselves contain ``=`` (only the first one splits); an entry
+      without ``=`` or with an empty key raises ``ValueError`` in prepare, before any command
+      is planned.
+
+    Args:
+        config (tuple[str, ...]): The ``config`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     pairs = []
     for entry in config:
@@ -148,7 +165,11 @@ def _config_pairs(config: tuple[str, ...]) -> list[tuple[str, str]]:
 
 
 def _device_props(props: tuple[str, ...]) -> dict[str, str]:
-    """Split a device's ``"key=value"`` property strings into a dict."""
+    """Split a device's ``"key=value"`` property strings into a dict.
+
+    Args:
+        props (tuple[str, ...]): The ``props`` parameter.
+    """
     return dict(_config_pairs(props))
 
 
@@ -156,16 +177,30 @@ def _device_props(props: tuple[str, ...]) -> dict[str, str]:
 
 
 class LxdContainer(TypedDict):
-    """
+    """``LxdContainer`` response fields.
+
+    Returned by [`LxdContainers`][reemote.modules.lxd.lxd.LxdContainers].
+
     Attributes:
-        name: The container's name.
-        status: The container's status (``Running``, ``Stopped``,
-            ``Frozen``); absent when the fast listing omits it.
-        type: The instance type (``container``); absent when the fast
-            listing omits it.
-        ipv4: The container's IPv4 address, empty when unassigned.
-        ipv6: The container's IPv6 address, empty when unassigned.
-        snapshots: The number of snapshots the container holds.
+        name (str): The container's name.
+        status (str): The container's status (``Running``, ``Stopped``, ``Frozen``); absent
+            when the fast listing omits it.
+        type (str): The instance type (``container``); absent when the fast listing omits
+            it.
+        ipv4 (str): The container's IPv4 address, empty when unassigned; the key may
+            be omitted when the value is absent.
+        ipv6 (str): The container's IPv6 address, empty when unassigned; the key may
+            be omitted when the value is absent.
+        snapshots (int): The number of snapshots the container holds; the key may be
+            omitted when the value is absent.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``status``, ``type``, ``ipv4``, ``ipv6``,
+          ``snapshots``) are only present when the source output reports them.
     """
 
     name: str
@@ -187,15 +222,24 @@ class LxdContainers:
 
     **Returns:**
 
-    ```python
-    list[LxdContainer]
-    ```
+    `list[`[`LxdContainer`][reemote.modules.lxd.lxd.LxdContainer]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON array of ``lxc list --format json --fast`` passed through verbatim (the MysqlUser
+          carry-whatever-the-server-reports precedent -- the fast columns are
+          name/status/ipv4/ipv6/type/snapshots, but any extra keys survive). Two
+          deliberate design choices: empty stdout parses to [] rather than crashing on
+          an ``assert len(output) == 1``, and there is no command-existence gate (a missing lxc exits 127,
+          reported as CommandNotFoundError). The command is unscoped -- it reads the
+          CLI's current remote/project; LxdInstances is the explicit
+          remote/project-scoped superset covering containers AND VMs with full metadata.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The raw JSON array of
@@ -215,7 +259,9 @@ class LxdContainers:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdContainer]:
-        """Parse the fast JSON listing into container entries."""
+        """Parse the fast JSON listing into container entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdContainer], data if data is not None else [])
 
@@ -232,31 +278,26 @@ class LxdContainers:
 
 
 class LxdImage(TypedDict, total=False):
-    """
+    """``LxdImage`` response fields.
+
+    Returned by [`LxdImageAliases`][reemote.modules.lxd.lxd.LxdImageAliases] and [`LxdImages`][reemote.modules.lxd.lxd.LxdImages].
+
     Attributes:
-        fingerprint: The image's full SHA-256 fingerprint (64 hex chars).
-        aliases: The aliases pointing at the image, each a dict with
-            ``name`` and ``description``; empty when unaliased.
-        filename: The original image file name, empty for copies.
-        size: The image size in bytes.
-        type: The instance type the image creates (``container`` or
-            ``virtual-machine``).
-        public: Whether the image is publicly readable.
-        auto_update: Whether the image auto-updates from its source.
-        properties: The image properties (``os``, ``release``,
-            ``architecture``, ``description``, ...).
-        update_source: The remote the image updates from, when
-            auto-update is enabled.
-        created_at: The image build timestamp (RFC 3339).
-        uploaded_at: The local cache timestamp (RFC 3339).
-        expires_at: The expiry timestamp (RFC 3339).
-        cached: Whether the image is a cached remote copy.
-        profiles: The profiles baked into the image.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdImages:
     """The images cached in the local (or a remote) image store.
+
+    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
+      ``process``.
 
     **Commands:**
 
@@ -266,15 +307,23 @@ class LxdImages:
 
     **Returns:**
 
-    ```python
-    list[LxdImage]
-    ```
+    `list[`[`LxdImage`][reemote.modules.lxd.lxd.LxdImage]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON array
+          of ``lxc image list --format json`` passed through verbatim; the LxdImage entry documents the common
+          keys but any extra keys the server reports survive. Images are project-scoped
+          only when the project enables features.images; the --project flag is rendered
+          explicitly for determinism. lxd.image compares fingerprints and aliases
+          against this fact, and lxd.instance resolves a desired image reference to a
+          fingerprint through it.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other image-visibility fact. The raw
@@ -288,7 +337,9 @@ class LxdImages:
 
     @classmethod
     def command(cls, remote: str = "", project: str = "default") -> str:
-        """Shell listing the image store as JSON."""
+        """Shell listing the image store as JSON.
+
+        """
         parts = ["image", "list"]
         if remote:
             parts.append(f"{remote}:")
@@ -297,7 +348,9 @@ class LxdImages:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdImage]:
-        """Parse the JSON image listing into image entries."""
+        """Parse the JSON image listing into image entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdImage], data if data is not None else [])
 
@@ -315,17 +368,26 @@ class LxdImages:
 
 
 class LxdImageAlias(TypedDict, total=False):
-    """
+    """``LxdImageAlias`` response fields.
+
+    Returned by [`LxdImageAliases`][reemote.modules.lxd.lxd.LxdImageAliases].
+
     Attributes:
-        name: The alias name, e.g. ``ubuntu/24.04``.
-        description: The alias description, empty when unset.
-        target: The fingerprint the alias points at.
-        type: The alias target type (always ``image``).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdImageAliases:
     """The image aliases and the fingerprints they point at.
+
+    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
+      ``process``.
 
     **Commands:**
 
@@ -335,15 +397,19 @@ class LxdImageAliases:
 
     **Returns:**
 
-    ```python
-    list[LxdImageAlias]
-    ```
+    `list[`[`LxdImageAlias`][reemote.modules.lxd.lxd.LxdImageAlias]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON array
+          of ``lxc image alias list --format json`` passed through verbatim. lxd.image_alias compares the desired
+          alias-to-fingerprint mapping against this fact.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other alias-visibility fact. The raw
@@ -353,7 +419,9 @@ class LxdImageAliases:
 
     @classmethod
     def command(cls, remote: str = "", project: str = "default") -> str:
-        """Shell listing the image aliases as JSON."""
+        """Shell listing the image aliases as JSON.
+
+        """
         parts = ["image", "alias", "list"]
         if remote:
             parts.append(f"{remote}:")
@@ -362,7 +430,9 @@ class LxdImageAliases:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdImageAlias]:
-        """Parse the JSON alias listing into alias entries."""
+        """Parse the JSON alias listing into alias entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdImageAlias], data if data is not None else [])
 
@@ -379,36 +449,26 @@ class LxdImageAliases:
 
 
 class LxdInstance(TypedDict, total=False):
-    """
+    """``LxdInstance`` response fields.
+
+    Returned by [`LxdInstanceConfig`][reemote.modules.lxd.lxd.LxdInstanceConfig], [`LxdInstances`][reemote.modules.lxd.lxd.LxdInstances] and [`LxdInstanceState`][reemote.modules.lxd.lxd.LxdInstanceState].
+
     Attributes:
-        name: The instance name.
-        description: The instance description, empty when unset.
-        status: The instance status (``Running``, ``Stopped``,
-            ``Frozen``).
-        status_code: The LXD numeric status code (103 Running,
-            102 Stopped, 110 Frozen, ...).
-        type: The instance type (``container`` or ``virtual-machine``).
-        architecture: The instance architecture, e.g. ``x86_64``.
-        ephemeral: Whether the instance is deleted when it stops.
-        stateful: Whether the instance's state was saved at stop.
-        location: The cluster member hosting the instance (``none``
-            on a standalone server).
-        created_at: The creation timestamp (RFC 3339).
-        last_used_at: The last-start timestamp (RFC 3339).
-        config: The instance's OWN configuration keys, including the
-            ``volatile.*`` and ``image.*`` keys LXD records at launch
-            (``volatile.base_image`` is the base image fingerprint).
-        devices: The instance's OWN devices, keyed by device name,
-            each a dict with a ``type`` key plus its properties.
-        expanded_config: The configuration with profile inheritance
-            applied (present on full listings and expanded reads).
-        expanded_devices: The devices with profile inheritance applied.
-        profiles: The profile names applied to the instance, in order.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdInstances:
     """All LXD instances (containers and VMs) with full metadata.
+
+    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
+      ``process``.
 
     **Commands:**
 
@@ -418,15 +478,21 @@ class LxdInstances:
 
     **Returns:**
 
-    ```python
-    list[LxdInstance]
-    ```
+    `list[`[`LxdInstance`][reemote.modules.lxd.lxd.LxdInstance]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        A superset of [`LxdContainers`][reemote.modules.lxd.lxd.LxdContainers]: the FULL ``lxc list --format json`` (no --fast), so each
+          entry carries config/devices/profiles and the volatile.base_image fingerprint
+          lxd.instance's drift report compares against, and VMs appear alongside
+          containers. Explicit remote/project scoping replaces the CLI's reliance on its current remote/project. The raw JSON array is passed through
+          verbatim.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original superset of ``LxdContainers``:
@@ -439,7 +505,9 @@ class LxdInstances:
 
     @classmethod
     def command(cls, remote: str = "", project: str = "default") -> str:
-        """Shell listing every instance as JSON."""
+        """Shell listing every instance as JSON.
+
+        """
         parts = ["list"]
         if remote:
             parts.append(f"{remote}:")
@@ -448,7 +516,9 @@ class LxdInstances:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdInstance]:
-        """Parse the JSON instance listing into instance entries."""
+        """Parse the JSON instance listing into instance entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdInstance], data if data is not None else [])
 
@@ -468,6 +538,9 @@ class LxdInstances:
 class LxdInstanceConfig:
     """One instance's configuration, with profile inheritance expanded.
 
+    Pass ``instance`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
+      default ``'default'`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -476,15 +549,25 @@ class LxdInstanceConfig:
 
     **Returns:**
 
-    ```python
-    LxdInstance | None
-    ```
+    [`LxdInstance`][reemote.modules.lxd.lxd.LxdInstance] | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``lxc query``
+          reads the REST /1.0/instances/<name> resource as JSON -- ``lxc config show`` has no
+          ``--format`` flag, so the earlier ``lxc config show --expanded --format json`` rendering failed on every real daemon and
+          the guard silently read None. The plain GET already carries the instance's OWN
+          config/devices plus expanded_config/expanded_devices with profile inheritance
+          applied (no recursion needed), so the same LxdInstance entry type serves both
+          this fact and LxdInstances. The 2>/dev/null || true guard reads a MISSING
+          instance as None (the mysql.MysqlUserGrants absent-user precedent) and masks
+          exit 127, so CommandNotFoundError is not on the Raises list.
+          lxd.instance_config compares desired keys against the OWN config (an inherited
+          value is not an own key, so setting it IS a change).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other per-instance configuration fact.
@@ -506,13 +589,17 @@ class LxdInstanceConfig:
     def command(
         cls, instance: str, remote: str = "", project: str = "default"
     ) -> str:
-        """Shell reading one instance's expanded configuration as JSON."""
+        """Shell reading one instance's expanded configuration as JSON.
+
+        """
         path = f"/1.0/instances/{quote(instance, safe='')}"
         return _lxc_query(path, remote, project) + " 2>/dev/null || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> LxdInstance | None:
-        """Parse the JSON configuration document; empty reads as None."""
+        """Parse the JSON configuration document; empty reads as None.
+
+        """
         data = _parse_json(output)
         return cast(LxdInstance, data) if data is not None else None
 
@@ -531,29 +618,26 @@ class LxdInstanceConfig:
 
 
 class LxdInstanceStateData(TypedDict, total=False):
-    """
+    """``LxdInstanceStateData`` response fields.
+
+    Returned by [`LxdInstanceState`][reemote.modules.lxd.lxd.LxdInstanceState].
+
     Attributes:
-        status: The runtime status (``Running``, ``Stopped``,
-            ``Frozen``).
-        status_code: The numeric LXD status code.
-        pid: The init process ID; absent or 0 when stopped.
-        processes: The number of processes; absent when stopped.
-        cpu: CPU usage counters (``usage`` in nanoseconds); absent
-            when stopped.
-        memory: Memory usage gauges (``usage``, ``usage_peak``,
-            ``swap_usage``, ``swap_usage_peak`` in bytes); absent when
-            stopped.
-        network: Per-interface runtime state keyed by interface name,
-            each with ``addresses`` (family/address/netmask/scope),
-            ``counters``, ``hwaddr``, ``mtu``, ``state`` and ``type``;
-            absent when stopped.
-        disk: Per-disk usage gauges keyed by device name; absent when
-            stopped.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdInstanceState:
     """One instance's runtime state: status, PID, memory and network.
+
+    Pass ``instance`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
+      default ``'default'`` to ``process``.
 
     **Commands:**
 
@@ -563,15 +647,24 @@ class LxdInstanceState:
 
     **Returns:**
 
-    ```python
-    LxdInstanceStateData | None
-    ```
+    [`LxdInstanceStateData`][reemote.modules.lxd.lxd.LxdInstanceStateData] | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``lxc query`` reads the
+          REST /1.0/instances/<name>/state resource as JSON -- ``lxc info`` has no ``--format``
+          flag, so the earlier ``lxc info <instance> --format json`` rendering failed on every real daemon and the
+          guard silently read None. The runtime keys
+          (pid/processes/cpu/memory/network/disk) appear only while the instance runs.
+          The 2>/dev/null || true guard reads a MISSING instance as None and masks exit
+          127. lxd.instance_state compares the status string against this fact for
+          idempotent start/stop/freeze. The entry type carries the "Data" suffix because
+          the fact name takes the singular slot (the FirewalldStatusInfo naming
+          precedent).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other instance-state fact. ``lxc
@@ -591,13 +684,17 @@ class LxdInstanceState:
     def command(
         cls, instance: str, remote: str = "", project: str = "default"
     ) -> str:
-        """Shell reading one instance's runtime state as JSON."""
+        """Shell reading one instance's runtime state as JSON.
+
+        """
         path = f"/1.0/instances/{quote(instance, safe='')}/state"
         return _lxc_query(path, remote, project) + " 2>/dev/null || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> LxdInstanceStateData | None:
-        """Parse the JSON state document; empty reads as None."""
+        """Parse the JSON state document; empty reads as None.
+
+        """
         data = _parse_json(output)
         return cast(LxdInstanceStateData, data) if data is not None else None
 
@@ -616,19 +713,26 @@ class LxdInstanceState:
 
 
 class LxdSnapshot(TypedDict, total=False):
-    """
+    """``LxdSnapshot`` response fields.
+
+    Returned by [`LxdInstanceSnapshots`][reemote.modules.lxd.lxd.LxdInstanceSnapshots].
+
     Attributes:
-        name: The snapshot name (the part after ``instance/``).
-        description: The snapshot description, empty when unset.
-        created_at: The creation timestamp (RFC 3339).
-        expires_at: The expiry timestamp (RFC 3339); the zero time
-            when the snapshot never expires.
-        stateful: Whether the snapshot includes the runtime state.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdInstanceSnapshots:
     """The snapshots of one LXD instance.
+
+    Pass ``instance`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
+      default ``'default'`` to ``process``.
 
     **Commands:**
 
@@ -638,15 +742,21 @@ class LxdInstanceSnapshots:
 
     **Returns:**
 
-    ```python
-    list[LxdSnapshot]
-    ```
+    `list[`[`LxdSnapshot`][reemote.modules.lxd.lxd.LxdSnapshot]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``lxc query`` reads
+          the recursive REST instance document (the snapshots array only materializes
+          with recursion=1) and this fact projects the array -- ``lxc info`` has no ``--format``
+          flag, so the earlier ``lxc info <instance> --format json`` rendering failed on every real daemon and the
+          guard silently read []. A missing instance or an instance without snapshots
+          reads as []. lxd.instance_snapshot compares snapshot names against this fact.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``[]`` when
+          input is empty or unmatched.
     """
 
     # reemote-original: there is no other snapshot-visibility fact.
@@ -662,13 +772,17 @@ class LxdInstanceSnapshots:
     def command(
         cls, instance: str, remote: str = "", project: str = "default"
     ) -> str:
-        """Shell reading the instance document the snapshots project from."""
+        """Shell reading the instance document the snapshots project from.
+
+        """
         path = f"/1.0/instances/{quote(instance, safe='')}?recursion=1"
         return _lxc_query(path, remote, project) + " 2>/dev/null || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdSnapshot]:
-        """Project the snapshots array out of the JSON instance document."""
+        """Project the snapshots array out of the JSON instance document.
+
+        """
         data = _parse_json(output)
         if not data:
             return []
@@ -691,25 +805,26 @@ class LxdInstanceSnapshots:
 
 
 class LxdNetwork(TypedDict, total=False):
-    """
+    """``LxdNetwork`` response fields.
+
+    Returned by [`LxdNetworks`][reemote.modules.lxd.lxd.LxdNetworks].
+
     Attributes:
-        name: The network name, e.g. ``lxdbr0``.
-        description: The network description, empty when unset.
-        type: The network type (``bridge``, ``macvlan``, ``ovn``,
-            ``physical``, ``sriov``).
-        managed: Whether LXD manages the network (an unmanaged entry
-            is a host interface LXD merely knows about).
-        status: The network status (``Created``, ``Pending``,
-            ``Errored``).
-        config: The network configuration (``ipv4.address``,
-            ``ipv4.nat``, ``ipv6.address``, ``dns.domain``, ...).
-        locations: The cluster members the network exists on
-            (``["none"]`` on a standalone server).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdNetworks:
     """The networks LXD knows about, managed and unmanaged.
+
+    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
+      ``process``.
 
     **Commands:**
 
@@ -719,15 +834,20 @@ class LxdNetworks:
 
     **Returns:**
 
-    ```python
-    list[LxdNetwork]
-    ```
+    `list[`[`LxdNetwork`][reemote.modules.lxd.lxd.LxdNetwork]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON
+          array of ``lxc network list --format json`` passed through verbatim, including unmanaged host interfaces
+          (managed=False). lxd.network compares existence, type and config against this
+          fact and refuses to touch an unmanaged interface.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other network-visibility fact. The raw
@@ -738,7 +858,9 @@ class LxdNetworks:
 
     @classmethod
     def command(cls, remote: str = "", project: str = "default") -> str:
-        """Shell listing the networks as JSON."""
+        """Shell listing the networks as JSON.
+
+        """
         parts = ["network", "list"]
         if remote:
             parts.append(f"{remote}:")
@@ -747,7 +869,9 @@ class LxdNetworks:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdNetwork]:
-        """Parse the JSON network listing into network entries."""
+        """Parse the JSON network listing into network entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdNetwork], data if data is not None else [])
 
@@ -764,26 +888,25 @@ class LxdNetworks:
 
 
 class LxdOperation(TypedDict, total=False):
-    """
+    """``LxdOperation`` response fields.
+
+    Returned by [`LxdOperations`][reemote.modules.lxd.lxd.LxdOperations].
+
     Attributes:
-        id: The operation UUID.
-        description: The human-readable description, e.g.
-            ``Starting instance``.
-        status: The operation status (``Running``, ``Success``,
-            ``Failure``, ``Cancelled``).
-        status_code: The LXD numeric status code (103 Running,
-            200 Success, 400 Failure, ...).
-        created_at: The creation timestamp (RFC 3339).
-        updated_at: The last-update timestamp (RFC 3339).
-        resources: The resources the operation touches, keyed by
-            resource type (``instances``, ``containers``, ...).
-        may_cancel: Whether the operation can be cancelled.
-        err: The error message, empty unless the operation failed.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdOperations:
     """The background operations currently registered on the daemon.
+
+    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdOperations, <remote>)``).
 
     **Commands:**
 
@@ -793,15 +916,23 @@ class LxdOperations:
 
     **Returns:**
 
-    ```python
-    list[LxdOperation]
-    ```
+    `list[`[`LxdOperation`][reemote.modules.lxd.lxd.LxdOperation]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON
+          array of ``lxc operation list --format json`` passed through verbatim -- including the literal ``class`` key
+          (task/websocket/token), which a TypedDict cannot declare as an attribute
+          because ``class`` is a Python keyword; it survives in the passed-through entries
+          untyped. The list shows in-flight AND recently-finished operations until the
+          daemon prunes them; lxd.operation waits for an id to disappear from this list
+          and cancels through it. Operations are server-wide: no --project.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other operation-visibility fact. The
@@ -816,7 +947,9 @@ class LxdOperations:
 
     @classmethod
     def command(cls, remote: str = "") -> str:
-        """Shell listing the background operations as JSON."""
+        """Shell listing the background operations as JSON.
+
+        """
         parts = ["operation", "list"]
         if remote:
             parts.append(f"{remote}:")
@@ -825,7 +958,9 @@ class LxdOperations:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdOperation]:
-        """Parse the JSON operation listing into operation entries."""
+        """Parse the JSON operation listing into operation entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdOperation], data if data is not None else [])
 
@@ -840,21 +975,26 @@ class LxdOperations:
 
 
 class LxdProfile(TypedDict, total=False):
-    """
+    """``LxdProfile`` response fields.
+
+    Returned by [`LxdProfiles`][reemote.modules.lxd.lxd.LxdProfiles].
+
     Attributes:
-        name: The profile name, e.g. ``default``.
-        description: The profile description, empty when unset.
-        config: The profile's configuration keys (limits, security
-            policies, ...).
-        devices: The profile's devices keyed by device name, each a
-            dict with a ``type`` key plus its properties.
-        used_by: The instance URLs applying the profile (present on
-            some server versions).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdProfiles:
     """The configuration profiles with their config and devices.
+
+    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
+      ``process``.
 
     **Commands:**
 
@@ -864,15 +1004,20 @@ class LxdProfiles:
 
     **Returns:**
 
-    ```python
-    list[LxdProfile]
-    ```
+    `list[`[`LxdProfile`][reemote.modules.lxd.lxd.LxdProfile]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON
+          array of ``lxc profile list --format json`` passed through verbatim; the listing already carries each
+          profile's full config and devices, so lxd.profile needs no second per-profile
+          read.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other profile-visibility fact. The raw
@@ -882,7 +1027,9 @@ class LxdProfiles:
 
     @classmethod
     def command(cls, remote: str = "", project: str = "default") -> str:
-        """Shell listing the profiles as JSON."""
+        """Shell listing the profiles as JSON.
+
+        """
         parts = ["profile", "list"]
         if remote:
             parts.append(f"{remote}:")
@@ -891,7 +1038,9 @@ class LxdProfiles:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdProfile]:
-        """Parse the JSON profile listing into profile entries."""
+        """Parse the JSON profile listing into profile entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdProfile], data if data is not None else [])
 
@@ -908,19 +1057,25 @@ class LxdProfiles:
 
 
 class LxdProject(TypedDict, total=False):
-    """
+    """``LxdProject`` response fields.
+
+    Returned by [`LxdProjectConfig`][reemote.modules.lxd.lxd.LxdProjectConfig] and [`LxdProjects`][reemote.modules.lxd.lxd.LxdProjects].
+
     Attributes:
-        name: The project name, e.g. ``default``.
-        description: The project description, empty when unset.
-        config: The project configuration (``features.images``,
-            ``features.profiles``, ``limits.instances``,
-            ``restricted``, ...).
-        used_by: The resource URLs living in the project.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdProjects:
     """The projects defined on the LXD server.
+
+    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdProjects, <remote>)``).
 
     **Commands:**
 
@@ -930,15 +1085,20 @@ class LxdProjects:
 
     **Returns:**
 
-    ```python
-    list[LxdProject]
-    ```
+    `list[`[`LxdProject`][reemote.modules.lxd.lxd.LxdProject]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON
+          array of ``lxc project list --format json`` passed through verbatim. Projects are server-wide, so there
+          is no --project flag (the project IS the target); every project-scoped fact
+          and operation in this module addresses one of these names.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other project-visibility fact. The raw
@@ -949,7 +1109,9 @@ class LxdProjects:
 
     @classmethod
     def command(cls, remote: str = "") -> str:
-        """Shell listing the projects as JSON."""
+        """Shell listing the projects as JSON.
+
+        """
         parts = ["project", "list"]
         if remote:
             parts.append(f"{remote}:")
@@ -958,7 +1120,9 @@ class LxdProjects:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdProject]:
-        """Parse the JSON project listing into project entries."""
+        """Parse the JSON project listing into project entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdProject], data if data is not None else [])
 
@@ -975,6 +1139,8 @@ class LxdProjects:
 class LxdProjectConfig:
     """One project's configuration document.
 
+    Pass ``project`` (``str``) and ``remote`` (``str``), default ``''`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -983,15 +1149,19 @@ class LxdProjectConfig:
 
     **Returns:**
 
-    ```python
-    LxdProject | None
-    ```
+    [`LxdProject`][reemote.modules.lxd.lxd.LxdProject] | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``lxc project show``
+          returns the same document shape the project listing carries, so the LxdProject
+          entry type serves both facts. The 2>/dev/null || true guard reads a MISSING
+          project as None and masks exit 127. lxd.project compares desired config keys
+          against this fact's config mapping.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other per-project configuration fact.
@@ -1003,7 +1173,9 @@ class LxdProjectConfig:
 
     @classmethod
     def command(cls, project: str, remote: str = "") -> str:
-        """Shell reading one project's configuration as JSON."""
+        """Shell reading one project's configuration as JSON.
+
+        """
         parts = [
             "project",
             "show",
@@ -1015,7 +1187,9 @@ class LxdProjectConfig:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> LxdProject | None:
-        """Parse the JSON project document; empty reads as None."""
+        """Parse the JSON project document; empty reads as None.
+
+        """
         data = _parse_json(output)
         return cast(LxdProject, data) if data is not None else None
 
@@ -1034,31 +1208,25 @@ class LxdProjectConfig:
 
 
 class LxdServerInfoData(TypedDict, total=False):
-    """
+    """``LxdServerInfoData`` response fields.
+
+    Returned by [`LxdServerInfo`][reemote.modules.lxd.lxd.LxdServerInfo].
+
     Attributes:
-        api_version: The REST API version, e.g. ``1.0``.
-        api_status: The API stability status (``stable``,
-            ``development``, ``deprecated``).
-        api_extensions: The supported API extension names -- the
-            feature-gating list operations and playbooks check before
-            using extension-dependent features.
-        auth: The caller's authentication state (``trusted``,
-            ``untrusted``).
-        auth_user_name: The authenticated user name.
-        auth_user_method: The authentication method (``unix``,
-            ``tls``).
-        public: Whether the server is exposed publicly.
-        config: The daemon's configuration keys.
-        environment: The server environment -- the server identity
-            and version (``server``, ``server_name``, ``server_version``,
-            ``server_pid``, ``server_clustered``, ``server_lts``,
-            ``server_event_mode``), kernel, OS, storage drivers, LXC
-            version, addresses, ...; dynamic keys keep a plain dict.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdServerInfo:
     """The LXD daemon's metadata, environment and API extensions.
+
+    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdServerInfo, <remote>)``).
 
     **Commands:**
 
@@ -1068,15 +1236,24 @@ class LxdServerInfo:
 
     **Returns:**
 
-    ```python
-    LxdServerInfoData
-    ```
+    [`LxdServerInfoData`][reemote.modules.lxd.lxd.LxdServerInfoData]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``lxc query`` reads the
+          REST /1.0 document -- ``lxc info`` has no ``--format`` flag, so the earlier ``lxc info --format json``
+          rendering failed on every real daemon. The raw JSON object is passed through
+          verbatim (an unreachable or misconfigured daemon fails the command, it does
+          not read as {}). api_extensions is the capability list feature-gating needs: a deploy can gather this fact and branch on
+          extension membership before yielding an operation. The entry type carries the
+          "Data" suffix because the fact name takes the singular slot (the
+          FirewalldStatusInfo naming precedent).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other daemon-visibility fact. ``lxc
@@ -1093,12 +1270,16 @@ class LxdServerInfo:
 
     @classmethod
     def command(cls, remote: str = "") -> str:
-        """Shell reading the daemon metadata as JSON."""
+        """Shell reading the daemon metadata as JSON.
+
+        """
         return _lxc_query("/1.0", remote)
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> LxdServerInfoData:
-        """Parse the JSON server document; empty reads as {}."""
+        """Parse the JSON server document; empty reads as {}.
+
+        """
         data = _parse_json(output)
         return cast(LxdServerInfoData, data if data is not None else {})
 
@@ -1113,23 +1294,25 @@ class LxdServerInfo:
 
 
 class LxdServerResourcesData(TypedDict, total=False):
-    """
+    """``LxdServerResourcesData`` response fields.
+
+    Returned by [`LxdServerResources`][reemote.modules.lxd.lxd.LxdServerResources].
+
     Attributes:
-        cpu: The CPU topology (``sockets`` with per-core details,
-            ``total`` core count).
-        memory: The memory gauges (``used``, ``total`` in bytes).
-        gpu: The graphics cards (``cards``, ``total``).
-        network: The network interfaces (``cards``, ``total``).
-        storage: The storage devices (``disks``, ``total``).
-        system: The system identity (vendor, product, UUID, firmware,
-            chassis, motherboard).
-        usb: The USB devices (``devices``, ``total``).
-        pci: The PCI devices (``devices``, ``total``).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdServerResources:
     """The hardware resources of the LXD host: CPU, memory, GPU, disks.
+
+    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdServerResources, <remote>)``).
 
     **Commands:**
 
@@ -1139,15 +1322,23 @@ class LxdServerResources:
 
     **Returns:**
 
-    ```python
-    LxdServerResourcesData
-    ```
+    [`LxdServerResourcesData`][reemote.modules.lxd.lxd.LxdServerResourcesData]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``lxc query`` reads
+          the REST /1.0/resources document -- ``lxc info`` has no ``--format`` flag, so the
+          earlier ``lxc info --resources --format json`` rendering failed on every real daemon. The raw JSON object is
+          passed through verbatim. The nested hardware records are deeply dynamic
+          (per-socket CPU caches, per-card PCI addresses), so the entry declares the
+          top-level sections only and keeps each a plain dict (the CpuInfo dynamic-key
+          exception).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other host-hardware fact for LXD.
@@ -1162,12 +1353,16 @@ class LxdServerResources:
 
     @classmethod
     def command(cls, remote: str = "") -> str:
-        """Shell reading the host hardware inventory as JSON."""
+        """Shell reading the host hardware inventory as JSON.
+
+        """
         return _lxc_query("/1.0/resources", remote)
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> LxdServerResourcesData:
-        """Parse the JSON resources document; empty reads as {}."""
+        """Parse the JSON resources document; empty reads as {}.
+
+        """
         data = _parse_json(output)
         return cast(LxdServerResourcesData, data if data is not None else {})
 
@@ -1182,23 +1377,25 @@ class LxdServerResources:
 
 
 class LxdStoragePool(TypedDict, total=False):
-    """
+    """``LxdStoragePool`` response fields.
+
+    Returned by [`LxdStoragePools`][reemote.modules.lxd.lxd.LxdStoragePools].
+
     Attributes:
-        name: The pool name, e.g. ``default``.
-        description: The pool description, empty when unset.
-        driver: The storage driver (``dir``, ``zfs``, ``btrfs``,
-            ``lvm``, ``ceph``).
-        status: The pool status (``Created``, ``Pending``,
-            ``Errored``).
-        config: The pool configuration (``source``, ``size``,
-            driver-specific keys).
-        locations: The cluster members the pool exists on
-            (``["none"]`` on a standalone server).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdStoragePools:
     """The storage pools configured on the LXD server.
+
+    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdStoragePools, <remote>)``).
 
     **Commands:**
 
@@ -1208,15 +1405,21 @@ class LxdStoragePools:
 
     **Returns:**
 
-    ```python
-    list[LxdStoragePool]
-    ```
+    `list[`[`LxdStoragePool`][reemote.modules.lxd.lxd.LxdStoragePool]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON
+          array of ``lxc storage list --format json`` passed through verbatim. Space utilization is deliberately
+          NOT gathered here: the listing carries config (including the requested size)
+          but per-pool usage needs a per-volume sweep; LxdStorageVolumes plus the CLI's
+          ``lxc storage info`` cover that when needed. Pools are server-wide: no --project.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other storage-visibility fact. The raw
@@ -1229,7 +1432,9 @@ class LxdStoragePools:
 
     @classmethod
     def command(cls, remote: str = "") -> str:
-        """Shell listing the storage pools as JSON."""
+        """Shell listing the storage pools as JSON.
+
+        """
         parts = ["storage", "list"]
         if remote:
             parts.append(f"{remote}:")
@@ -1238,7 +1443,9 @@ class LxdStoragePools:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdStoragePool]:
-        """Parse the JSON pool listing into pool entries."""
+        """Parse the JSON pool listing into pool entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdStoragePool], data if data is not None else [])
 
@@ -1253,24 +1460,26 @@ class LxdStoragePools:
 
 
 class LxdStorageVolume(TypedDict, total=False):
-    """
+    """``LxdStorageVolume`` response fields.
+
+    Returned by [`LxdStorageVolumes`][reemote.modules.lxd.lxd.LxdStorageVolumes].
+
     Attributes:
-        name: The volume name.
-        description: The volume description, empty when unset.
-        type: The volume type (``custom``, ``container``,
-            ``virtual-machine``, ``image``); instance and image volumes
-            are managed by LXD, custom volumes by the user.
-        content_type: The content type (``filesystem`` or ``block``).
-        config: The volume configuration (``size``,
-            ``security.shifted``, driver-specific keys).
-        location: The cluster member holding the volume.
-        created_at: The creation timestamp (RFC 3339).
-        used_by: The instance URLs attaching the volume.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class LxdStorageVolumes:
     """The volumes in one storage pool, custom and instance-managed.
+
+    Pass ``pool`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
+      default ``'default'`` to ``process``.
 
     **Commands:**
 
@@ -1280,15 +1489,19 @@ class LxdStorageVolumes:
 
     **Returns:**
 
-    ```python
-    list[LxdStorageVolume]
-    ```
+    `list[`[`LxdStorageVolume`][reemote.modules.lxd.lxd.LxdStorageVolume]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The raw JSON array
+          of ``lxc storage volume list <pool> --format json`` passed through verbatim; the listing includes instance/image
+          volumes alongside custom ones (the type key discriminates). The 2>/dev/null ||
+          true guard reads a MISSING pool as [] and masks exit 127. lxd.storage_volume
+          manages CUSTOM volumes only and compares their names/config against this fact.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # reemote-original: there is no other volume-visibility fact. The raw
@@ -1303,7 +1516,9 @@ class LxdStorageVolumes:
     def command(
         cls, pool: str, remote: str = "", project: str = "default"
     ) -> str:
-        """Shell listing one pool's volumes as JSON."""
+        """Shell listing one pool's volumes as JSON.
+
+        """
         parts = [
             "storage",
             "volume",
@@ -1316,7 +1531,9 @@ class LxdStorageVolumes:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[LxdStorageVolume]:
-        """Parse the JSON volume listing into volume entries."""
+        """Parse the JSON volume listing into volume entries.
+
+        """
         data = _parse_json(output)
         return cast(list[LxdStorageVolume], data if data is not None else [])
 
@@ -1343,9 +1560,16 @@ class LxdStorageVolumes:
 class LxdLaunchCommand(Command):
     """``lxc launch <image> [<remote>:]<instance> ... < /dev/null``.
 
-    Creates AND starts an instance in one step. The trailing
-    ``< /dev/null`` matters because launch reads stdin for interactive
-    prompts, which a non-interactive SSH shell must never block on.
+    Creates AND starts an instance in one step. The trailing ``< /dev/null`` matters because
+      launch reads stdin for interactive prompts, which a non-interactive SSH shell must
+      never block on.
+
+    Yielded by [`container`][reemote.modules.lxd.lxd.container] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``image``, ``instance``, ``instance_type``, ``profiles``, ``config``, ``devices``, ``ephemeral``,
+      ``remote``, ``project``.
     """
 
     image: str
@@ -1381,8 +1605,14 @@ class LxdLaunchCommand(Command):
 class LxdStateCommand(Command):
     """``lxc start/stop/restart/pause/resume [<remote>:]<instance>``.
 
-    One descriptor for the five lifecycle verbs; the CLI blocks until
-    the daemon's asynchronous state operation completes.
+    One descriptor for the five lifecycle verbs; the CLI blocks until the daemon's
+      asynchronous state operation completes.
+
+    Yielded by [`container`][reemote.modules.lxd.lxd.container] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``instance``, ``action``, ``force``, ``timeout``, ``remote``, ``project``.
     """
 
     instance: str
@@ -1405,9 +1635,15 @@ class LxdStateCommand(Command):
 class LxdDeleteCommand(Command):
     """``lxc delete [<remote>:]<instance>[/snapshot]``.
 
-    Deletes an instance, or one of its snapshots when the name carries
-    the ``instance/snapshot`` suffix. A running instance must be stopped
-    first (the operations yield a stop before this command).
+    Deletes an instance, or one of its snapshots when the name carries the ``instance/snapshot``
+      suffix. A running instance must be stopped first (the operations yield a stop
+      before this command).
+
+    Yielded by [`container`][reemote.modules.lxd.lxd.container] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``instance``, ``remote``, ``project``.
     """
 
     instance: str
@@ -1431,22 +1667,25 @@ async def container(
     Args:
         ctx (OpContext): Execution context for the operation.
         id (str): Name/identifier for the container.
-        present (bool, optional): Whether the container should exist.
-            Defaults to True.
-        image (str, optional): Image to base the container on.
-            Defaults to "ubuntu:16.04".
+        present (bool, optional): Whether the container should exist. Defaults to
+            True.
+        image (str, optional): Image to base the container on. Defaults to
+            'ubuntu:16.04'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD container commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD container commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``LxdLaunchCommand``, ``LxdDeleteCommand``, ``LxdStateCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -1468,6 +1707,16 @@ async def container(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdContainers`][reemote.modules.lxd.lxd.LxdContainers].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``LxdLaunchCommand`` then ``LxdDeleteCommand`` then ``LxdStateCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # Create or remove a container by image: the id/present/image
@@ -1508,12 +1757,16 @@ async def container(
 
 @dataclass(frozen=True)
 class LxdImageCommand(Command):
-    """``lxc image copy <source> <remote>: [--alias <alias>]`` /
-    ``lxc image delete [<remote>:]<image>``.
+    """``lxc image copy <source> <remote>: [--alias <alias>]`` / ``lxc image delete [<remote>:]<image>``.
 
-    ``present=True`` caches an image from a source remote (the CLI
-    blocks until the download operation completes); ``present=False``
-    removes it by fingerprint or alias.
+    ``present=True`` caches an image from a source remote (the CLI blocks until the download
+      operation completes); ``present=False`` removes it by fingerprint or alias.
+
+    Yielded by [`image`][reemote.modules.lxd.lxd.image] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``image``, ``present``, ``source``, ``alias``, ``remote``, ``project``.
     """
 
     image: str
@@ -1535,7 +1788,11 @@ class LxdImageCommand(Command):
 
 
 def _is_fingerprint(reference: str) -> bool:
-    """Whether an image reference looks like a full SHA-256 fingerprint."""
+    """Whether an image reference looks like a full SHA-256 fingerprint.
+
+    Args:
+        reference (str): The ``reference`` parameter.
+    """
     return len(reference) == 64 and all(c in "0123456789abcdef" for c in reference)
 
 
@@ -1552,30 +1809,32 @@ async def image(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        image (str): The image alias (e.g. ``ubuntu/24.04``) or full
-            fingerprint to manage.
-        present (bool, optional): Whether the image should be cached.
-            Defaults to True.
-        source (str, optional): The remote image reference to copy
-            from when caching, e.g. ``ubuntu:24.04``; required
-            when present=True and the image is absent. Defaults to "".
-        remote (str, optional): The configured lxc remote whose image
-            store to manage; empty means the local daemon. Defaults
-            to "".
-        project (str, optional): The project whose image store to
-            manage. Defaults to "default".
+        image (str): The image alias (e.g. ``ubuntu/24.04``) or full fingerprint to manage.
+        present (bool, optional): Whether the image should be cached. Defaults to
+            True.
+        source (str, optional): The remote image reference to copy from when
+            caching, e.g. ``ubuntu:24.04``; required when present=True and the image is absent.
+            Defaults to ''.
+        remote (str, optional): The configured lxc remote whose image store to
+            manage; empty means the local daemon. Defaults to ''.
+        project (str, optional): The project whose image store to manage. Defaults
+            to 'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD image commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD image commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdImageCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -1597,6 +1856,15 @@ async def image(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdImages`][reemote.modules.lxd.lxd.LxdImages].
+        Early-return gates skip yielding when ``not present`` or ``current is not None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdImageCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other image operation). Idempotent
@@ -1653,11 +1921,16 @@ async def image(
 
 @dataclass(frozen=True)
 class LxdImageAliasCommand(Command):
-    """``lxc image alias create [<remote>:]<alias> <fingerprint>`` /
-    ``lxc image alias delete [<remote>:]<alias>``.
+    """``lxc image alias create [<remote>:]<alias> <fingerprint>`` / ``lxc image alias delete [<remote>:]<alias>``.
 
-    ``present=True`` points the alias at a fingerprint; ``present=False``
-    removes the alias (never the image it targets).
+    ``present=True`` points the alias at a fingerprint; ``present=False`` removes the alias (never the
+      image it targets).
+
+    Yielded by [`image_alias`][reemote.modules.lxd.lxd.image_alias] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``alias``, ``fingerprint``, ``present``, ``remote``, ``project``.
     """
 
     alias: str
@@ -1689,26 +1962,29 @@ async def image_alias(
     Args:
         ctx (OpContext): Execution context for the operation.
         alias (str): The alias name to manage, e.g. ``ubuntu/24.04``.
-        fingerprint (str, optional): The image fingerprint the alias
-            should target; required when present=True. Defaults to "".
-        present (bool, optional): Whether the alias should exist.
-            Defaults to True.
-        remote (str, optional): The configured lxc remote whose alias
-            to manage; empty means the local daemon. Defaults to "".
-        project (str, optional): The project whose alias to manage.
-            Defaults to "default".
+        fingerprint (str, optional): The image fingerprint the alias should target;
+            required when present=True. Defaults to ''.
+        present (bool, optional): Whether the alias should exist. Defaults to True.
+        remote (str, optional): The configured lxc remote whose alias to manage;
+            empty means the local daemon. Defaults to ''.
+        project (str, optional): The project whose alias to manage. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD image alias commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD image alias commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdImageAliasCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -1730,6 +2006,15 @@ async def image_alias(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdImageAliases`][reemote.modules.lxd.lxd.LxdImageAliases].
+        Early-return gates skip yielding when ``not present`` or ``current is not None and current.get('target') == fingerprint`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdImageAliasCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other alias operation). Idempotent
@@ -1780,10 +2065,15 @@ async def image_alias(
 class LxdSetCommand(Command):
     """``lxc config/profile/project/network/storage set|unset <target> <key> [value]``.
 
-    One descriptor for the five resource ``set`` verbs (they share the
-    same argument shape); ``value=None`` renders ``unset``. The
-    ``resource`` field selects the verb family and the SimulatedHost
-    arm's target store.
+    One descriptor for the five resource ``set`` verbs (they share the same argument
+      shape); ``value=None`` renders ``unset``. The ``resource`` field selects the verb family and the
+      SimulatedHost arm's target store.
+
+    Yielded by [`instance`][reemote.modules.lxd.lxd.instance] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``resource``, ``target``, ``key``, ``value``, ``remote``, ``project``.
     """
 
     resource: str
@@ -1810,10 +2100,16 @@ class LxdSetCommand(Command):
 class LxdDeviceCommand(Command):
     """``lxc config/profile device add|remove <target> <device> [type props...]``.
 
-    ``present=True`` attaches a device (``add`` with its type and
-    ``key=value`` properties); ``present=False`` detaches it. A device
-    whose definition drifted is removed and re-added -- the CLI's
-    ``override`` only covers profile-inherited devices.
+    ``present=True`` attaches a device (``add`` with its type and ``key=value`` properties); ``present=False``
+      detaches it. A device whose definition drifted is removed and re-added -- the
+      CLI's ``override`` only covers profile-inherited devices.
+
+    Yielded by [`instance`][reemote.modules.lxd.lxd.instance] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``resource``, ``target``, ``device``, ``present``, ``device_type``, ``props``, ``remote``,
+      ``project``.
     """
 
     resource: str
@@ -1846,8 +2142,14 @@ class LxdDeviceCommand(Command):
 class LxdProfileAssignCommand(Command):
     """``lxc profile assign [<remote>:]<instance> <profile,profile,...>``.
 
-    Replaces the instance's profile list wholesale, in the given order
-    (profile application order matters in LXD).
+    Replaces the instance's profile list wholesale, in the given order (profile
+      application order matters in LXD).
+
+    Yielded by [`instance`][reemote.modules.lxd.lxd.instance] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``instance``, ``profiles``, ``remote``, ``project``.
     """
 
     instance: str
@@ -1884,40 +2186,41 @@ async def instance(
     Args:
         ctx (OpContext): Execution context for the operation.
         instance (str): The instance name to manage.
-        present (bool, optional): Whether the instance should exist.
-            Defaults to True.
-        image (str, optional): The image reference to launch from,
-            e.g. ``ubuntu:24.04`` or a fingerprint. Defaults to
-            "ubuntu:24.04".
-        instance_type (str, optional): ``container`` or ``vm``.
-            Defaults to "container".
-        profiles (tuple[str, ...], optional): The profiles to apply,
-            in order; empty leaves the project default. Defaults to ().
-        config (tuple[str, ...], optional): Configuration entries as
-            ``"key=value"`` strings, e.g. ``("limits.cpu=2",)``.
-            Defaults to ().
-        devices (tuple[tuple[str, str, tuple[str, ...]], ...], optional):
-            Devices as ``(name, type, ("key=value", ...))`` triples,
-            e.g. ``(("eth0", "nic", ("network=lxdbr0",)),)``.
-            Defaults to ().
-        ephemeral (bool, optional): Whether the instance is deleted
-            when it stops (creation-only). Defaults to False.
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
-        project (str, optional): The project to manage the instance
-            in. Defaults to "default".
+        present (bool, optional): Whether the instance should exist. Defaults to
+            True.
+        image (str, optional): The image reference to launch from, e.g. ``ubuntu:24.04`` or a
+            fingerprint. Defaults to 'ubuntu:24.04'.
+        instance_type (str, optional): ``container`` or ``vm``. Defaults to 'container'.
+        profiles (tuple[str, ...], optional): The profiles to apply, in order; empty
+            leaves the project default. Defaults to ().
+        config (tuple[str, ...], optional): Configuration entries as ``"key=value"``
+            strings, e.g. ``("limits.cpu=2",)``. Defaults to ().
+        devices (tuple[tuple[str, str, tuple[str, ...]], ...], optional): Devices as
+            ``(name, type, ("key=value", ...))`` triples, e.g. ``(("eth0", "nic", ("network=lxdbr0",)),)``. Defaults to ().
+        ephemeral (bool, optional): Whether the instance is deleted when it stops
+            (creation-only). Defaults to False.
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
+        project (str, optional): The project to manage the instance in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD instance commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD instance commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdLaunchCommand``, ``LxdProfileAssignCommand``, ``LxdDeleteCommand``, ``LxdSetCommand``, ``LxdDeviceCommand``,
+      ``LxdStateCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -1952,6 +2255,16 @@ async def instance(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdInstances`][reemote.modules.lxd.lxd.LxdInstances], [`LxdImages`][reemote.modules.lxd.lxd.LxdImages].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdLaunchCommand`` then ``LxdProfileAssignCommand`` then ``LxdDeleteCommand``
+          then ``LxdSetCommand`` then ``LxdDeviceCommand`` then ``LxdStateCommand``) and their ``shell()``/``transfer()`` methods
+          render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original successor to ``lxd.container`` (which
@@ -2129,31 +2442,32 @@ async def instance_config(
     Args:
         ctx (OpContext): Execution context for the operation.
         instance (str): The instance to update (must already exist).
-        config (tuple[str, ...], optional): Configuration entries as
-            ``"key=value"`` strings, set only where they differ.
-            Defaults to ().
-        devices (tuple[tuple[str, str, tuple[str, ...]], ...], optional):
-            Devices as ``(name, type, ("key=value", ...))`` triples,
-            re-attached only where they differ. Defaults to ().
-        profiles (tuple[str, ...] | None, optional): The profile list
-            to assign in order; None leaves the current list alone.
-            Defaults to None.
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
-        project (str, optional): The project the instance lives in.
-            Defaults to "default".
+        config (tuple[str, ...], optional): Configuration entries as ``"key=value"``
+            strings, set only where they differ. Defaults to ().
+        devices (tuple[tuple[str, str, tuple[str, ...]], ...], optional): Devices as
+            ``(name, type, ("key=value", ...))`` triples, re-attached only where they differ. Defaults to ().
+        profiles (tuple[str, ...] | None, optional): The profile list to assign in
+            order; None leaves the current list alone. Defaults to None.
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
+        project (str, optional): The project the instance lives in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD instance configuration commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD instance configuration commands.
 
-    ```python
-    HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdProfileAssignCommand``, ``LxdSetCommand``, ``LxdDeviceCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -2176,6 +2490,14 @@ async def instance_config(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdInstanceConfig`][reemote.modules.lxd.lxd.LxdInstanceConfig].
+        Descriptors are constructed in code order (``LxdProfileAssignCommand`` then ``LxdSetCommand`` then ``LxdDeviceCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # reemote-original (there is no other configuration operation). The
@@ -2290,30 +2612,33 @@ async def instance_state(
     Args:
         ctx (OpContext): Execution context for the operation.
         instance (str): The instance to manage (must already exist).
-        state (str, optional): The desired state: ``started``,
-            ``stopped``, ``frozen``, ``restarted`` or ``unfrozen``.
-            Defaults to "started".
-        force (bool, optional): Force the action (kill on stop,
-            unfreeze on start). Defaults to False.
-        timeout (int | None, optional): Seconds to wait for a clean
-            shutdown before killing (stop only); None uses the daemon
-            default. Defaults to None.
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
-        project (str, optional): The project the instance lives in.
-            Defaults to "default".
+        state (str, optional): The desired state: ``started``, ``stopped``, ``frozen``, ``restarted``
+            or ``unfrozen``. Defaults to 'started'.
+        force (bool, optional): Force the action (kill on stop, unfreeze on start).
+            Defaults to False.
+        timeout (int | None, optional): Seconds to wait for a clean shutdown before
+            killing (stop only); None uses the daemon default. Defaults to None.
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
+        project (str, optional): The project the instance lives in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD instance state commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD instance state commands.
 
-    ```python
-    HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdStateCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -2346,6 +2671,15 @@ async def instance_state(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdInstanceState`][reemote.modules.lxd.lxd.LxdInstanceState].
+        Early-return gates skip yielding when ``target_status is None`` or ``current.get('status') == target_status`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdStateCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other lifecycle operation). Idempotent
@@ -2403,9 +2737,14 @@ async def instance_state(
 class LxdCopyCommand(Command):
     """``lxc copy [<remote>:]<instance> [<dest_remote>:]<dest> [flags]``.
 
-    Copies an instance (with its snapshots by default;
-    ``instance_only=True`` renders ``--instance-only``). The CLI blocks
-    until the daemon's asynchronous copy operation completes.
+    Copies an instance (with its snapshots by default; ``instance_only=True`` renders ``--instance-only``). The
+      CLI blocks until the daemon's asynchronous copy operation completes.
+
+    Yielded by [`instance_copy`][reemote.modules.lxd.lxd.instance_copy] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``instance``, ``dest_instance``, ``dest_remote``, ``instance_only``, ``stateless``, ``remote``, ``project``.
     """
 
     instance: str
@@ -2446,29 +2785,32 @@ async def instance_copy(
         ctx (OpContext): Execution context for the operation.
         instance (str): The source instance name (must already exist).
         dest_instance (str): The destination instance name.
-        dest_remote (str, optional): The configured lxc remote to copy
-            to; empty means the same daemon as the source. Defaults
-            to "".
-        instance_only (bool, optional): Copy without the snapshots.
+        dest_remote (str, optional): The configured lxc remote to copy to; empty
+            means the same daemon as the source. Defaults to ''.
+        instance_only (bool, optional): Copy without the snapshots. Defaults to
+            False.
+        stateless (bool, optional): Copy without the source's runtime state.
             Defaults to False.
-        stateless (bool, optional): Copy without the source's runtime
-            state. Defaults to False.
-        remote (str, optional): The configured lxc remote holding the
-            source; empty means the local daemon. Defaults to "".
-        project (str, optional): The project the source lives in.
-            Defaults to "default".
+        remote (str, optional): The configured lxc remote holding the source; empty
+            means the local daemon. Defaults to ''.
+        project (str, optional): The project the source lives in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD copy commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD copy commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdCopyCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -2492,6 +2834,15 @@ async def instance_copy(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdInstances`][reemote.modules.lxd.lxd.LxdInstances].
+        Early-return gates skip yielding when ``any((entry.get('name') == dest_instance for entry in instances))`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``LxdCopyCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other copy operation). Idempotent on
@@ -2531,9 +2882,14 @@ async def instance_copy(
 class LxdSnapshotCommand(Command):
     """``lxc snapshot [<remote>:]<instance> <snapshot> [--stateful]``.
 
-    Creates a snapshot; ``stateful=True`` includes the runtime state.
-    Deletion goes through ``LxdDeleteCommand`` with the
-    ``instance/snapshot`` name form.
+    Creates a snapshot; ``stateful=True`` includes the runtime state. Deletion goes through
+      ``LxdDeleteCommand`` with the ``instance/snapshot`` name form.
+
+    Yielded by [`instance_snapshot`][reemote.modules.lxd.lxd.instance_snapshot] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``instance``, ``snapshot``, ``stateful``, ``remote``, ``project``.
     """
 
     instance: str
@@ -2557,8 +2913,14 @@ class LxdSnapshotCommand(Command):
 class LxdRestoreCommand(Command):
     """``lxc restore [<remote>:]<instance> <snapshot> [--stateful]``.
 
-    Restores an instance to a snapshot. A non-stateful restore requires
-    the instance to be stopped first (lxd.instance_state).
+    Restores an instance to a snapshot. A non-stateful restore requires the instance
+      to be stopped first (lxd.instance_state).
+
+    Yielded by [`instance_snapshot`][reemote.modules.lxd.lxd.instance_snapshot] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``instance``, ``snapshot``, ``stateful``, ``remote``, ``project``.
     """
 
     instance: str
@@ -2595,30 +2957,33 @@ async def instance_snapshot(
         ctx (OpContext): Execution context for the operation.
         instance (str): The instance to snapshot.
         snapshot (str): The snapshot name.
-        present (bool, optional): Whether the snapshot should exist.
-            Defaults to True.
-        stateful (bool, optional): Include the runtime state in the
-            snapshot (or restore it). Defaults to False.
-        restore (bool, optional): Restore the instance to this
-            snapshot instead of managing its existence; always runs
-            (a restore is an action, not a desired state). Defaults
-            to False.
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
-        project (str, optional): The project the instance lives in.
-            Defaults to "default".
+        present (bool, optional): Whether the snapshot should exist. Defaults to
+            True.
+        stateful (bool, optional): Include the runtime state in the snapshot (or
+            restore it). Defaults to False.
+        restore (bool, optional): Restore the instance to this snapshot instead of
+            managing its existence; always runs (a restore is an action, not a desired
+            state). Defaults to False.
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
+        project (str, optional): The project the instance lives in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD snapshot commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD snapshot commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdSnapshotCommand``, ``LxdRestoreCommand``, ``LxdDeleteCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -2661,6 +3026,16 @@ async def instance_snapshot(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdInstanceSnapshots`][reemote.modules.lxd.lxd.LxdInstanceSnapshots].
+        Early-return gates skip yielding when ``restore`` or ``not present`` or ``exists`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdSnapshotCommand`` then ``LxdRestoreCommand`` then ``LxdDeleteCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # reemote-original (there is no other snapshot operation). Idempotent
@@ -2720,12 +3095,16 @@ async def instance_snapshot(
 
 @dataclass(frozen=True)
 class LxdNetworkCommand(Command):
-    """``lxc network create <name> --type <type> [key=value ...]`` /
-    ``lxc network delete <name>``.
+    """``lxc network create <name> --type <type> [key=value ...]`` / ``lxc network delete <name>``.
 
-    Creates a managed network with its type and creation-time config,
-    or deletes it. Config drift on an existing network goes through
-    ``LxdSetCommand`` with ``resource="network"``.
+    Creates a managed network with its type and creation-time config, or deletes it.
+      Config drift on an existing network goes through ``LxdSetCommand`` with ``resource="network"``.
+
+    Yielded by [`network`][reemote.modules.lxd.lxd.network] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``network``, ``present``, ``network_type``, ``config``, ``remote``, ``project``.
     """
 
     network: str
@@ -2760,30 +3139,32 @@ async def network(
     Args:
         ctx (OpContext): Execution context for the operation.
         network (str): The network name to manage, e.g. ``lxdbr0``.
-        present (bool, optional): Whether the network should exist.
-            Defaults to True.
-        network_type (str, optional): The network type (``bridge``,
-            ``macvlan``, ``ovn``, ``physical``, ``sriov``); immutable
-            after creation. Defaults to "bridge".
-        config (tuple[str, ...], optional): Configuration entries as
-            ``"key=value"`` strings, e.g. ``("ipv4.nat=true",)``.
-            Defaults to ().
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
-        project (str, optional): The project to manage the network
-            in. Defaults to "default".
+        present (bool, optional): Whether the network should exist. Defaults to
+            True.
+        network_type (str, optional): The network type (``bridge``, ``macvlan``, ``ovn``,
+            ``physical``, ``sriov``); immutable after creation. Defaults to 'bridge'.
+        config (tuple[str, ...], optional): Configuration entries as ``"key=value"``
+            strings, e.g. ``("ipv4.nat=true",)``. Defaults to ().
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
+        project (str, optional): The project to manage the network in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD network commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD network commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdNetworkCommand``, ``LxdSetCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -2806,6 +3187,16 @@ async def network(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdNetworks`][reemote.modules.lxd.lxd.LxdNetworks].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdNetworkCommand`` then ``LxdSetCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # reemote-original (there is no other network operation). Idempotent
@@ -2883,7 +3274,14 @@ async def network(
 
 @dataclass(frozen=True)
 class LxdOperationCancelCommand(Command):
-    """``lxc operation delete [<remote>:]<id>``: cancel a background operation."""
+    """``lxc operation delete [<remote>:]<id>``: cancel a background operation.
+
+    Yielded by [`operation`][reemote.modules.lxd.lxd.operation] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``operation_id``, ``remote``.
+    """
 
     operation_id: str
     remote: str = ""
@@ -2899,13 +3297,16 @@ class LxdOperationCancelCommand(Command):
 
 @dataclass(frozen=True)
 class LxdOperationWaitCommand(WaitCommand):
-    """Poll ``LxdOperations`` until an operation id is no longer registered.
+    """Poll [`LxdOperations`][reemote.modules.lxd.lxd.LxdOperations] until an operation id is no longer registered.
 
-    The lxd-local wait descriptor (cross-namespace imports are
-    forbidden, so server.WaitForFactCommand is not reused): the daemon
-    prunes finished operations from the list, so disappearance is the
-    completion signal. Like every wait it is unprivileged and has no
-    ``shell()`` -- ``__str__`` is the loggable form.
+    The lxd-local wait descriptor (cross-namespace imports are forbidden, so
+      server.WaitForFactCommand is not reused): the daemon prunes finished operations
+      from the list, so disappearance is the completion signal. Like every wait it is
+      unprivileged and has no ``shell()`` -- ``__str__`` is the loggable form.
+
+    Yielded by [`operation`][reemote.modules.lxd.lxd.operation] when a change is planned.
+
+    Dataclass fields: ``operation_id``, ``timeout``, ``interval``, ``remote``.
     """
 
     operation_id: str
@@ -2922,9 +3323,9 @@ class LxdOperationWaitCommand(WaitCommand):
     async def wait(self, host: Host) -> str:
         """Poll the operation list until the id disappears or time out.
 
-        Reads ``LxdOperations`` through ``load_fact`` (never a FactCache,
-        which would pin the first value); the deadline is checked after
-        each poll, so an already-finished operation succeeds at once.
+        Reads [`LxdOperations`][reemote.modules.lxd.lxd.LxdOperations] through ``load_fact`` (never a FactCache, which would pin the first
+          value); the deadline is checked after each poll, so an already-finished operation
+          succeeds at once.
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.timeout
@@ -2957,28 +3358,31 @@ async def operation(
     Args:
         ctx (OpContext): Execution context for the operation.
         operation_id (str): The background operation's UUID.
-        cancel (bool, optional): Cancel the operation if it is still
-            registered. Defaults to False.
-        wait (bool, optional): Wait for the operation to finish (after
-            cancelling, when both are set). Defaults to True.
-        timeout (float, optional): Seconds to keep polling before
-            raising ``WaitTimeoutError``. Defaults to 300.0.
-        interval (float, optional): Seconds between polls. Defaults
-            to 5.0.
-        remote (str, optional): The configured lxc remote holding the
-            operation; empty means the local daemon. Defaults to "".
+        cancel (bool, optional): Cancel the operation if it is still registered.
+            Defaults to False.
+        wait (bool, optional): Wait for the operation to finish (after cancelling,
+            when both are set). Defaults to True.
+        timeout (float, optional): Seconds to keep polling before raising ``WaitTimeoutError``.
+            Defaults to 300.0.
+        interval (float, optional): Seconds between polls. Defaults to 5.0.
+        remote (str, optional): The configured lxc remote holding the operation;
+            empty means the local daemon. Defaults to ''.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD operation commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD operation commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError, WaitTimeoutError
-    ```
+    Descriptor types yielded on changes: ``LxdOperationWaitCommand``, ``LxdOperationCancelCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -3000,6 +3404,14 @@ async def operation(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdOperations`][reemote.modules.lxd.lxd.LxdOperations].
+        Descriptors are constructed in code order (``LxdOperationWaitCommand`` then ``LxdOperationCancelCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # reemote-original (there is no other operation primitive). The
@@ -3043,9 +3455,15 @@ async def operation(
 class LxdProfileCommand(Command):
     """``lxc profile create [<remote>:]<name>`` / ``lxc profile delete ...``.
 
-    Creates an empty profile or deletes one. Config and devices are
-    attached afterwards through ``LxdSetCommand`` (``resource="profile"``)
-    and ``LxdDeviceCommand`` -- the create verb takes no config flags.
+    Creates an empty profile or deletes one. Config and devices are attached
+      afterwards through ``LxdSetCommand`` (``resource="profile"``) and ``LxdDeviceCommand`` -- the create verb takes no
+      config flags.
+
+    Yielded by [`profile`][reemote.modules.lxd.lxd.profile] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``profile``, ``present``, ``remote``, ``project``.
     """
 
     profile: str
@@ -3074,30 +3492,31 @@ async def profile(
     Args:
         ctx (OpContext): Execution context for the operation.
         profile (str): The profile name to manage.
-        present (bool, optional): Whether the profile should exist.
-            Defaults to True.
-        config (tuple[str, ...], optional): Configuration entries as
-            ``"key=value"`` strings, e.g. ``("limits.cpu=2",)``.
-            Defaults to ().
-        devices (tuple[tuple[str, str, tuple[str, ...]], ...], optional):
-            Devices as ``(name, type, ("key=value", ...))`` triples.
-            Defaults to ().
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
-        project (str, optional): The project to manage the profile
-            in. Defaults to "default".
+        present (bool, optional): Whether the profile should exist. Defaults to
+            True.
+        config (tuple[str, ...], optional): Configuration entries as ``"key=value"``
+            strings, e.g. ``("limits.cpu=2",)``. Defaults to ().
+        devices (tuple[tuple[str, str, tuple[str, ...]], ...], optional): Devices as
+            ``(name, type, ("key=value", ...))`` triples. Defaults to ().
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
+        project (str, optional): The project to manage the profile in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD profile commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD profile commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdProfileCommand``, ``LxdSetCommand``, ``LxdDeviceCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -3120,6 +3539,16 @@ async def profile(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdProfiles`][reemote.modules.lxd.lxd.LxdProfiles].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``LxdProfileCommand`` then ``LxdSetCommand`` then ``LxdDeviceCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # reemote-original (there is no other profile operation). Idempotent
@@ -3213,12 +3642,16 @@ async def profile(
 
 @dataclass(frozen=True)
 class LxdProjectCommand(Command):
-    """``lxc project create [<remote>:]<name> [-c key=value ...]`` /
-    ``lxc project delete ...``.
+    """``lxc project create [<remote>:]<name> [-c key=value ...]`` / ``lxc project delete ...``.
 
-    Creates a project with its creation-time config, or deletes it.
-    Config drift on an existing project goes through ``LxdSetCommand``
-    with ``resource="project"``.
+    Creates a project with its creation-time config, or deletes it. Config drift on an
+      existing project goes through ``LxdSetCommand`` with ``resource="project"``.
+
+    Yielded by [`project`][reemote.modules.lxd.lxd.project] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``project``, ``present``, ``config``, ``remote``.
     """
 
     project: str
@@ -3250,26 +3683,27 @@ async def project(
     Args:
         ctx (OpContext): Execution context for the operation.
         project (str): The project name to manage.
-        present (bool, optional): Whether the project should exist.
-            Defaults to True.
-        config (tuple[str, ...], optional): Configuration entries as
-            ``"key=value"`` strings, e.g.
-            ``("features.images=true", "features.profiles=true")``.
-            Defaults to ().
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
+        present (bool, optional): Whether the project should exist. Defaults to
+            True.
+        config (tuple[str, ...], optional): Configuration entries as ``"key=value"``
+            strings, e.g. ``("features.images=true", "features.profiles=true")``. Defaults to ().
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD project commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD project commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdProjectCommand``, ``LxdSetCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -3291,6 +3725,16 @@ async def project(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdProjects`][reemote.modules.lxd.lxd.LxdProjects], [`LxdProjectConfig`][reemote.modules.lxd.lxd.LxdProjectConfig].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdProjectCommand`` then ``LxdSetCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # reemote-original (there is no other project operation). Idempotent
@@ -3344,12 +3788,16 @@ async def project(
 
 @dataclass(frozen=True)
 class LxdStoragePoolCommand(Command):
-    """``lxc storage create [<remote>:]<pool> <driver> [key=value ...]`` /
-    ``lxc storage delete [<remote>:]<pool>``.
+    """``lxc storage create [<remote>:]<pool> <driver> [key=value ...]`` / ``lxc storage delete [<remote>:]<pool>``.
 
-    Creates a pool with its driver and creation-time config, or deletes
-    it. Config drift on an existing pool goes through ``LxdSetCommand``
-    with ``resource="storage"``.
+    Creates a pool with its driver and creation-time config, or deletes it. Config
+      drift on an existing pool goes through ``LxdSetCommand`` with ``resource="storage"``.
+
+    Yielded by [`storage_pool`][reemote.modules.lxd.lxd.storage_pool] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pool``, ``present``, ``driver``, ``config``, ``remote``.
     """
 
     pool: str
@@ -3382,28 +3830,29 @@ async def storage_pool(
     Args:
         ctx (OpContext): Execution context for the operation.
         pool (str): The pool name to manage.
-        present (bool, optional): Whether the pool should exist.
-            Defaults to True.
-        driver (str, optional): The storage driver (``dir``, ``zfs``,
-            ``btrfs``, ``lvm``, ``ceph``); immutable after creation.
-            Defaults to "dir".
-        config (tuple[str, ...], optional): Configuration entries as
-            ``"key=value"`` strings, e.g. ``("source=/var/lib/lxd/pools/fast",)``.
-            Defaults to ().
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
+        present (bool, optional): Whether the pool should exist. Defaults to True.
+        driver (str, optional): The storage driver (``dir``, ``zfs``, ``btrfs``,
+            ``lvm``, ``ceph``); immutable after creation. Defaults to 'dir'.
+        config (tuple[str, ...], optional): Configuration entries as ``"key=value"``
+            strings, e.g. ``("source=/var/lib/lxd/pools/fast",)``. Defaults to ().
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD storage pool commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD storage pool commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdStoragePoolCommand``, ``LxdSetCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -3426,6 +3875,16 @@ async def storage_pool(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdStoragePools`][reemote.modules.lxd.lxd.LxdStoragePools].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdStoragePoolCommand`` then ``LxdSetCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # reemote-original (there is no other storage operation). Idempotent
@@ -3487,11 +3946,16 @@ async def storage_pool(
 
 @dataclass(frozen=True)
 class LxdStorageVolumeCommand(Command):
-    """``lxc storage volume create [<remote>:]<pool> <volume> [key=value ...]`` /
-    ``lxc storage volume delete [<remote>:]<pool> <volume>``.
+    """``lxc storage volume create [<remote>:]<pool> <volume> [key=value ...]`` / ``lxc storage volume delete [<remote>:]<pool> <volume>``.
 
-    Creates a CUSTOM volume (the only user-manageable type) with its
-    creation-time config, or deletes one.
+    Creates a CUSTOM volume (the only user-manageable type) with its creation-time
+      config, or deletes one.
+
+    Yielded by [`storage_volume`][reemote.modules.lxd.lxd.storage_volume] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pool``, ``volume``, ``present``, ``config``, ``remote``, ``project``.
     """
 
     pool: str
@@ -3525,30 +3989,31 @@ async def storage_volume(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        pool (str): The storage pool holding the volume (must already
-            exist).
+        pool (str): The storage pool holding the volume (must already exist).
         volume (str): The custom volume name to manage.
-        present (bool, optional): Whether the volume should exist.
-            Defaults to True.
-        config (tuple[str, ...], optional): Configuration entries as
-            ``"key=value"`` strings, e.g. ``("size=10GiB",)``;
-            creation-only. Defaults to ().
-        remote (str, optional): The configured lxc remote to manage;
-            empty means the local daemon. Defaults to "".
-        project (str, optional): The project to manage the volume in.
-            Defaults to "default".
+        present (bool, optional): Whether the volume should exist. Defaults to True.
+        config (tuple[str, ...], optional): Configuration entries as ``"key=value"``
+            strings, e.g. ``("size=10GiB",)``; creation-only. Defaults to ().
+        remote (str, optional): The configured lxc remote to manage; empty means the
+            local daemon. Defaults to ''.
+        project (str, optional): The project to manage the volume in. Defaults to
+            'default'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated LXD storage volume commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated LXD storage volume commands.
 
-    ```python
-    HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``LxdStorageVolumeCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, lxd
 
@@ -3572,6 +4037,15 @@ async def storage_volume(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`LxdStorageVolumes`][reemote.modules.lxd.lxd.LxdStorageVolumes].
+        Early-return gates skip yielding when ``not present`` or ``current is not None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``LxdStorageVolumeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other volume operation). Idempotent

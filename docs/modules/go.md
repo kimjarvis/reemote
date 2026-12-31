@@ -10,21 +10,22 @@ manager or a download for the SDK.
     options:
       show_root_heading: false
       members:
-        - GoPackageInfo
-        - GoPackages
-        - GoVersionInfo
-        - GoVersion
-        - GoLatestVersion
+        - GoBinaryBuildInfo
+        - GoBuildInfo
         - GoEnv
         - GoInstalledSDKs
+        - GoLatestVersion
         - GoModInfo
         - GoModuleInfo
-        - GoBuildInfo
-        - GoBinaryBuildInfo
-        - packages
-        - env
-        - cache_clean
+        - GoPackageInfo
+        - GoPackages
+        - GoVersion
+        - GoVersionInfo
         - build
+        - cache_clean
+        - env
+        - packages
+
 
 
 

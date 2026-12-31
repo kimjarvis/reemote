@@ -1,64 +1,56 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""The ``mysql`` module: comprehensive MySQL management.
-
-Fact side: ``MysqlDatabases`` (the server's databases and their default
-character set/collation), ``MysqlUsers`` (the ``user@host`` accounts and
-their ``mysql.user`` attributes), ``MysqlUserGrants`` (one account's
-grants keyed by ``database.table``, including granted roles),
-``MysqlBinaryLogs`` (the binary-log file list and sizes),
-``MysqlColumns`` (one table's column definitions), ``MysqlConnections``
-(the active client connections from the processlist, without the query
-text), ``MysqlEngines`` (the storage engines and their capabilities),
-``MysqlIndexes`` (a database's index definitions), ``MysqlPlugins``
-(the installed plugins and their status), ``MysqlReplication`` (the
-replica channels from ``SHOW REPLICA STATUS``), ``MysqlStatus`` (the
-``SHOW GLOBAL STATUS`` runtime counters), ``MysqlTables`` (one
-database's table metadata and sizes) and ``MysqlVariables`` (the
-``SHOW GLOBAL VARIABLES`` configuration). ``MysqlDatabases``,
-``MysqlUsers`` and ``MysqlUserGrants`` are ports of the ``mysql`` facts;
-every other fact is reemote-original and closes a visibility gap that
-set leaves open.
-
-Operation side: ``mysql.database`` and ``mysql.user`` manage databases
-and accounts (both create/drop AND idempotently alter existing ones);
-``mysql.privileges`` grants/revokes privileges; ``mysql.sql`` executes
-arbitrary SQL; ``mysql.dump`` and ``mysql.load`` write/read host-side
-``mysqldump`` files; ``mysql.variable`` tunes global system variables
-via SET GLOBAL / SET PERSIST; ``mysql.table`` and ``mysql.index``
-manage schema objects; ``mysql.role`` manages roles and their
-memberships; ``mysql.plugin`` installs/uninstalls server plugins;
-``mysql.kill`` terminates a connection or its running query;
-``mysql.optimize`` runs table maintenance (OPTIMIZE/ANALYZE/CHECK/
-REPAIR); and ``mysql.replica`` starts/stops/resets replication. All
-operations talk to the server through the ``mysql`` CLI on the target
-host, targeting MySQL 8.0.22+ syntax (``SHOW REPLICA STATUS``,
-``START REPLICA``).
-
-Credentials decision (developer-approved, the postgresql precedent):
-The ``mysql_password`` connection parameter and ``user``'s
-``password`` option are deliberately dropped. reemote renders raw
-shell strings into the plan/apply log, so no operation accepts a
-password. Authenticate with sudo + the ``unix_socket``/``auth_socket``
-plugin (``sudo=True`` as root) or a host-side ``~/.my.cnf``; the
-optional ``mysql_defaults_file`` connection argument renders
-``--defaults-extra-file`` for a host-side option file holding the
-credentials. ``mysql.user`` takes an ``auth_plugin`` option (e.g.
-``auth_socket``) instead of a password.
-
-Fact reads ride the login user first; a read the server denies
-(``Access denied for user`` -- an ``auth_socket`` server admits only
-root) is re-read elevated with ``sudo`` (the ``FileContents`` fallback
-precedent), so the facts stay idempotent under the same socket
-authentication the operations use. The run-as user and any password
-come from the inventory ``privilege`` data, never from an operation.
-
-Every fact and operation accepts the connection keyword arguments
-``mysql_user``/``mysql_host``/``mysql_port``/``mysql_database``/
-``mysql_defaults_file`` (the ``mysql_*`` module arguments minus
-the password, plus the defaults-file escape hatch).
-"""
+# The ``mysql`` module: comprehensive MySQL management.
+#
+# Fact side: ``MysqlDatabases`` (the server's databases and their default character
+# set/collation), ``MysqlUsers`` (the ``user@host`` accounts and their ``mysql.user``
+# attributes), ``MysqlUserGrants`` (one account's grants keyed by ``database.table``,
+# including granted roles), ``MysqlBinaryLogs`` (the binary-log file list and sizes),
+# ``MysqlColumns`` (one table's column definitions), ``MysqlConnections`` (the active
+# client connections from the processlist, without the query text), ``MysqlEngines``
+# (the storage engines and their capabilities), ``MysqlIndexes`` (a database's index
+# definitions), ``MysqlPlugins`` (the installed plugins and their status),
+# ``MysqlReplication`` (the replica channels from ``SHOW REPLICA STATUS``),
+# ``MysqlStatus`` (the ``SHOW GLOBAL STATUS`` runtime counters), ``MysqlTables`` (one
+# database's table metadata and sizes) and ``MysqlVariables`` (the ``SHOW GLOBAL
+# VARIABLES`` configuration). ``MysqlDatabases``, ``MysqlUsers`` and
+# ``MysqlUserGrants`` cover the ``mysql`` facts; every other fact closes a
+# visibility gap that set leaves open.
+#
+# Operation side: ``mysql.database`` and ``mysql.user`` manage databases and accounts
+# (both create/drop AND idempotently alter existing ones); ``mysql.privileges``
+# grants/revokes privileges; ``mysql.sql`` executes arbitrary SQL; ``mysql.dump`` and
+# ``mysql.load`` write/read host-side ``mysqldump`` files; ``mysql.variable`` tunes
+# global system variables via SET GLOBAL / SET PERSIST; ``mysql.table`` and
+# ``mysql.index`` manage schema objects; ``mysql.role`` manages roles and their
+# memberships; ``mysql.plugin`` installs/uninstalls server plugins; ``mysql.kill``
+# terminates a connection or its running query; ``mysql.optimize`` runs table
+# maintenance (OPTIMIZE/ANALYZE/CHECK/ REPAIR); and ``mysql.replica``
+# starts/stops/resets replication. All operations talk to the server through the
+# ``mysql`` CLI on the target host, targeting MySQL 8.0.22+ syntax (``SHOW REPLICA
+# STATUS``, ``START REPLICA``).
+#
+# Credentials decision (developer-approved, the postgresql precedent): The
+# ``mysql_password`` connection parameter and ``user``'s ``password`` option are
+# deliberately dropped. reemote renders raw shell strings into the plan/apply log, so
+# no operation accepts a password. Authenticate with sudo + the
+# ``unix_socket``/``auth_socket`` plugin (``sudo=True`` as root) or a host-side
+# ``~/.my.cnf``; the optional ``mysql_defaults_file`` connection argument renders
+# ``--defaults-extra-file`` for a host-side option file holding the credentials.
+# ``mysql.user`` takes an ``auth_plugin`` option (e.g. ``auth_socket``) instead of a
+# password.
+#
+# Fact reads ride the login user first; a read the server denies (``Access denied for
+# user`` -- an ``auth_socket`` server admits only root) is re-read elevated with
+# ``sudo`` (the ``FileContents`` fallback precedent), so the facts stay idempotent
+# under the same socket authentication the operations use. The run-as user and any
+# password come from the inventory ``privilege`` data, never from an operation.
+#
+# Every fact and operation accepts the connection keyword arguments
+# ``mysql_user``/``mysql_host``/``mysql_port``/``mysql_database``/
+# ``mysql_defaults_file`` (the ``mysql_*`` module arguments minus the password, plus
+# the defaults-file escape hatch).
 
 import re
 import shlex
@@ -83,15 +75,22 @@ def _mysql_base(
 ) -> str:
     """Render the mysql invocation prefix (the mysql prefix builder).
 
-    The operand order -- the positional database, then
-    ``-u`` user, ``-h`` host, ``-P`` port -- with the ``-p`` password
-    flag deliberately dropped (the credentials decision above).
-    ``--defaults-extra-file`` must be the FIRST option on a mysql
-    command line, so it renders before everything else. Flags are
-    space-separated and every user-supplied operand is ``shlex``-quoted,
-    a deliberate deviation from the attached ``-u<user>`` form;
-    plain values quote to themselves, so command parity holds for
-    ordinary names.
+    The operand order -- the positional database, then ``-u`` user, ``-h`` host,
+      ``-P`` port -- with the ``-p`` password flag deliberately dropped (the
+      credentials decision above). ``--defaults-extra-file`` must be the FIRST option on a mysql command
+      line, so it renders before everything else. Flags are space-separated and every
+      user-supplied operand is ``shlex``-quoted, a deliberate deviation from the attached
+      ``-u<user>`` form; plain values quote to themselves, so ordinary names render unchanged.
+
+    Args:
+        mysql_user (str | None, optional): The ``mysql_user`` parameter. Defaults to None.
+        mysql_host (str | None, optional): The ``mysql_host`` parameter. Defaults to None.
+        mysql_port (int | None, optional): The ``mysql_port`` parameter. Defaults to None.
+        mysql_database (str | None, optional): The ``mysql_database`` parameter. Defaults to
+            None.
+        mysql_defaults_file (str | None, optional): The ``mysql_defaults_file`` parameter. Defaults
+            to None.
+        executable (str, optional): The ``executable`` parameter. Defaults to 'mysql'.
     """
     parts = [executable]
     if mysql_defaults_file:
@@ -119,10 +118,20 @@ def _mysql_sql(
 ) -> str:
     """Render ``mysql ... -Be '<sql>'`` (the statement executor).
 
-    ``-B`` is batch (tab-separated, header row) output and ``-e`` runs
-    the statement(s) and exits -- the shape ``_parse_rows`` reads.
-    ``ignore_errors`` appends ``|| true`` (the MysqlUserGrants
-    behaviour: SHOW GRANTS errors when the user does not exist).
+    ``-B`` is batch (tab-separated, header row) output and ``-e`` runs the
+      statement(s) and exits -- the shape ``_parse_rows`` reads. ``ignore_errors`` appends ``|| true`` (the
+      MysqlUserGrants behaviour: SHOW GRANTS errors when the user does not exist).
+
+    Args:
+        sql (str): The ``sql`` parameter.
+        mysql_user (str | None, optional): The ``mysql_user`` parameter. Defaults to None.
+        mysql_host (str | None, optional): The ``mysql_host`` parameter. Defaults to None.
+        mysql_port (int | None, optional): The ``mysql_port`` parameter. Defaults to None.
+        mysql_database (str | None, optional): The ``mysql_database`` parameter. Defaults to
+            None.
+        mysql_defaults_file (str | None, optional): The ``mysql_defaults_file`` parameter. Defaults
+            to None.
+        ignore_errors (bool, optional): The ``ignore_errors`` parameter. Defaults to False.
     """
     base = _mysql_base(
         mysql_user=mysql_user,
@@ -140,9 +149,11 @@ def _mysql_sql(
 def _quote_ident(name: str) -> str:
     """Quote a SQL identifier in backticks, doubling embedded backticks.
 
-    Raw interpolation of ``f'`{name}`'`` breaks on a name
-    containing a backtick; reemote escapes it the way MySQL's own
-    identifier quoting does.
+    Raw interpolation of ``f'`{name}`'`` breaks on a name containing a backtick; reemote
+      escapes it the way MySQL's own identifier quoting does.
+
+    Args:
+        name (str): The ``name`` parameter.
     """
     return "`" + name.replace("`", "``") + "`"
 
@@ -150,14 +161,21 @@ def _quote_ident(name: str) -> str:
 def _quote_literal(value: str) -> str:
     """Quote a SQL string literal for MySQL's default sql_mode.
 
-    Backslashes are doubled first (MySQL treats them as escapes inside
-    literals), then single quotes are doubled.
+    Backslashes are doubled first (MySQL treats them as escapes inside literals), then
+      single quotes are doubled.
+
+    Args:
+        value (str): The ``value`` parameter.
     """
     return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
 
 
 def _try_int(value: str | None) -> int | str | None:
-    """``try_int``: an integer when the text is numeric, else raw."""
+    """``try_int``: an integer when the text is numeric, else raw.
+
+    Args:
+        value (str | None): The ``value`` parameter.
+    """
     if value is None:
         return None
     try:
@@ -171,14 +189,16 @@ def _parse_rows(
 ) -> list[dict[str, str | None]]:
     """Parse ``mysql -B`` output into header-keyed row dicts.
 
-    The column/row parser over tab-separated
-    output: the first line names the columns (optionally lowercased,
-    as for information_schema.SCHEMATA), each following
-    line is one row, and an empty field reads as None. Two hardening
-    deviations: empty output parses to ``[]`` instead of raising on
-    an unconditional header read, and the literal ``NULL`` batch
-    marker also reads as None (real ``mysql -B`` prints NULL columns as
-    ``NULL``; the fixtures only exercise the empty form).
+    The column/row parser over tab-separated output: the first line names the columns
+      (optionally lowercased, as for information_schema.SCHEMATA), each following line
+      is one row, and an empty field reads as None. Two hardening deviations: empty
+      output parses to ``[]`` instead of raising on an unconditional header read, and
+      the literal ``NULL`` batch marker also reads as None (real ``mysql -B`` prints NULL
+      columns as ``NULL``; the fixtures only exercise the empty form).
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        lower_titles (bool, optional): The ``lower_titles`` parameter. Defaults to False.
     """
     lines = list(output)
     if not lines:
@@ -210,21 +230,19 @@ _ACCESS_DENIED_MARKER = "access denied for user"
 class _MysqlFact:
     """Shared transport plumbing for the mysql-backed facts.
 
-    Holds the ``command`` renderer (the fact's ``MYSQL`` statement
-    wrapped in the mysql invocation) and the ``_run`` real-transport
-    tail, so each fact body is just its seam read plus ``parse``.
-    Parameterized facts override ``command`` to build their statement
-    from the positional arguments. Never exported or rendered; every
-    concrete fact keeps its own ``process`` classmethod choosing
-    between the SimulatedHost seam and ``_run``.
+    Holds the ``command`` renderer (the fact's ``MYSQL`` statement wrapped in the mysql
+      invocation) and the ``_run`` real-transport tail, so each fact body is just its
+      seam read plus ``parse``. Parameterized facts override ``command`` to build their
+      statement from the positional arguments. Never exported or rendered; every
+      concrete fact keeps its own ``process`` classmethod choosing between the SimulatedHost
+      seam and ``_run``.
 
-    The real-transport read is two-tier (the ``FileContents`` fallback
-    precedent): the statement rides the login user first, and a read
-    the server denies -- an ``auth_socket`` server admits only root --
-    is re-read elevated with ``sudo``, so the socket authentication the
-    operations ride keeps the facts idempotent instead of parsing the
-    denial as an empty server. The run-as user and any password come
-    from the inventory ``privilege`` data, never from an operation.
+    The real-transport read is two-tier (the ``FileContents`` fallback precedent): the
+      statement rides the login user first, and a read the server denies -- an ``auth_socket``
+      server admits only root -- is re-read elevated with ``sudo``, so the socket
+      authentication the operations ride keeps the facts idempotent instead of parsing
+      the denial as an empty server. The run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
     """
 
     MYSQL: str
@@ -240,7 +258,9 @@ class _MysqlFact:
         mysql_database: str | None = None,
         mysql_defaults_file: str | None = None,
     ) -> str:
-        """Shell running this fact's statement through ``mysql -Be``."""
+        """Shell running this fact's statement through ``mysql -Be``.
+
+        """
         return _mysql_sql(
             cls.MYSQL,
             mysql_user=mysql_user,
@@ -288,12 +308,22 @@ class _MysqlFact:
 
 
 class MysqlBinaryLog(TypedDict):
-    """
+    """``MysqlBinaryLog`` response fields.
+
+    Returned by [`MysqlBinaryLogs`][reemote.modules.mysql.mysql.MysqlBinaryLogs].
+
     Attributes:
-        name: The binary-log file name, e.g. ``binlog.000001``.
-        size: The file size in bytes.
-        encrypted: Whether the file is encrypted (MySQL 8.0.14+
+        name (str): The binary-log file name, e.g. ``binlog.000001``.
+        size (int): The file size in bytes.
+        encrypted (bool | None): Whether the file is encrypted (MySQL 8.0.14+
             reports the ``Encrypted`` column); None on older servers.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -304,10 +334,13 @@ class MysqlBinaryLog(TypedDict):
 class MysqlBinaryLogs(_MysqlFact):
     """The server's binary-log files and their sizes.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -317,15 +350,22 @@ class MysqlBinaryLogs(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlBinaryLog]
-    ```
+    `list[`[`MysqlBinaryLog`][reemote.modules.mysql.mysql.MysqlBinaryLog]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The statement
+          errors (1381) when binary logging is disabled, so the command carries a
+          MysqlUserGrants-style ``|| true`` guard and a disabled/absent binlog reads as [].
+          The ``Encrypted`` column only exists on MySQL 8.0.14+; older servers report None.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other binary-log visibility fact. The
@@ -339,7 +379,9 @@ class MysqlBinaryLogs(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlBinaryLog]:
-        """Parse SHOW BINARY LOGS rows into binary-log entries."""
+        """Parse SHOW BINARY LOGS rows into binary-log entries.
+
+        """
         logs: list[MysqlBinaryLog] = []
         for row in _parse_rows(output):
             name = row.get("Log_name")
@@ -384,19 +426,27 @@ class MysqlBinaryLogs(_MysqlFact):
 
 
 class MysqlColumn(TypedDict):
-    """
+    """``MysqlColumn`` response fields.
+
+    Returned by [`MysqlColumns`][reemote.modules.mysql.mysql.MysqlColumns].
+
     Attributes:
-        name: The column name.
-        type: The full column type, e.g. ``varchar(255)`` or
-            ``int unsigned`` (``COLUMN_TYPE``).
-        nullable: Whether the column accepts NULL.
-        default: The default value as text; None when the column has
-            no default (or defaults to NULL).
-        key: The index role: ``PRI``, ``UNI``, ``MUL`` or empty.
-        extra: Extra attributes, e.g. ``auto_increment`` or
-            ``DEFAULT_GENERATED``; empty when none.
-        comment: The column comment; empty when none.
-        position: The 1-based ordinal position in the table.
+        name (str): The column name.
+        type (str): The full column type, e.g. ``varchar(255)`` or ``int unsigned`` (``COLUMN_TYPE``).
+        nullable (bool): Whether the column accepts NULL.
+        default (str | None): The default value as text; None when the column has no
+            default (or defaults to NULL).
+        key (str): The index role: ``PRI``, ``UNI``, ``MUL`` or empty.
+        extra (str): Extra attributes, e.g. ``auto_increment`` or ``DEFAULT_GENERATED``; empty when none.
+        comment (str): The column comment; empty when none.
+        position (int): The 1-based ordinal position in the table.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -412,10 +462,14 @@ class MysqlColumn(TypedDict):
 class MysqlColumns(_MysqlFact):
     """One table's column definitions, in ordinal order.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``database`` (``str``), ``table`` (``str``), ``mysql_user`` (``str | None``), default ``None``,
+      ``mysql_host`` (``str | None``), default ``None``, ``mysql_port`` (``int | None``), default ``None``,
+      ``mysql_database`` (``str | None``), default ``None`` and ``mysql_defaults_file`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -425,15 +479,22 @@ class MysqlColumns(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlColumn]
-    ```
+    `list[`[`MysqlColumn`][reemote.modules.mysql.mysql.MysqlColumn]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          information_schema.COLUMNS (not SHOW COLUMNS, whose header set varies)
+          filtered to one table and ordered by ORDINAL_POSITION so the list is
+          deterministic. An unknown database/table reads as [].
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other column-level fact. Reads
@@ -453,7 +514,9 @@ class MysqlColumns(_MysqlFact):
         mysql_database: str | None = None,
         mysql_defaults_file: str | None = None,
     ) -> str:
-        """Shell selecting one table's columns from information_schema."""
+        """Shell selecting one table's columns from information_schema.
+
+        """
         return _mysql_sql(
             "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, "
             "COLUMN_KEY, EXTRA, COLUMN_COMMENT, ORDINAL_POSITION "
@@ -470,7 +533,9 @@ class MysqlColumns(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlColumn]:
-        """Parse information_schema.COLUMNS rows into column entries."""
+        """Parse information_schema.COLUMNS rows into column entries.
+
+        """
         return [
             {
                 "name": row["COLUMN_NAME"] or "",
@@ -522,17 +587,26 @@ class MysqlColumns(_MysqlFact):
 
 
 class MysqlConnection(TypedDict):
-    """
+    """``MysqlConnection`` response fields.
+
+    Returned by [`MysqlConnections`][reemote.modules.mysql.mysql.MysqlConnections].
+
     Attributes:
-        id: The connection (thread) ID, the operand for ``mysql.kill``.
-        user: The authenticated user; None for background threads.
-        host: The client's ``host:port``; None for background threads.
-        database: The default database; None when none is selected.
-        command: The thread command, e.g. ``Query``, ``Sleep``,
-            ``Binlog Dump GTID``.
-        time: Seconds the thread has been in its current state.
-        state: The thread state text, e.g. ``Sending data``; None when
-            the thread reports no state.
+        id (int): The connection (thread) ID, the operand for [`mysql.kill`][reemote.modules.mysql.mysql.kill].
+        user (str | None): The authenticated user; None for background threads.
+        host (str | None): The client's ``host:port``; None for background threads.
+        database (str | None): The default database; None when none is selected.
+        command (str | None): The thread command, e.g. ``Query``, ``Sleep``, ``Binlog Dump GTID``.
+        time (int): Seconds the thread has been in its current state.
+        state (str | None): The thread state text, e.g. ``Sending data``; None when the
+            thread reports no state.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     id: int
@@ -547,10 +621,13 @@ class MysqlConnection(TypedDict):
 class MysqlConnections(_MysqlFact):
     """The server's client connections, without the query text.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -560,15 +637,23 @@ class MysqlConnections(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlConnection]
-    ```
+    `list[`[`MysqlConnection`][reemote.modules.mysql.mysql.MysqlConnection]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          information_schema.PROCESSLIST (the SHOW FULL PROCESSLIST columns) but
+          deliberately omits the ``INFO`` column -- the SQL text can carry literal
+          credentials and personal data, so the fact reports only who is connected, from
+          where, and in what state (the PostgresqlConnections precedent).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other connection-visibility fact.
@@ -585,7 +670,9 @@ class MysqlConnections(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlConnection]:
-        """Parse processlist rows into connection entries."""
+        """Parse processlist rows into connection entries.
+
+        """
         return [
             {
                 "id": int(row["ID"] or 0),
@@ -628,12 +715,22 @@ class MysqlConnections(_MysqlFact):
 
 
 class MysqlDatabase(TypedDict):
-    """
+    """``MysqlDatabase`` response fields.
+
+    Returned by [`MysqlDatabases`][reemote.modules.mysql.mysql.MysqlDatabases].
+
     Attributes:
-        character_set: The database's default character set, e.g.
+        character_set (str | None): The database's default character set, e.g.
             ``utf8mb4``; None when the server reports none.
-        collation_name: The database's default collation, e.g.
-            ``utf8mb4_0900_ai_ci``; None when the server reports none.
+        collation_name (str | None): The database's default collation, e.g. ``utf8mb4_0900_ai_ci``;
+            None when the server reports none.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     character_set: str | None
@@ -643,10 +740,13 @@ class MysqlDatabase(TypedDict):
 class MysqlDatabases(_MysqlFact):
     """The server's databases, keyed by database name.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -656,15 +756,24 @@ class MysqlDatabases(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    dict[str, MysqlDatabase]
-    ```
+    `dict[str, `[`MysqlDatabase`][reemote.modules.mysql.mysql.MysqlDatabase]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        [`mysql.MysqlDatabases`][reemote.modules.mysql.mysql.MysqlDatabases]: SELECT * over information_schema.SCHEMATA with lowercased column
+          titles, keyed by schema_name and reduced to the character_set/collation_name
+          pair. The name-keyed outer dict is kept (the device-keyed-mapping exception to
+          the entry-list guideline) with a MysqlDatabase entry per database. There is no
+          command-existence gate: a missing mysql exits 127, reported as
+          CommandNotFoundError.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # ``mysql.MysqlDatabases``: SELECT * over
@@ -679,7 +788,9 @@ class MysqlDatabases(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, MysqlDatabase]:
-        """Parse SCHEMATA rows into the name-keyed database mapping."""
+        """Parse SCHEMATA rows into the name-keyed database mapping.
+
+        """
         databases: dict[str, MysqlDatabase] = {}
         for row in _parse_rows(output, lower_titles=True):
             name = row.get("schema_name")
@@ -724,15 +835,24 @@ class MysqlDatabases(_MysqlFact):
 
 
 class MysqlEngine(TypedDict):
-    """
+    """``MysqlEngine`` response fields.
+
+    Returned by [`MysqlEngines`][reemote.modules.mysql.mysql.MysqlEngines].
+
     Attributes:
-        name: The engine name, e.g. ``InnoDB``, ``MyISAM``.
-        support: The support level: ``DEFAULT``, ``YES``, ``NO`` or
-            ``DISABLED``.
-        comment: The engine description.
-        transactions: Whether the engine supports transactions.
-        xa: Whether the engine supports XA transactions.
-        savepoints: Whether the engine supports savepoints.
+        name (str): The engine name, e.g. ``InnoDB``, ``MyISAM``.
+        support (str): The support level: ``DEFAULT``, ``YES``, ``NO`` or ``DISABLED``.
+        comment (str): The engine description.
+        transactions (bool): Whether the engine supports transactions.
+        xa (bool): Whether the engine supports XA transactions.
+        savepoints (bool): Whether the engine supports savepoints.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -746,10 +866,13 @@ class MysqlEngine(TypedDict):
 class MysqlEngines(_MysqlFact):
     """The server's storage engines and their capabilities.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -759,15 +882,21 @@ class MysqlEngines(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlEngine]
-    ```
+    `list[`[`MysqlEngine`][reemote.modules.mysql.mysql.MysqlEngine]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          information_schema.ENGINES (the SHOW ENGINES columns); the YES/NO capability
+          columns coerce to booleans, with NULL reading as False.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other engine-visibility fact. Reads
@@ -781,7 +910,9 @@ class MysqlEngines(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlEngine]:
-        """Parse ENGINES rows into engine entries."""
+        """Parse ENGINES rows into engine entries.
+
+        """
         return [
             {
                 "name": row["ENGINE"] or "",
@@ -823,14 +954,23 @@ class MysqlEngines(_MysqlFact):
 
 
 class MysqlIndex(TypedDict):
-    """
+    """``MysqlIndex`` response fields.
+
+    Returned by [`MysqlIndexes`][reemote.modules.mysql.mysql.MysqlIndexes].
+
     Attributes:
-        name: The index name, e.g. ``PRIMARY`` or ``idx_email``.
-        table: The table the index belongs to (unqualified).
-        columns: The indexed column names in key order.
-        unique: Whether the index is UNIQUE (``PRIMARY`` included).
-        index_type: The index method, e.g. ``BTREE``, ``HASH``,
-            ``FULLTEXT``, ``SPATIAL``.
+        name (str): The index name, e.g. ``PRIMARY`` or ``idx_email``.
+        table (str): The table the index belongs to (unqualified).
+        columns (list[str]): The indexed column names in key order.
+        unique (bool): Whether the index is UNIQUE (``PRIMARY`` included).
+        index_type (str): The index method, e.g. ``BTREE``, ``HASH``, ``FULLTEXT``, ``SPATIAL``.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -843,10 +983,14 @@ class MysqlIndex(TypedDict):
 class MysqlIndexes(_MysqlFact):
     """A database's index definitions, one entry per index.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``database`` (``str``), ``table`` (``str | None``), default ``None``, ``mysql_user`` (``str | None``),
+      default ``None``, ``mysql_host`` (``str | None``), default ``None``, ``mysql_port`` (``int | None``), default
+      ``None``, ``mysql_database`` (``str | None``), default ``None`` and ``mysql_defaults_file`` (``str | None``), default
+      ``None`` to ``process``.
 
     **Commands:**
 
@@ -856,15 +1000,23 @@ class MysqlIndexes(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlIndex]
-    ```
+    `list[`[`MysqlIndex`][reemote.modules.mysql.mysql.MysqlIndex]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          information_schema.STATISTICS, which reports one row per index COLUMN; rows
+          are grouped by (table, index) in the ORDER BY order so each entry's column
+          list follows the key order. The optional table argument narrows the WHERE
+          clause (and filters the SimulatedHost seam the same way).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other index-level fact. Reads
@@ -886,7 +1038,9 @@ class MysqlIndexes(_MysqlFact):
         mysql_database: str | None = None,
         mysql_defaults_file: str | None = None,
     ) -> str:
-        """Shell selecting a database's index rows from information_schema."""
+        """Shell selecting a database's index rows from information_schema.
+
+        """
         where = f"WHERE TABLE_SCHEMA = {_quote_literal(database)}"
         if table is not None:
             where += f" AND TABLE_NAME = {_quote_literal(table)}"
@@ -904,7 +1058,9 @@ class MysqlIndexes(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlIndex]:
-        """Parse STATISTICS rows into per-index entries with ordered columns."""
+        """Parse STATISTICS rows into per-index entries with ordered columns.
+
+        """
         grouped: dict[tuple[str, str], MysqlIndex] = {}
         for row in _parse_rows(output):
             key = (row["TABLE_NAME"] or "", row["INDEX_NAME"] or "")
@@ -961,16 +1117,25 @@ class MysqlIndexes(_MysqlFact):
 
 
 class MysqlPlugin(TypedDict):
-    """
+    """``MysqlPlugin`` response fields.
+
+    Returned by [`MysqlPlugins`][reemote.modules.mysql.mysql.MysqlPlugins].
+
     Attributes:
-        name: The plugin name, e.g. ``validate_password``.
-        status: The plugin status: ``ACTIVE``, ``INACTIVE``,
-            ``DISABLED`` or ``DELETED``.
-        type: The plugin type, e.g. ``AUTHENTICATION``, ``STORAGE
-            ENGINE``, ``AUDIT``, ``REPLICATION``.
-        library: The shared-library file name the plugin was loaded
+        name (str): The plugin name, e.g. ``validate_password``.
+        status (str): The plugin status: ``ACTIVE``, ``INACTIVE``, ``DISABLED`` or ``DELETED``.
+        type (str): The plugin type, e.g. ``AUTHENTICATION``, ``STORAGE ENGINE``, ``AUDIT``, ``REPLICATION``.
+        library (str | None): The shared-library file name the plugin was loaded
             from; None for built-in plugins.
-        license: The plugin license, e.g. ``GPL``; None when unreported.
+        license (str | None): The plugin license, e.g. ``GPL``; None when
+            unreported.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -983,10 +1148,13 @@ class MysqlPlugin(TypedDict):
 class MysqlPlugins(_MysqlFact):
     """The server's installed plugins and their status.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -996,15 +1164,23 @@ class MysqlPlugins(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlPlugin]
-    ```
+    `list[`[`MysqlPlugin`][reemote.modules.mysql.mysql.MysqlPlugin]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          information_schema.PLUGINS (the SHOW PLUGINS columns plus the license);
+          built-in plugins report None for PLUGIN_LIBRARY, which is exactly the
+          distinction mysql.plugin's UNINSTALL branch needs (only library-loaded plugins
+          can be uninstalled at runtime).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other plugin-visibility fact. Reads
@@ -1020,7 +1196,9 @@ class MysqlPlugins(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlPlugin]:
-        """Parse PLUGINS rows into plugin entries."""
+        """Parse PLUGINS rows into plugin entries.
+
+        """
         return [
             {
                 "name": row["PLUGIN_NAME"] or "",
@@ -1061,20 +1239,29 @@ class MysqlPlugins(_MysqlFact):
 
 
 class MysqlReplicaStatus(TypedDict):
-    """
+    """``MysqlReplicaStatus`` response fields.
+
+    Returned by [`MysqlReplication`][reemote.modules.mysql.mysql.MysqlReplication].
+
     Attributes:
-        channel: The replication channel name; empty for the default
-            (unnamed) channel.
-        source_host: The replication source's host.
-        source_port: The replication source's port.
-        source_user: The replication user the IO thread authenticates
-            as (a user name, never a credential).
-        io_running: The IO thread state: ``Yes``, ``No`` or
-            ``Connecting``.
-        sql_running: The applier thread state: ``Yes`` or ``No``.
-        seconds_behind_source: The replication lag in seconds; None
+        channel (str): The replication channel name; empty for the default (unnamed)
+            channel.
+        source_host (str): The replication source's host.
+        source_port (int): The replication source's port.
+        source_user (str): The replication user the IO thread authenticates as (a
+            user name, never a credential).
+        io_running (str): The IO thread state: ``Yes``, ``No`` or ``Connecting``.
+        sql_running (str): The applier thread state: ``Yes`` or ``No``.
+        seconds_behind_source (int | None): The replication lag in seconds; None
             when the applier is stopped or the lag is unknown.
-        last_error: The last replication error text; empty when none.
+        last_error (str): The last replication error text; empty when none.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     channel: str
@@ -1090,10 +1277,13 @@ class MysqlReplicaStatus(TypedDict):
 class MysqlReplication(_MysqlFact):
     """The server's replica channels and their replication state.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1103,15 +1293,24 @@ class MysqlReplication(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlReplicaStatus]
-    ```
+    `list[`[`MysqlReplicaStatus`][reemote.modules.mysql.mysql.MysqlReplicaStatus]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        SHOW REPLICA
+          STATUS (MySQL 8.0.22+; the legacy SHOW SLAVE STATUS spelling is deliberately
+          not targeted) reports one row per configured channel and an EMPTY result on a
+          server that is not a replica, which reads as []. Only the
+          connection/thread/lag/error columns are kept -- the GTID sets and file
+          positions are long opaque strings better read through mysql.sql when needed.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other replication-visibility fact.
@@ -1126,7 +1325,9 @@ class MysqlReplication(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlReplicaStatus]:
-        """Parse SHOW REPLICA STATUS rows into per-channel entries."""
+        """Parse SHOW REPLICA STATUS rows into per-channel entries.
+
+        """
         entries: list[MysqlReplicaStatus] = []
         for row in _parse_rows(output):
             lag = row.get("Seconds_Behind_Source")
@@ -1175,10 +1376,13 @@ class MysqlReplication(_MysqlFact):
 class MysqlStatus(_MysqlFact):
     """The server's global runtime status counters, keyed by counter name.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1188,15 +1392,23 @@ class MysqlStatus(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Values stay TEXT
+          (MySQL reports counters, floats like Ssl_session_cache_hits ratios and even
+          empty values through the same two-column shape); callers coerce the counters
+          they care about. A NULL/empty value reads as the empty string so the mapping
+          is always str -> str.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other runtime-status fact. Values stay
@@ -1209,7 +1421,9 @@ class MysqlStatus(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
-        """Parse SHOW GLOBAL STATUS rows into the name-keyed counter map."""
+        """Parse SHOW GLOBAL STATUS rows into the name-keyed counter map.
+
+        """
         status: dict[str, str] = {}
         for row in _parse_rows(output):
             name = row.get("Variable_name")
@@ -1246,17 +1460,26 @@ class MysqlStatus(_MysqlFact):
 
 
 class MysqlTable(TypedDict):
-    """
+    """``MysqlTable`` response fields.
+
+    Returned by [`MysqlTables`][reemote.modules.mysql.mysql.MysqlTables].
+
     Attributes:
-        name: The table name (unqualified).
-        engine: The storage engine, e.g. ``InnoDB``; None for views.
-        rows: The row-count estimate (InnoDB statistics, not an exact
-            count); 0 when unreported.
-        data_length: The data size in bytes.
-        index_length: The index size in bytes.
-        collation: The table collation, e.g. ``utf8mb4_0900_ai_ci``;
-            None for views.
-        comment: The table comment; empty when none.
+        name (str): The table name (unqualified).
+        engine (str | None): The storage engine, e.g. ``InnoDB``; None for views.
+        rows (int): The row-count estimate (InnoDB statistics, not an exact count);
+            0 when unreported.
+        data_length (int): The data size in bytes.
+        index_length (int): The index size in bytes.
+        collation (str | None): The table collation, e.g. ``utf8mb4_0900_ai_ci``; None for views.
+        comment (str): The table comment; empty when none.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -1271,10 +1494,13 @@ class MysqlTable(TypedDict):
 class MysqlTables(_MysqlFact):
     """One database's tables and their metadata, in name order.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``database`` (``str``), ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``),
+      default ``None``, ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default
+      ``None`` and ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1284,15 +1510,23 @@ class MysqlTables(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    list[MysqlTable]
-    ```
+    `list[`[`MysqlTable`][reemote.modules.mysql.mysql.MysqlTable]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reads
+          information_schema.TABLES filtered to one database and ordered by name so the
+          list is deterministic; TABLE_ROWS is the engine's estimate (exact for MyISAM,
+          approximate for InnoDB). Views appear with None engine/collation, exactly as
+          the view reports them.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other table-level fact. Reads
@@ -1312,7 +1546,9 @@ class MysqlTables(_MysqlFact):
         mysql_database: str | None = None,
         mysql_defaults_file: str | None = None,
     ) -> str:
-        """Shell selecting one database's tables from information_schema."""
+        """Shell selecting one database's tables from information_schema.
+
+        """
         return _mysql_sql(
             "SELECT TABLE_NAME, ENGINE, TABLE_ROWS, DATA_LENGTH, "
             "INDEX_LENGTH, TABLE_COLLATION, TABLE_COMMENT "
@@ -1328,7 +1564,9 @@ class MysqlTables(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[MysqlTable]:
-        """Parse information_schema.TABLES rows into table entries."""
+        """Parse information_schema.TABLES rows into table entries.
+
+        """
         return [
             {
                 "name": row["TABLE_NAME"] or "",
@@ -1392,10 +1630,14 @@ MYSQL_ROLE_GRANT_REGEX = r"^GRANT (`[^`]+`@`[^`]+`(?:,\s*`[^`]+`@`[^`]+`)*) TO "
 class MysqlUserGrants(_MysqlFact):
     """One account's grants, keyed by ``database.table`` target.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``user`` (``str``), ``hostname`` (``str``), default ``'localhost'``, ``mysql_user`` (``str | None``),
+      default ``None``, ``mysql_host`` (``str | None``), default ``None``, ``mysql_port`` (``int | None``), default
+      ``None``, ``mysql_database`` (``str | None``), default ``None`` and ``mysql_defaults_file`` (``str | None``), default
+      ``None`` to ``process``.
 
     **Commands:**
 
@@ -1405,15 +1647,28 @@ class MysqlUserGrants(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    dict[str, list[str]]
-    ```
+    ``dict[str, list[str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        [`mysql.MysqlUserGrants`][reemote.modules.mysql.mysql.MysqlUserGrants]: SHOW GRANTS FOR the account, parsed with the grant regex, ``WITH GRANT OPTION``
+          folded in as a "GRANT OPTION" privilege and MySQL's pre-escaped backslashes
+          collapsed. The ``|| true`` guard is the ignore_errors (SHOW GRANTS errors when the
+          user does not exist, which reads as {}). Two deliberate deviations: the values
+          are SORTED LISTS rather than sets (JSON-printable in the examples,
+          deterministic in reasons), and role-grant lines are additionally captured
+          under their backticked ``role``@``host`` key with the single privilege "ROLE"
+          (the grant regex skips them; mysql.role reads them for membership
+          idempotence).
+
+        Transport uses fact composition over sibling reads. ``parse`` works by matching
+          rows with ``MYSQL_GRANT_REGEX`` and ``MYSQL_ROLE_GRANT_REGEX``, sorting results, deduplicating entries.
     """
 
     # ``mysql.MysqlUserGrants``: SHOW GRANTS FOR the
@@ -1442,7 +1697,9 @@ class MysqlUserGrants(_MysqlFact):
         mysql_database: str | None = None,
         mysql_defaults_file: str | None = None,
     ) -> str:
-        """Shell showing one account's grants, guarded for absent users."""
+        """Shell showing one account's grants, guarded for absent users.
+
+        """
         # The account is interpolated into double quotes raw;
         # embedded double quotes are doubled so the statement survives.
         user = user.replace('"', '""')
@@ -1459,7 +1716,9 @@ class MysqlUserGrants(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, list[str]]:
-        """Parse SHOW GRANTS lines into the target-keyed privilege lists."""
+        """Parse SHOW GRANTS lines into the target-keyed privilege lists.
+
+        """
         grants: dict[str, set[str]] = {}
         for line in output:
             matches = re.match(MYSQL_GRANT_REGEX, line)
@@ -1518,35 +1777,58 @@ class MysqlUserGrants(_MysqlFact):
 
 
 class MysqlUser(TypedDict, total=False):
-    """
+    """``MysqlUser`` response fields.
+
+    Returned by [`MysqlUsers`][reemote.modules.mysql.mysql.MysqlUsers].
+
     Attributes:
-        privileges: The sorted global privileges parsed from the
-            ``*_priv`` columns (which are removed from the entry).
-        plugin: The authentication plugin, e.g.
-            ``caching_sha2_password`` or ``auth_socket``; None when
-            the server reports none.
-        authentication_string: The password hash as stored (never a
-            plaintext password); None when empty.
-        ssl_type: The REQUIRE level: ``ANY`` (SSL), ``X509``,
-            ``SPECIFIED``; None when no TLS is required.
-        ssl_cipher: The required TLS cipher; None when unset.
-        x509_issuer: The required certificate issuer; None when unset.
-        x509_subject: The required certificate subject; None when unset.
-        max_questions: The MAX_QUERIES_PER_HOUR limit; 0 means unlimited.
-        max_updates: The MAX_UPDATES_PER_HOUR limit; 0 means unlimited.
-        max_connections: The MAX_CONNECTIONS_PER_HOUR limit; 0 means
-            unlimited.
-        max_user_connections: The MAX_USER_CONNECTIONS limit; 0 means
-            unlimited.
-        password_expired: Whether the password is expired.
-        is_role: Whether the account is a role rather than a user.
-        account_locked: Whether the account is locked (MySQL 5.7+).
-        default_role: The account's default role (MariaDB); None when
-            unset.
-        max_statement_time: The statement timeout (MariaDB); None when
-            unreported.
-        Password: The legacy password hash column (MariaDB / MySQL
-            5.6); None when empty.
+        privileges (list[str]): The sorted global privileges parsed from the ``*_priv``
+            columns (which are removed from the entry); the key may be omitted when the
+            value is absent.
+        plugin (str | None): The authentication plugin, e.g. ``caching_sha2_password`` or ``auth_socket``;
+            None when the server reports none; the key may be omitted when the value is
+            absent.
+        authentication_string (str | None): The password hash as stored (never a
+            plaintext password); None when empty; the key may be omitted when the value
+            is absent.
+        ssl_type (str | None): The REQUIRE level: ``ANY`` (SSL), ``X509``, ``SPECIFIED``;
+            None when no TLS is required; the key may be omitted when the value is
+            absent.
+        ssl_cipher (str | None): The required TLS cipher; None when unset; the key
+            may be omitted when the value is absent.
+        x509_issuer (str | None): The required certificate issuer; None when unset;
+            the key may be omitted when the value is absent.
+        x509_subject (str | None): The required certificate subject; None when
+            unset; the key may be omitted when the value is absent.
+        max_questions (int | str): The MAX_QUERIES_PER_HOUR limit; 0 means
+            unlimited; the key may be omitted when the value is absent.
+        max_updates (int | str): The MAX_UPDATES_PER_HOUR limit; 0 means unlimited;
+            the key may be omitted when the value is absent.
+        max_connections (int | str): The MAX_CONNECTIONS_PER_HOUR limit; 0 means
+            unlimited; the key may be omitted when the value is absent.
+        max_user_connections (int | str): The MAX_USER_CONNECTIONS limit; 0 means
+            unlimited; the key may be omitted when the value is absent.
+        password_expired (bool): Whether the password is expired; the key may be
+            omitted when the value is absent.
+        is_role (bool): Whether the account is a role rather than a user; the key
+            may be omitted when the value is absent.
+        account_locked (bool): Whether the account is locked (MySQL 5.7+); the key
+            may be omitted when the value is absent.
+        default_role (str | None): The account's default role (MariaDB); None when
+            unset; the key may be omitted when the value is absent.
+        max_statement_time (str | None): The statement timeout (MariaDB); None when
+            unreported; the key may be omitted when the value is absent.
+        Password (str | None): The legacy password hash column (MariaDB / MySQL
+            5.6); None when empty; the key may be omitted when the value is absent.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``privileges``, ``plugin``, ``authentication_string``, ``ssl_type``,
+          ``ssl_cipher``, ``x509_issuer``, ``x509_subject``, ``max_questions``, ``max_updates``, ``max_connections``) are only present
+          when the source output reports them.
     """
 
     privileges: list[str]
@@ -1571,10 +1853,13 @@ class MysqlUser(TypedDict, total=False):
 class MysqlUsers(_MysqlFact):
     """The server's accounts, keyed by ``user@host``.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1584,15 +1869,27 @@ class MysqlUsers(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    dict[str, MysqlUser]
-    ```
+    `dict[str, `[`MysqlUser`][reemote.modules.mysql.mysql.MysqlUser]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        [`mysql.MysqlUsers`][reemote.modules.mysql.mysql.MysqlUsers]: SELECT * over mysql.user, keyed user@host, ``*_priv`` columns folded
+          into the sorted ``privileges`` list, ``max_*`` columns coerced with try_int and
+          password_expired/is_role coerced from Y/N. Rows with an empty Host/User (the
+          anonymous account) are skipped. The column set follows the server
+          version/flavour (the fixture is MariaDB-shaped: Password, max_statement_time),
+          so MysqlUser is a total=False TypedDict and the header-driven parse carries
+          whatever columns the server reports. One extension: MySQL's account_locked
+          column is also coerced from Y/N.
+
+        Transport uses fact composition over sibling reads. ``parse`` works by sorting
+          results.
     """
 
     # ``mysql.MysqlUsers``: SELECT * over mysql.user,
@@ -1610,7 +1907,9 @@ class MysqlUsers(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, MysqlUser]:
-        """Parse mysql.user rows into the user@host-keyed account mapping."""
+        """Parse mysql.user rows into the user@host-keyed account mapping.
+
+        """
         users: dict[str, MysqlUser] = {}
         for row in _parse_rows(output):
             details: dict[str, Any] = dict(row)
@@ -1668,10 +1967,13 @@ class MysqlUsers(_MysqlFact):
 class MysqlVariables(_MysqlFact):
     """The server's global system variables, keyed by variable name.
 
-    A read the server denies the login user (an ``auth_socket`` server
-    admits only root) is re-read elevated with ``sudo`` -- the run-as
-    user and any password come from the inventory ``privilege`` data,
-    never from an operation.
+    A read the server denies the login user (an ``auth_socket`` server admits only root) is
+      re-read elevated with ``sudo`` -- the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
+      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
+      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1681,15 +1983,25 @@ class MysqlVariables(_MysqlFact):
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Values stay
+          TEXT in the server's own rendering (bytes for innodb_buffer_pool_size, ON/OFF
+          for booleans) -- mysql.variable compares against exactly this text, so callers
+          pass "262144" rather than "256K". A NULL/empty value reads as the empty string
+          so the mapping is always str -> str. Session variables are deliberately not
+          exposed: a fresh CLI connection's session IS the global value, so a session
+          fact would only duplicate this one.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # reemote-original: there is no other configuration-visibility fact.
@@ -1705,7 +2017,9 @@ class MysqlVariables(_MysqlFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
-        """Parse SHOW GLOBAL VARIABLES rows into the name-keyed value map."""
+        """Parse SHOW GLOBAL VARIABLES rows into the name-keyed value map.
+
+        """
         variables: dict[str, str] = {}
         for row in _parse_rows(output):
             name = row.get("Variable_name")
@@ -1748,10 +2062,11 @@ class MysqlVariables(_MysqlFact):
 class _MysqlCommand(Command):
     """Shared mysql connection fields for every mysql descriptor.
 
-    ``kw_only`` so concrete descriptors can declare their required
-    operands positionally while the connection tail keeps its defaults.
-    Never exported or rendered; the concrete descriptors beside each
-    operation carry the SQL semantics.
+    ``kw_only`` so concrete descriptors can declare their required operands positionally
+      while the connection tail keeps its defaults. Never exported or rendered; the
+      concrete descriptors beside each operation carry the SQL semantics.
+
+    Dataclass fields: ``mysql_user``, ``mysql_host``, ``mysql_port``, ``mysql_database``, ``mysql_defaults_file``.
     """
 
     mysql_user: str | None = None
@@ -1784,7 +2099,12 @@ class _MysqlCommand(Command):
 
 
 def _account(user: str, hostname: str) -> str:
-    """Render a ``"user"@"hostname"`` account, doubling embedded quotes."""
+    """Render a ``"user"@"hostname"`` account, doubling embedded quotes.
+
+    Args:
+        user (str): The ``user`` parameter.
+        hostname (str): The ``hostname`` parameter.
+    """
     user = user.replace('"', '""')
     hostname = hostname.replace('"', '""')
     return f'"{user}"@"{hostname}"'
@@ -1804,11 +2124,24 @@ async def _privilege_plan(
 ) -> tuple[list[Command], list[str]]:
     """Compute the GRANT/REVOKE descriptors for one account and target.
 
-    The shared idempotence core of ``mysql.privileges`` and the
-    ``privileges`` delegation inside ``mysql.database``/``mysql.user``
-    (the shared privilege-plan core). Sets ``ctx.changed`` when any
-    descriptor is planned; returns the descriptors plus their reasons
-    so the caller can join them into its own ``ctx.reason``.
+    The shared idempotence core of [`mysql.privileges`][reemote.modules.mysql.mysql.privileges] and the ``privileges`` delegation inside
+      [`mysql.database`][reemote.modules.mysql.mysql.database]/[`mysql.user`][reemote.modules.mysql.mysql.user] (the shared privilege-plan core). Sets ``ctx.changed`` when any descriptor
+      is planned; returns the descriptors plus their reasons so the caller can join them
+      into its own ``ctx.reason``.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        user (str): The ``user`` parameter.
+        privileges (str | list[str] | set[str]): The ``privileges`` parameter.
+        user_hostname (str): The ``user_hostname`` parameter.
+        database (str): The ``database`` parameter.
+        table (str): The ``table`` parameter.
+        flush (bool): The ``flush`` parameter.
+        with_grant_option (bool): The ``with_grant_option`` parameter.
+        conn (dict[str, Any]): The ``conn`` parameter.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
     """
     desired = {privileges} if isinstance(privileges, str) else set(privileges)
     if with_grant_option:
@@ -1893,11 +2226,16 @@ async def _privilege_plan(
 class MysqlDatabaseCommand(_MysqlCommand):
     """``mysql -Be 'CREATE/ALTER/DROP DATABASE ...'``: manage one database.
 
-    One present/alter-flagged descriptor for all three directions (the
-    ``PostgresqlDatabaseCommand`` precedent): ``present=False`` renders
-    DROP DATABASE, ``alter=True`` renders ALTER DATABASE with the
-    non-None charset/collation, and the create form renders CREATE
-    DATABASE with the established clause order (COLLATE then CHARSET).
+    One present/alter-flagged descriptor for all three directions (the ``PostgresqlDatabaseCommand``
+      precedent): ``present=False`` renders DROP DATABASE, ``alter=True`` renders ALTER DATABASE with the
+      non-None charset/collation, and the create form renders CREATE DATABASE with the
+      established clause order (COLLATE then CHARSET).
+
+    Yielded by [`database`][reemote.modules.mysql.mysql.database] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``database``, ``present``, ``alter``, ``charset``, ``collate``.
     """
 
     database: str
@@ -1939,41 +2277,43 @@ async def database(
     Args:
         ctx (OpContext): Execution context for the operation.
         database (str): Name of the database to manage.
-        present (bool, optional): Whether the database should exist.
-            Defaults to True.
-        collate (str | None, optional): Default collation; altered on
-            an existing database when it differs. Defaults to None.
-        charset (str | None, optional): Default character set; altered
-            on an existing database when it differs. Defaults to None.
-        user (str | None, optional): MySQL user to grant privileges on
-            this database to. Defaults to None.
-        user_hostname (str, optional): Hostname part of the user to
-            grant to. Defaults to "localhost".
-        user_privileges (str | list[str], optional): Privileges to
-            grant to any specified user. Defaults to "ALL".
-        mysql_user (str | None, optional): User to connect as.
+        present (bool, optional): Whether the database should exist. Defaults to
+            True.
+        collate (str | None, optional): Default collation; altered on an existing
+            database when it differs. Defaults to None.
+        charset (str | None, optional): Default character set; altered on an
+            existing database when it differs. Defaults to None.
+        user (str | None, optional): MySQL user to grant privileges on this database
+            to. Defaults to None.
+        user_hostname (str, optional): Hostname part of the user to grant to.
+            Defaults to 'localhost'.
+        user_privileges (str | list[str], optional): Privileges to grant to any
+            specified user. Defaults to 'ALL'.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file (credentials never come from the operation).
             Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file (credentials never
-            come from the operation). Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL database commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL database commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``MysqlDatabaseCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2007,6 +2347,15 @@ async def database(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlDatabases`][reemote.modules.mysql.mysql.MysqlDatabases].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``MysqlDatabaseCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``mysql.database``, extended: the baseline applies
@@ -2091,13 +2440,17 @@ async def database(
 class MysqlDumpCommand(_MysqlCommand):
     """``sh -c 'mkdir -p <parent> && mysqldump ... > <dest>'``: dump to a file.
 
-    The stateless mutation ``mysql.dump`` yields. ``dest`` is a path on
-    the TARGET host (a shell redirect, not a transfer); to pull the
-    bytes controller-side, follow up with ``files.get``. The parent
-    directory is created when missing, and the redirect is wrapped in
-    ``sh -c`` so the whole write runs elevated under ``sudo sh -c '...'``
-    -- a bare ``sudo mysqldump > /var/backups/...`` would open the
-    redirect as the login user (the GpgExportCommand precedent).
+    The stateless mutation [`mysql.dump`][reemote.modules.mysql.mysql.dump] yields. ``dest`` is a path on the TARGET host (a
+      shell redirect, not a transfer); to pull the bytes controller-side, follow up with
+      [`files.get`][reemote.modules.files.files.get]. The parent directory is created when missing, and the redirect is wrapped
+      in ``sh -c`` so the whole write runs elevated under ``sudo sh -c '...'`` -- a bare ``sudo mysqldump > /var/backups/...`` would
+      open the redirect as the login user (the GpgExportCommand precedent).
+
+    Yielded by [`dump`][reemote.modules.mysql.mysql.dump] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``.
     """
 
     dest: str
@@ -2125,31 +2478,27 @@ async def dump(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        dest (str): Path on the target host to dump the SQL to; its
-            parent directory is created when missing.
-        database (str | None, optional): Name of the database to dump.
-            Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
-            Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        dest (str): Path on the target host to dump the SQL to; its parent directory
+            is created when missing.
+        database (str | None, optional): Name of the database to dump. Defaults to
+            None.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The mysqldump command, always (the operation is
-            stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The mysqldump command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``MysqlDumpCommand``.
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2172,6 +2521,12 @@ async def dump(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``MysqlDumpCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``mysql.dump``: non-idempotent, always yields
@@ -2200,11 +2555,16 @@ async def dump(
 class MysqlIndexCommand(_MysqlCommand):
     """``mysql -Be 'CREATE/DROP INDEX ...'``: manage one index.
 
-    The create form renders CREATE [UNIQUE|FULLTEXT|SPATIAL] INDEX with
-    the optional USING BTREE/HASH method and the column list;
-    ``present=False`` renders DROP INDEX ... ON the qualified table.
-    Column entries render verbatim inside the parentheses so
-    expressions (``(lower(email))`` functional indexes) work.
+    The create form renders CREATE [UNIQUE|FULLTEXT|SPATIAL] INDEX with the optional
+      USING BTREE/HASH method and the column list; ``present=False`` renders DROP INDEX ... ON the
+      qualified table. Column entries render verbatim inside the parentheses so
+      expressions (``(lower(email))`` functional indexes) work.
+
+    Yielded by [`index`][reemote.modules.mysql.mysql.index] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``database``, ``table``, ``index``, ``columns``, ``unique``, ``index_type``, ``present``.
     """
 
     database: str
@@ -2255,37 +2615,39 @@ async def index(
         database (str): Database holding the table.
         table (str): Table to index.
         index (str): Name of the index to manage.
-        columns (list[str] | None, optional): Column names or
-            parenthesized expressions to index, in key order; required
-            when present is True. Defaults to None.
-        unique (bool, optional): Create a UNIQUE index. Defaults to
-            False.
-        index_type (str, optional): Index method: BTREE, HASH, FULLTEXT
-            or SPATIAL. Defaults to "BTREE".
-        present (bool, optional): Whether the index should exist.
-            Defaults to True.
-        mysql_user (str | None, optional): User to connect as.
+        columns (list[str] | None, optional): Column names or parenthesized
+            expressions to index, in key order; required when present is True. Defaults
+            to None.
+        unique (bool, optional): Create a UNIQUE index. Defaults to False.
+        index_type (str, optional): Index method: BTREE, HASH, FULLTEXT or SPATIAL.
+            Defaults to 'BTREE'.
+        present (bool, optional): Whether the index should exist. Defaults to True.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL index commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL index commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``MysqlIndexCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2323,6 +2685,15 @@ async def index(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlIndexes`][reemote.modules.mysql.mysql.MysqlIndexes].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``MysqlIndexCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other index operation), the
@@ -2398,9 +2769,15 @@ async def index(
 class MysqlKillCommand(_MysqlCommand):
     """``mysql -Be 'KILL [QUERY] <id>'``: terminate a connection or query.
 
-    The stateless mutation ``mysql.kill`` yields. ``query_only=True``
-    renders KILL QUERY (abort the running statement, keep the
-    connection); otherwise KILL closes the connection itself.
+    The stateless mutation [`mysql.kill`][reemote.modules.mysql.mysql.kill] yields. ``query_only=True`` renders KILL QUERY (abort the
+      running statement, keep the connection); otherwise KILL closes the connection
+      itself.
+
+    Yielded by [`kill`][reemote.modules.mysql.mysql.kill] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``process_id``, ``query_only``.
     """
 
     process_id: int
@@ -2426,33 +2803,29 @@ async def kill(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        process_id (int): The connection (thread) ID to kill, as
-            reported by MysqlConnections.
-        query_only (bool, optional): Abort only the running statement
-            (KILL QUERY), keeping the connection open. Defaults to
-            False.
-        mysql_user (str | None, optional): User to connect as.
+        process_id (int): The connection (thread) ID to kill, as reported by
+            MysqlConnections.
+        query_only (bool, optional): Abort only the running statement (KILL QUERY),
+            keeping the connection open. Defaults to False.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The KILL command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The KILL command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``MysqlKillCommand``.
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2473,6 +2846,12 @@ async def kill(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``MysqlKillCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other kill operation), the server.kill
@@ -2501,12 +2880,17 @@ async def kill(
 class MysqlLoadCommand(_MysqlCommand):
     """``sh -c 'mysql ... < <src>'``: load a host-side SQL file.
 
-    The stateless mutation ``mysql.load`` yields. ``src`` is a path on
-    the TARGET host (a shell redirect, not a transfer); to load
-    controller-side bytes, spool them with ``files.put`` first. The
-    ``<`` redirect is wrapped in ``sh -c`` so the read runs elevated
-    under ``sudo sh -c '...'`` even for a root-only dump file (the
-    IptablesRestoreCommand precedent).
+    The stateless mutation [`mysql.load`][reemote.modules.mysql.mysql.load] yields. ``src`` is a path on the TARGET host (a
+      shell redirect, not a transfer); to load controller-side bytes, spool them with
+      [`files.put`][reemote.modules.files.files.put] first. The ``<`` redirect is wrapped in ``sh -c`` so the read runs
+      elevated under ``sudo sh -c '...'`` even for a root-only dump file (the IptablesRestoreCommand
+      precedent).
+
+    Yielded by [`load`][reemote.modules.mysql.mysql.load] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``.
     """
 
     src: str
@@ -2531,28 +2915,25 @@ async def load(
     Args:
         ctx (OpContext): Execution context for the operation.
         src (str): Path on the target host to read the SQL from.
-        database (str | None, optional): Name of the database to
-            import into. Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
+        database (str | None, optional): Name of the database to import into.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The load command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The load command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``MysqlLoadCommand``.
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2575,6 +2956,12 @@ async def load(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``MysqlLoadCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``mysql.load``: non-idempotent, always yields
@@ -2601,9 +2988,14 @@ async def load(
 class MysqlOptimizeCommand(_MysqlCommand):
     """``mysql -Be 'OPTIMIZE/ANALYZE/CHECK/REPAIR TABLE ...'``: maintenance.
 
-    The stateless mutation ``mysql.optimize`` yields: one statement
-    over the comma-separated qualified table list, in the caller's
-    order.
+    The stateless mutation [`mysql.optimize`][reemote.modules.mysql.mysql.optimize] yields: one statement over the comma-separated
+      qualified table list, in the caller's order.
+
+    Yielded by [`optimize`][reemote.modules.mysql.mysql.optimize] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``database``, ``tables``, ``action``.
     """
 
     database: str
@@ -2636,31 +3028,30 @@ async def optimize(
         ctx (OpContext): Execution context for the operation.
         database (str): Database holding the tables.
         tables (list[str]): Table names to maintain, in one statement.
-        action (str, optional): Maintenance verb: optimize, analyze,
-            check or repair. Defaults to "optimize".
-        mysql_user (str | None, optional): User to connect as.
+        action (str, optional): Maintenance verb: optimize, analyze, check or
+            repair. Defaults to 'optimize'.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The maintenance command, always (the operation is
-            stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The maintenance command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``MysqlOptimizeCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2683,6 +3074,12 @@ async def optimize(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``MysqlOptimizeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other maintenance operation).
@@ -2717,8 +3114,14 @@ async def optimize(
 class MysqlPluginCommand(_MysqlCommand):
     """``mysql -Be 'INSTALL/UNINSTALL PLUGIN ...'``: manage one plugin.
 
-    ``present=True`` renders INSTALL PLUGIN <name> SONAME '<library>';
-    ``present=False`` renders UNINSTALL PLUGIN <name>.
+    ``present=True`` renders INSTALL PLUGIN <name> SONAME '<library>'; ``present=False`` renders
+      UNINSTALL PLUGIN <name>.
+
+    Yielded by [`plugin`][reemote.modules.mysql.mysql.plugin] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``plugin``, ``soname``, ``present``.
     """
 
     plugin: str
@@ -2750,35 +3153,37 @@ async def plugin(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        plugin (str): Name of the plugin to manage, e.g.
-            ``validate_password``.
-        present (bool, optional): Whether the plugin should be
-            installed. Defaults to True.
-        soname (str | None, optional): Shared-library file name the
-            plugin loads from, e.g. ``validate_password.so``; required
-            when present is True. Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
+        plugin (str): Name of the plugin to manage, e.g. ``validate_password``.
+        present (bool, optional): Whether the plugin should be installed. Defaults
+            to True.
+        soname (str | None, optional): Shared-library file name the plugin loads
+            from, e.g. ``validate_password.so``; required when present is True. Defaults to None.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL plugin commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL plugin commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``MysqlPluginCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2800,6 +3205,15 @@ async def plugin(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlPlugins`][reemote.modules.mysql.mysql.MysqlPlugins].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``MysqlPluginCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other plugin operation). Idempotent
@@ -2856,10 +3270,13 @@ async def plugin(
 class MysqlPrivilegesCommand(_MysqlCommand):
     """``mysql -Be 'GRANT/REVOKE ... ON db.table TO/FROM ...'``.
 
-    One privilege statement: the sorted privilege list, the already
-    quoted ``database``/``table`` target (``*`` passes through bare)
-    and the account; ``with_statement`` appends a WITH clause (the
-    GRANT OPTION special case).
+    One privilege statement: the sorted privilege list, the already quoted
+      ``database``/``table`` target (``*`` passes through bare) and the account; ``with_statement``
+      appends a WITH clause (the GRANT OPTION special case).
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``privileges``, ``database``, ``table``, ``user``, ``user_hostname``, ``with_statement``.
     """
 
     action: str
@@ -2903,42 +3320,35 @@ async def privileges(
     Args:
         ctx (OpContext): Execution context for the operation.
         user (str): Name of the user to manage privileges for.
-        privileges (str | list[str] | set[str]): The exact privileges
-            the user should have on the target; anything else currently
-            granted on it is revoked.
-        user_hostname (str, optional): Hostname part of the user.
-            Defaults to "localhost".
-        database (str, optional): Database to scope the privileges to;
-            all databases when "*". Defaults to "*".
-        table (str, optional): Table to scope the privileges to; all
-            tables when "*" (a named table requires a named database).
-            Defaults to "*".
-        flush (bool, optional): Follow any change with FLUSH
-            PRIVILEGES. Defaults to True.
-        with_grant_option (bool, optional): Include GRANT OPTION in
-            the desired privileges. Defaults to False.
-        mysql_user (str | None, optional): User to connect as.
+        privileges (str | list[str] | set[str]): The exact privileges the user
+            should have on the target; anything else currently granted on it is revoked.
+        user_hostname (str, optional): Hostname part of the user. Defaults to
+            'localhost'.
+        database (str, optional): Database to scope the privileges to; all databases
+            when "*". Defaults to '*'.
+        table (str, optional): Table to scope the privileges to; all tables when "*"
+            (a named table requires a named database). Defaults to '*'.
+        flush (bool, optional): Follow any change with FLUSH PRIVILEGES. Defaults to
+            True.
+        with_grant_option (bool, optional): Include GRANT OPTION in the desired
+            privileges. Defaults to False.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL privilege commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandError, HostConnectionError, OperationError, PrivilegeError
-    ```
+    Generated MySQL privilege commands.
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -2974,6 +3384,11 @@ async def privileges(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # ``mysql.privileges``: the desired set is diffed
@@ -3013,9 +3428,15 @@ async def privileges(
 class MysqlReplicaCommand(_MysqlCommand):
     """``mysql -Be 'START/STOP/RESET REPLICA ...'``: replication control.
 
-    ``reset=True`` renders the two-statement STOP REPLICA; RESET
-    REPLICA ALL form (channel-independent); otherwise START/STOP
-    REPLICA with the optional FOR CHANNEL clause.
+    ``reset=True`` renders the two-statement STOP REPLICA; RESET REPLICA ALL form
+      (channel-independent); otherwise START/STOP REPLICA with the optional FOR CHANNEL
+      clause.
+
+    Yielded by [`replica`][reemote.modules.mysql.mysql.replica] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``running``, ``reset``, ``channel``.
     """
 
     running: bool = True
@@ -3048,36 +3469,38 @@ async def replica(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        running (bool, optional): Whether the replica threads should
-            be running. Defaults to True.
-        reset (bool, optional): Stop replication and discard ALL
-            channel configuration (RESET REPLICA ALL), always yielded;
-            overrides running and channel. Defaults to False.
-        channel (str | None, optional): The replication channel to
-            address; the default (unnamed) channel when None.
+        running (bool, optional): Whether the replica threads should be running.
+            Defaults to True.
+        reset (bool, optional): Stop replication and discard ALL channel
+            configuration (RESET REPLICA ALL), always yielded; overrides running and
+            channel. Defaults to False.
+        channel (str | None, optional): The replication channel to address; the
+            default (unnamed) channel when None. Defaults to None.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
-            Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL replication commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL replication commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``MysqlReplicaCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -3105,6 +3528,17 @@ async def replica(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlReplication`][reemote.modules.mysql.mysql.MysqlReplication].
+        Early-return gates skip yielding when ``reset`` or ``threads_running`` or ``threads_stopped`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``mysql replication will be stopped and reset``; ``mysql replica threads are already running``;
+          ``mysql replica threads will be started``), and ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``MysqlReplicaCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other replication operation), scoped
@@ -3169,9 +3603,15 @@ async def replica(
 class MysqlRoleCommand(_MysqlCommand):
     """``mysql -Be 'CREATE/DROP ROLE ...'`` or ``'GRANT/REVOKE role ...'``.
 
-    Without ``member`` the descriptor manages the role account itself
-    (CREATE/DROP ROLE); with ``member`` it grants/revokes the role
-    to/from that account (``member_present`` picks the direction).
+    Without ``member`` the descriptor manages the role account itself (CREATE/DROP ROLE);
+      with ``member`` it grants/revokes the role to/from that account (``member_present`` picks the
+      direction).
+
+    Yielded by [`role`][reemote.modules.mysql.mysql.role] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``role``, ``role_hostname``, ``present``, ``member``, ``member_hostname``, ``member_present``.
     """
 
     role: str
@@ -3210,37 +3650,38 @@ async def role(
     Args:
         ctx (OpContext): Execution context for the operation.
         role (str): Name of the role to manage (MySQL 8.0+).
-        present (bool, optional): Whether the role should exist;
-            dropping a role revokes all its memberships server-side.
-            Defaults to True.
-        role_hostname (str, optional): Hostname part of the role
-            account. Defaults to "%".
-        members (list[str] | None, optional): Accounts the role should
-            be granted to, each as ``user@host``; memberships are only
-            added, never revoked (list every member the role should
-            keep). Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
+        present (bool, optional): Whether the role should exist; dropping a role
+            revokes all its memberships server-side. Defaults to True.
+        role_hostname (str, optional): Hostname part of the role account. Defaults
+            to '%'.
+        members (list[str] | None, optional): Accounts the role should be granted
+            to, each as ``user@host``; memberships are only added, never revoked (list every
+            member the role should keep). Defaults to None.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL role commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL role commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``MysqlRoleCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -3262,6 +3703,15 @@ async def role(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlUsers`][reemote.modules.mysql.mysql.MysqlUsers], [`MysqlUserGrants`][reemote.modules.mysql.mysql.MysqlUserGrants].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``MysqlRoleCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other role operation). Existence is
@@ -3340,8 +3790,14 @@ async def role(
 class MysqlSqlCommand(_MysqlCommand):
     """``mysql -Be '<sql>'``: run arbitrary SQL statement(s).
 
-    The stateless mutation ``mysql.sql`` yields, also reused by
-    ``mysql.privileges`` for its FLUSH PRIVILEGES follow-up.
+    The stateless mutation [`mysql.sql`][reemote.modules.mysql.mysql.sql] yields, also reused by [`mysql.privileges`][reemote.modules.mysql.mysql.privileges] for its FLUSH
+      PRIVILEGES follow-up.
+
+    Yielded by [`sql`][reemote.modules.mysql.mysql.sql] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``sql``.
     """
 
     sql: str
@@ -3365,28 +3821,25 @@ async def sql(
     Args:
         ctx (OpContext): Execution context for the operation.
         sql (str): SQL command(s) to execute.
-        database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
+        database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The SQL command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The SQL command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``MysqlSqlCommand``.
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -3407,6 +3860,14 @@ async def sql(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``mysql SQL will be executed``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``MysqlSqlCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``mysql.sql``: non-idempotent, always yields
@@ -3432,9 +3893,16 @@ async def sql(
 class MysqlTableCommand(_MysqlCommand):
     """``mysql -Be 'CREATE/DROP TABLE ...'``: manage one table.
 
-    The create form renders CREATE TABLE with the verbatim column
-    definition list and the optional ENGINE / DEFAULT CHARSET /
-    COLLATE / COMMENT clauses; ``present=False`` renders DROP TABLE.
+    The create form renders CREATE TABLE with the verbatim column definition list and
+      the optional ENGINE / DEFAULT CHARSET / COLLATE / COMMENT clauses; ``present=False`` renders
+      DROP TABLE.
+
+    Yielded by [`table`][reemote.modules.mysql.mysql.table] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``database``, ``table``, ``columns``, ``engine``, ``charset``, ``collate``, ``comment``,
+      ``present``.
     """
 
     database: str
@@ -3485,42 +3953,42 @@ async def table(
         ctx (OpContext): Execution context for the operation.
         database (str): Database to create the table in.
         table (str): Name of the table to manage.
-        present (bool, optional): Whether the table should exist.
-            Defaults to True.
-        columns (list[str] | None, optional): Column (and constraint)
-            definitions as SQL text, e.g. ``id INT PRIMARY KEY
-            AUTO_INCREMENT``; required when present is True.
+        present (bool, optional): Whether the table should exist. Defaults to True.
+        columns (list[str] | None, optional): Column (and constraint) definitions as
+            SQL text, e.g. ``id INT PRIMARY KEY AUTO_INCREMENT``; required when present is True. Defaults to None.
+        engine (str | None, optional): Storage engine, e.g. InnoDB; creation-only.
             Defaults to None.
-        engine (str | None, optional): Storage engine, e.g. InnoDB;
-            creation-only. Defaults to None.
-        charset (str | None, optional): Default character set;
-            creation-only. Defaults to None.
-        collate (str | None, optional): Default collation;
-            creation-only. Defaults to None.
-        comment (str | None, optional): Table comment; creation-only.
+        charset (str | None, optional): Default character set; creation-only.
             Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
+        collate (str | None, optional): Default collation; creation-only. Defaults
+            to None.
+        comment (str | None, optional): Table comment; creation-only. Defaults to
+            None.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL table commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL table commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``MysqlTableCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -3551,6 +4019,15 @@ async def table(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlTables`][reemote.modules.mysql.mysql.MysqlTables].
+        Early-return gates skip yielding when ``not present`` or ``exists`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``MysqlTableCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other table operation). Idempotent
@@ -3611,12 +4088,18 @@ async def table(
 class MysqlUserCommand(_MysqlCommand):
     """``mysql -Be 'CREATE/ALTER/DROP USER ...'``: manage one account.
 
-    One present/alter-flagged descriptor for all three directions:
-    ``present=False`` renders DROP USER, ``alter=True`` renders ALTER
-    USER with only the changed clauses, and the create form renders
-    CREATE USER with the clause order IDENTIFIED WITH, REQUIRE, WITH
-    resource limits (the established order, with IDENTIFIED BY replaced by
-    the passwordless IDENTIFIED WITH plugin form).
+    One present/alter-flagged descriptor for all three directions: ``present=False`` renders
+      DROP USER, ``alter=True`` renders ALTER USER with only the changed clauses, and the
+      create form renders CREATE USER with the clause order IDENTIFIED WITH, REQUIRE,
+      WITH resource limits (the established order, with IDENTIFIED BY replaced by the
+      passwordless IDENTIFIED WITH plugin form).
+
+    Yielded by [`user`][reemote.modules.mysql.mysql.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``user_hostname``, ``present``, ``alter``, ``auth_plugin``, ``require``, ``require_cipher``,
+      ``require_issuer``, ``require_subject``, ``max_connections``, ``max_queries_per_hour``, ``max_updates_per_hour``, ``max_connections_per_hour``.
     """
 
     user: str
@@ -3699,57 +4182,55 @@ async def user(
     Args:
         ctx (OpContext): Execution context for the operation.
         user (str): Name of the user to manage.
-        present (bool, optional): Whether the user should exist.
-            Defaults to True.
-        user_hostname (str, optional): Hostname part of the account;
-            changing it addresses a different user@host account.
-            Defaults to "localhost".
-        auth_plugin (str | None, optional): Authentication plugin,
-            e.g. ``auth_socket``; applied at creation and altered on an
-            existing account when it differs. Replaces the
-            password option (the credentials decision). Defaults to
-            None.
-        privileges (str | list[str] | None, optional): Global
-            privileges the user should have, delegated to the
-            mysql.privileges core. Defaults to None.
-        require (str | None, optional): TLS requirement: "SSL" or
-            "X509". Defaults to None.
-        require_cipher (str | None, optional): Required TLS cipher
-            (X509 only). Defaults to None.
-        require_issuer (str | None, optional): Required certificate
-            issuer (X509 only). Defaults to None.
-        require_subject (str | None, optional): Required certificate
-            subject (X509 only). Defaults to None.
-        max_connections (int | None, optional): MAX_USER_CONNECTIONS
+        present (bool, optional): Whether the user should exist. Defaults to True.
+        user_hostname (str, optional): Hostname part of the account; changing it
+            addresses a different user@host account. Defaults to 'localhost'.
+        auth_plugin (str | None, optional): Authentication plugin, e.g. ``auth_socket``;
+            applied at creation and altered on an existing account when it differs.
+            Replaces the password option (the credentials decision). Defaults to None.
+        privileges (str | list[str] | None, optional): Global privileges the user
+            should have, delegated to the mysql.privileges core. Defaults to None.
+        require (str | None, optional): TLS requirement: "SSL" or "X509". Defaults
+            to None.
+        require_cipher (str | None, optional): Required TLS cipher (X509 only).
+            Defaults to None.
+        require_issuer (str | None, optional): Required certificate issuer (X509
+            only). Defaults to None.
+        require_subject (str | None, optional): Required certificate subject (X509
+            only). Defaults to None.
+        max_connections (int | None, optional): MAX_USER_CONNECTIONS limit. Defaults
+            to None.
+        max_queries_per_hour (int | None, optional): MAX_QUERIES_PER_HOUR limit.
+            Defaults to None.
+        max_updates_per_hour (int | None, optional): MAX_UPDATES_PER_HOUR limit.
+            Defaults to None.
+        max_connections_per_hour (int | None, optional): MAX_CONNECTIONS_PER_HOUR
             limit. Defaults to None.
-        max_queries_per_hour (int | None, optional):
-            MAX_QUERIES_PER_HOUR limit. Defaults to None.
-        max_updates_per_hour (int | None, optional):
-            MAX_UPDATES_PER_HOUR limit. Defaults to None.
-        max_connections_per_hour (int | None, optional):
-            MAX_CONNECTIONS_PER_HOUR limit. Defaults to None.
-        mysql_user (str | None, optional): User to connect as.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL user commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL user commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``MysqlUserCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -3785,6 +4266,15 @@ async def user(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlUsers`][reemote.modules.mysql.mysql.MysqlUsers].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``MysqlUserCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``mysql.user``, minus the credential: the baseline
@@ -3953,10 +4443,15 @@ async def user(
 class MysqlVariableCommand(_MysqlCommand):
     """``mysql -Be 'SET GLOBAL/PERSIST ...'`` or ``'RESET PERSIST ...'``.
 
-    ``present=True`` renders SET GLOBAL (or SET PERSIST when ``persist``
-    is set) with a bare numeric value or a quoted literal;
-    ``present=False`` renders RESET PERSIST, removing the persisted
-    override from mysqld-auto.cnf.
+    ``present=True`` renders SET GLOBAL (or SET PERSIST when ``persist`` is set) with a bare
+      numeric value or a quoted literal; ``present=False`` renders RESET PERSIST, removing the
+      persisted override from mysqld-auto.cnf.
+
+    Yielded by [`variable`][reemote.modules.mysql.mysql.variable] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``name``, ``value``, ``persist``, ``present``.
     """
 
     name: str
@@ -3992,38 +4487,38 @@ async def variable(
     Args:
         ctx (OpContext): Execution context for the operation.
         variable (str): The system variable name, e.g. ``max_connections``.
-        value (str | int | None, optional): The desired value in the
-            server's own text rendering; required when present is True.
+        value (str | int | None, optional): The desired value in the server's own
+            text rendering; required when present is True. Defaults to None.
+        present (bool, optional): Set the value when True; remove the persisted
+            override (RESET PERSIST) when False. Defaults to True.
+        persist (bool, optional): Use SET PERSIST (MySQL 8.0+), which applies at
+            runtime AND survives restarts via mysqld-auto.cnf, instead of the
+            runtime-only SET GLOBAL. Defaults to False.
+        mysql_user (str | None, optional): User to connect as. Defaults to None.
+        mysql_host (str | None, optional): Server host to connect to. Defaults to
+            None.
+        mysql_port (int | None, optional): Server port to connect to. Defaults to
+            None.
+        mysql_database (str | None, optional): Database to open the connection with.
             Defaults to None.
-        present (bool, optional): Set the value when True; remove the
-            persisted override (RESET PERSIST) when False. Defaults
-            to True.
-        persist (bool, optional): Use SET PERSIST (MySQL 8.0+), which
-            applies at runtime AND survives restarts via
-            mysqld-auto.cnf, instead of the runtime-only SET GLOBAL.
-            Defaults to False.
-        mysql_user (str | None, optional): User to connect as.
-            Defaults to None.
-        mysql_host (str | None, optional): Server host to connect to.
-            Defaults to None.
-        mysql_port (int | None, optional): Server port to connect to.
-            Defaults to None.
-        mysql_database (str | None, optional): Database to open the
-            connection with. Defaults to None.
-        mysql_defaults_file (str | None, optional): Host-side option
-            file rendered as --defaults-extra-file. Defaults to None.
+        mysql_defaults_file (str | None, optional): Host-side option file rendered
+            as --defaults-extra-file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated MySQL variable commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated MySQL variable commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``MysqlVariableCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, mysql
 
@@ -4055,6 +4550,15 @@ async def variable(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`MysqlVariables`][reemote.modules.mysql.mysql.MysqlVariables].
+        Early-return gates skip yielding when ``not present`` or ``variables[variable] == text`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``MysqlVariableCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # reemote-original (there is no other configuration operation), the

@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline fact, operation, descriptor and simulation tests for sysctl_d."""
+"""Simulation seams, private probe/descriptor contracts and run convergence for sysctl_d.
+
+The YAML fixtures under ``tests/fixtures/modules/sysctl_d/`` cover fact command
+rendering and parsing, operation branches, exact reasons and elevation. These
+pytests keep what the fixture harness cannot model: ``SimulatedHost`` seams and
+``send_command`` mutators, ``gather_fact`` fan-out, the private ``_BusyboxSysctl``
+probe and ``_SysctlDropInContent`` raw fact, descriptor structure/hashability,
+unknown ``**kwargs`` absorption and multi-step ``run`` convergence.
+"""
 
 import shlex
 
@@ -12,7 +20,6 @@ from reemote import (
     Host,
     OpContext,
     SysctlDFileInstallCommand,
-    SysctlDFileRemoveCommand,
     SysctlDFileUploadCommand,
     SysctlDReloadCommand,
     SysctlDropInConfig,
@@ -26,10 +33,8 @@ from reemote import (
 )
 from reemote.drivers import command_shell, gather_fact, send_command
 from reemote.modules.sysctl_d.sysctl_d import (
-    _BUSYBOX_SYSTEM_RELOAD,
     _SYSTEM_RELOAD_DIRECTORIES,
     _BusyboxSysctl,
-    _spool_path,
     _SysctlDropInContent,
 )
 from tests.simulated_host import SimulatedHost
@@ -77,60 +82,6 @@ async def materialize(host, request):
 # --- Facts -------------------------------------------------------------------
 
 
-def test_drop_in_files_parsing_and_command_quoting():
-    assert SysctlDropInFiles.parse(["/b.conf", "", "/a.conf"]) == [
-        "/a.conf",
-        "/b.conf",
-    ]
-    command = SysctlDropInFiles.command("/etc/sysctl.d/my dir")
-    assert shlex.quote("/etc/sysctl.d/my dir") + "/*.conf" in command
-
-
-def test_drop_in_config_parser_preserves_inline_comment_characters():
-    output = [
-        "# comment",
-        "; comment",
-        "vm.swappiness = 10",
-        "net.ipv4.ip_forward=1",
-        "kernel.core_pattern = |/usr/bin/core %p # literal",
-        "vm.swappiness = 20",
-        "= invalid",
-        "not an assignment",
-    ]
-    assert SysctlDropInConfig.parse(output) == {
-        "vm.swappiness": "20",
-        "net.ipv4.ip_forward": "1",
-        "kernel.core_pattern": "|/usr/bin/core %p # literal",
-    }
-    assert SysctlDropInConfig.parse([]) == {}
-
-
-def test_effective_parser_keeps_strings_and_skips_malformed_rows():
-    assert SysctlEffective.parse(
-        ["vm.swappiness = 10", "kernel.pid_max = 4194304", "bad", "x = "]
-    ) == {"vm.swappiness": "10", "kernel.pid_max": "4194304", "x": ""}
-
-
-async def test_facts_real_transport():
-    host = CannedShellHost(
-        {
-            SysctlDropInFiles.command(): "/etc/sysctl.d/50-a.conf\n",
-            SysctlDropInConfig.command(PATH): (
-                "#reemote-sysctl-d-content\nvm.swappiness = 10\n"
-            ),
-            SysctlEffective.COMMAND: "vm.swappiness = 10\n",
-        }
-    )
-    assert await SysctlDropInFiles.process(host) == ["/etc/sysctl.d/50-a.conf"]
-    assert await SysctlDropInConfig.process(host, PATH) == {"vm.swappiness": "10"}
-    assert await SysctlEffective.process(host) == {"vm.swappiness": "10"}
-    assert host.shells == [
-        SysctlDropInFiles.command(),
-        SysctlDropInConfig.command(PATH),
-        SysctlEffective.COMMAND,
-    ]
-
-
 async def test_fact_simulation_seams_are_filtered_and_copied():
     host = SimulatedHost(
         name="node",
@@ -160,18 +111,6 @@ async def test_private_raw_fact_distinguishes_empty_and_absent():
     )
     assert await _SysctlDropInContent.process(host, PATH) == ""
     assert await _SysctlDropInContent.process(host, "/missing.conf") is None
-
-
-async def test_unreadable_config_retries_elevated_without_losing_content():
-    command = _SysctlDropInContent.command(PATH)
-    host = CannedShellHost(
-        {command: "#reemote-sysctl-d-content\n#reemote-sysctl-d-unreadable\n"}
-    )
-    host.privileged_outputs[command] = (
-        "#reemote-sysctl-d-content\n# keep\nvm.swappiness = 10\n"
-    )
-    assert await SysctlDropInConfig.process(host, PATH) == {"vm.swappiness": "10"}
-    assert host.privileged_shells == [command]
 
 
 async def test_unreadable_raw_content_retries_elevated():
@@ -259,30 +198,11 @@ def test_busybox_reload_walks_the_documented_precedence_with_load_only():
     assert SysctlDReloadCommand(PATH, busybox=True).shell() == f"sysctl -p {PATH}"
 
 
-def test_reload_and_remove_descriptors_quote_paths_and_elevate():
-    assert SysctlDReloadCommand().shell() == "sysctl --system"
-    reload_cmd = SysctlDReloadCommand("/etc/sysctl.d/my file.conf")
-    assert reload_cmd.shell() == "sysctl -p '/etc/sysctl.d/my file.conf'"
-    assert command_shell(reload_cmd, sudo=True) == f"sudo {reload_cmd.shell()}"
-    remove_cmd = SysctlDFileRemoveCommand("/etc/sysctl.d/my file.conf")
-    assert remove_cmd.shell() == "rm -f '/etc/sysctl.d/my file.conf'"
-
-
 def test_upload_is_hashable_non_shell_and_copies_bytes():
     cmd = SysctlDFileUploadCommand("a.b = 1\n", "/tmp/spool file")
     assert not hasattr(cmd, "shell")
     assert command_shell(cmd) == str(cmd)
     assert hash(cmd) == hash(SysctlDFileUploadCommand("a.b = 1\n", "/tmp/spool file"))
-
-
-def test_install_wraps_complete_chain_and_quotes_every_path():
-    spool = _spool_path(PATH)
-    cmd = SysctlDFileInstallCommand(spool, PATH, "0600", "/etc/sysctl.d")
-    inner = shlex.split(cmd.shell())[2]
-    assert "mkdir -p /etc/sysctl.d /etc/sysctl.d" in inner
-    assert f"cp {spool} {PATH}" in inner
-    assert f"chmod 0600 {PATH}" in inner
-    assert command_shell(cmd, sudo=True) == f"sudo {cmd.shell()}"
 
 
 async def test_upload_transfer_creates_parent_and_uploads_content():
@@ -326,143 +246,15 @@ async def test_file_writes_deterministic_content_then_converges():
     assert commands2 == []
 
 
-async def test_file_semantic_match_ignores_order_and_comments():
-    host = SimulatedHost(
-        name="node",
-        remote_files={PATH: b"# custom\nnet.ipv4.ip_forward = 1\nvm.swappiness=10\n"},
-    )
-    ctx, commands = await materialize(
-        host, op(sysctl_d.file, path=PATH, settings=(("vm.swappiness", 10),))
-    )
-    assert ctx.changed  # the unmanaged ip_forward key is removed
-    assert commands[0].content.endswith("vm.swappiness = 10\n")
-    assert "ip_forward" not in commands[0].content
-    for command in commands:
-        await send_command(host, command)
-    ctx, commands = await materialize(
-        host, op(sysctl_d.file, path=PATH, settings=(("vm.swappiness", 10),))
-    )
-    assert not ctx.changed and commands == []
-
-
-async def test_file_empty_settings_and_apply_false():
+async def test_file_absorbs_unknown_kwargs():
     host = SimulatedHost(name="node")
     request = op(sysctl_d.file, path=PATH, apply=False, mode="0600", unknown_option=True)
     ctx, commands = await materialize(host, request)
     assert ctx.changed
-    assert len(commands) == 2
-    assert commands[0].content == "# Managed by reemote\n"
-    for command in commands:
-        await send_command(host, command)
-    assert host.file_stats[PATH]["mode"] == 0o600
-    assert (await materialize(host, request))[1] == []
-
-
-async def test_file_removes_an_existing_empty_file_and_reloads_system():
-    host = SimulatedHost(name="node", remote_files={PATH: b""})
-    ctx, commands = await materialize(host, op(sysctl_d.file, path=PATH, present=False))
-    assert ctx.changed
-    assert [type(cmd) for cmd in commands] == [SysctlDFileRemoveCommand, SysctlDReloadCommand]
-    assert commands[1].path is None
-    for command in commands:
-        await send_command(host, command)
-    assert PATH not in host.remote_files
-    assert (await materialize(host, op(sysctl_d.file, path=PATH, present=False)))[1] == []
-
-
-async def test_setting_preserves_comments_collapses_duplicates_and_removes():
-    original = b"# keep\nvm.swappiness = 1\nvm.swappiness = 2\nnet.ipv4.ip_forward = 0\n"
-    host = SimulatedHost(name="node", remote_files={PATH: original})
-    ctx, commands = await materialize(
-        host, op(sysctl_d.setting, file=PATH, key="vm.swappiness", value=20)
-    )
-    assert ctx.changed
-    assert commands[0].content == (
-        "# keep\nvm.swappiness = 20\nnet.ipv4.ip_forward = 0\n"
-    )
-    for command in commands:
-        await send_command(host, command)
-    assert (await materialize(
-        host, op(sysctl_d.setting, file=PATH, key="vm.swappiness", value=20)
-    ))[1] == []
-    _, commands = await materialize(
-        host, op(sysctl_d.setting, file=PATH, key="vm.swappiness", present=False, apply=False)
-    )
-    assert len(commands) == 2
-    assert commands[0].content == "# keep\nnet.ipv4.ip_forward = 0\n"
-    assert (await materialize(
-        host, op(sysctl_d.setting, file=PATH, key="missing.key", present=False)
-    ))[1] == []
-
-
-async def test_setting_absent_key_removal_preserves_missing_final_newline():
-    original = b"# keep\nnet.ipv4.ip_forward = 0"
-    host = SimulatedHost(name="node", remote_files={PATH: original})
-    ctx, commands = await materialize(
-        host, op(sysctl_d.setting, file=PATH, key="vm.swappiness", present=False)
-    )
-    assert not ctx.changed
-    assert commands == []
-    assert host.remote_files[PATH] == original
-
-
-async def test_setting_creates_absent_file_but_absent_removal_is_noop():
-    host = SimulatedHost(name="node")
-    assert (await materialize(
-        host, op(sysctl_d.setting, file=PATH, key="vm.swappiness", present=False)
-    ))[1] == []
-    _, commands = await materialize(
-        host, op(sysctl_d.setting, file=PATH, key="vm.swappiness", value=10, apply=False)
-    )
-    assert commands[0].content == "vm.swappiness = 10\n"
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"path": PATH, "settings": (("bad key", 1),)},
-        {"path": PATH, "settings": (("a.b", "1\ninjected = 2"),)},
-    ],
-)
-async def test_file_rejects_assignment_injection(kwargs):
-    with pytest.raises(ValueError):
-        await materialize(SimulatedHost(name="node"), op(sysctl_d.file, **kwargs))
-
-
-async def test_setting_rejects_invalid_key():
-    with pytest.raises(ValueError, match="sysctl key"):
-        await materialize(
-            SimulatedHost(name="node"),
-            op(sysctl_d.setting, file=PATH, key="a.b\ninjected", value=1),
-        )
-
-
-async def test_reload_is_stateless_for_system_and_single_file():
-    host = SimulatedHost(name="node")
-    for target in (None, PATH):
-        ctx, commands = await materialize(host, op(sysctl_d.reload, file=target))
-        assert ctx.changed
-        assert commands == [SysctlDReloadCommand(target)]
-
-
-async def test_system_reload_backend_follows_the_probe():
-    procps = SimulatedHost(name="procps", remote_files={PATH: b""})
-    _, commands = await materialize(procps, op(sysctl_d.reload))
-    assert commands[0].shell() == "sysctl --system"
-    busybox = SimulatedHost(
-        name="busybox", busybox_sysctl=True, remote_files={PATH: b""}
-    )
-    _, commands = await materialize(busybox, op(sysctl_d.reload))
-    assert commands[0].shell() == f"sh -c {shlex.quote(_BUSYBOX_SYSTEM_RELOAD)}"
-    # The removal paths of the write operations select the same backend.
-    _, commands = await materialize(
-        busybox, op(sysctl_d.file, path=PATH, present=False)
-    )
-    assert commands[-1].busybox is True
-    _, commands = await materialize(
-        procps, op(sysctl_d.file, path=PATH, present=False)
-    )
-    assert commands[-1].busybox is False
+    assert [type(cmd) for cmd in commands] == [
+        SysctlDFileUploadCommand,
+        SysctlDFileInstallCommand,
+    ]
 
 
 async def test_simulated_busybox_reload_applies_the_same_precedence():
@@ -477,41 +269,23 @@ async def test_simulated_busybox_reload_applies_the_same_precedence():
     assert host.sysctls == {"vm.swappiness": 30}
 
 
-async def test_explicit_busybox_argument_skips_the_probe():
-    host = CannedShellHost({})
-    _, commands = await materialize(host, op(sysctl_d.reload, busybox=True))
-    assert "--system" not in commands[0].shell()
-    _, commands = await materialize(host, op(sysctl_d.reload, busybox=False))
-    assert commands[0].shell() == "sysctl --system"
-    # CannedShellHost raises KeyError on any command it was not told about, so
-    # an empty shell log proves the probe fact was never consulted.
-    assert host.shells == []
-
-
-async def test_prune_allowlist_removes_only_unmanaged_drop_ins():
+async def test_prune_simulated_removal_converges():
     keep = "/etc/sysctl.d/10-keep.conf"
     host = SimulatedHost(
         name="node",
+        busybox_sysctl=True,
         remote_files={
             keep: b"a.b = 1\n",
             "/etc/sysctl.d/20-remove.conf": b"a.b = 2\n",
-            "/etc/sysctl.d/30-remove.conf": b"a.b = 3\n",
-            "/etc/sysctl.d/README": b"ignored",
         },
     )
     request = op(sysctl_d.prune, keep=(keep,))
     ctx, commands = await materialize(host, request)
     assert ctx.changed
-    assert [cmd.path for cmd in commands[:-1]] == [
-        "/etc/sysctl.d/20-remove.conf",
-        "/etc/sysctl.d/30-remove.conf",
-    ]
-    assert commands[-1] == SysctlDReloadCommand()
     for command in commands:
         await send_command(host, command)
-    assert set(host.remote_files) == {keep, "/etc/sysctl.d/README"}
+    assert set(host.remote_files) == {keep}
     assert (await materialize(host, request))[1] == []
-    assert (await materialize(host, op(sysctl_d.prune, keep=(keep,), apply=False)))[1] == []
 
 
 async def test_simulated_system_reload_matches_procps_precedence_and_masking():

@@ -161,23 +161,23 @@ def _normalize_constraint(version: str) -> str:
 class ApkPackageVersion(TypedDict):
     """One package name and its version (or world version constraint).
 
-    Shared entry type of ``ApkInstalledPackages``, ``ApkAutoremovablePackages``,
-    ``ApkExplicitPackages`` and ``ApkHeldPackages``.
+    Returned by [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages], [`ApkAutoremovablePackages`][reemote.modules.apk.apk.ApkAutoremovablePackages],
+    [`ApkExplicitPackages`][reemote.modules.apk.apk.ApkExplicitPackages] and [`ApkHeldPackages`][reemote.modules.apk.apk.ApkHeldPackages].
 
     Attributes:
         name (str): The bare package name, e.g. ``"curl"`` -- the ``@tag`` a world
             line may carry is not part of it.
         version (str): The version-and-release (``"8.14.0-r0"``) for
-            ``ApkInstalledPackages`` and ``ApkAutoremovablePackages``; the
+            [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] and [`ApkAutoremovablePackages`][reemote.modules.apk.apk.ApkAutoremovablePackages]; the
             world constraint verbatim, operator included (``"=8.14.0-r0"``,
-            ``">~9.7_p1-r4"``), for the world-derived ``ApkExplicitPackages``
-            and ``ApkHeldPackages``, ``""`` when a world line carries no
+            ``">~9.7_p1-r4"``), for the world-derived [`ApkExplicitPackages`][reemote.modules.apk.apk.ApkExplicitPackages]
+            and [`ApkHeldPackages`][reemote.modules.apk.apk.ApkHeldPackages], ``""`` when a world line carries no
             version bound.
 
     Note: Implementation details
         A ``TypedDict``, so entries are ordinary JSON-serializable dicts that
         compare by value against literal dicts. For the two world-derived
-        facts (``ApkExplicitPackages``, ``ApkHeldPackages``), ``version``
+        facts ([`ApkExplicitPackages`][reemote.modules.apk.apk.ApkExplicitPackages], [`ApkHeldPackages`][reemote.modules.apk.apk.ApkHeldPackages]), ``version``
         holds the raw constraint text starting at its first version operator
         (``=``, ``<``, ``>``, ``~``) rather than only the version digits: the
         operator is part of the bound, so dropping it would hide a change
@@ -203,6 +203,8 @@ ApkUpgradeAction = Literal[
 
 class ApkPackageUpgrade(TypedDict):
     """One package action proposed by a whole-system apk upgrade.
+
+    Returned by [`ApkUpgradable`][reemote.modules.apk.apk.ApkUpgradable].
 
     Attributes:
         name (str): The package name exactly as apk prints it.
@@ -231,8 +233,8 @@ class ApkAutoremovablePackages:
     """Packages ``apk`` would purge as orphaned dependencies.
 
     Read-only simulation via ``apk add --purge --simulate``; the fact never
-    removes anything from the host. Compare ``ApkExplicitPackages`` (what the
-    operator asked for) and ``ApkInstalledPackages`` (everything installed).
+    removes anything from the host. Compare [`ApkExplicitPackages`][reemote.modules.apk.apk.ApkExplicitPackages] (what the
+    operator asked for) and [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] (everything installed).
 
     **Commands:**
 
@@ -242,7 +244,7 @@ class ApkAutoremovablePackages:
 
     **Returns:**
 
-    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
+    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
 
     Raises:
         CommandNotFoundError: When a command run on the host is not found (exit status 127).
@@ -278,7 +280,7 @@ class ApkAutoremovablePackages:
         against false rows: a changed format or nothing purgable reads as
         ``[]`` rather than reporting garbage. The simulation needs no root
         and a missing ``apk`` exits 127, which ``run_shell`` reports as
-        ``CommandNotFoundError``. Removal itself is left to ``apk.autoremove``.
+        ``CommandNotFoundError``. Removal itself is left to [`apk.autoremove`][reemote.modules.apk.apk.autoremove].
     """
 
     #: Shell simulating the orphan purge over SSH, one ``(N/M) Purging`` row
@@ -304,7 +306,7 @@ class ApkAutoremovablePackages:
         """Parse ``apk add --purge --simulate`` rows into sorted, unique entries.
 
         Only lines matching ``PURGE_REGEX`` contribute one
-        ``ApkPackageVersion`` dict naming their package and its
+        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] dict naming their package and its
         version-and-release; every other line -- the summary count, the
         ``OK:`` footer, progress output, blank lines -- is skipped. A name
         repeated across rows collapses into the one entry seen last (apk's
@@ -342,7 +344,7 @@ class ApkExplicitPackages:
 
     **Returns:**
 
-    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
+    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -370,12 +372,12 @@ class ApkExplicitPackages:
         naming packages that must not be installed), blank lines, and lines
         with an empty name after splitting are skipped.
 
-        Entries share the ``ApkPackageVersion`` shape with
-        ``ApkInstalledPackages`` so callers can compare their ``name`` sets
+        Entries share the [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] shape with
+        [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] so callers can compare their ``name`` sets
         to separate explicitly requested packages from pulled-in
         dependencies. Which installed names the solver would actually drop
-        is ``ApkAutoremovablePackages``'s question; this fact only reads
-        ``/etc/apk/world`` and never triggers cleanup. ``ApkHeldPackages``
+        is [`ApkAutoremovablePackages`][reemote.modules.apk.apk.ApkAutoremovablePackages]'s question; this fact only reads
+        ``/etc/apk/world`` and never triggers cleanup. [`ApkHeldPackages`][reemote.modules.apk.apk.ApkHeldPackages]
         reports the subset of these lines whose constraint is non-empty.
         ``|| true`` in ``COMMAND`` makes a missing or unreadable world file
         read as ``[]`` and also masks a missing ``cat`` (exit 127), so this
@@ -405,7 +407,7 @@ class ApkExplicitPackages:
         Comments (``#``) and blank lines are skipped; so is a conflict
         constraint (a line starting with ``!``), which names a package that
         must not be installed. Each remaining line contributes an
-        ``ApkPackageVersion`` whose ``name`` is the bare package name (the
+        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] whose ``name`` is the bare package name (the
         text up to the first tag or version-boundary character, stripped)
         and whose ``version`` is the line's version constraint verbatim,
         operator included -- ``""`` when the line carries none; the ``@tag``
@@ -448,7 +450,7 @@ class ApkHeldPackages:
 
     **Returns:**
 
-    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
+    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -457,7 +459,7 @@ class ApkHeldPackages:
         apk has no hold verb; it keeps packages out of upgrades by pinning a
         version constraint in ``/etc/apk/world``. A held package is therefore
         a world line with a non-empty constraint, reported as an
-        ``ApkPackageVersion`` whose ``version`` is the constraint verbatim,
+        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] whose ``version`` is the constraint verbatim,
         operator included:
 
         ```python
@@ -469,7 +471,7 @@ class ApkHeldPackages:
 
         Keeping the constraint (not just the package name, and not only the
         version digits) is what makes a re-pin to a different bound or
-        operator visible to ``apk.hold``'s idempotence check. ``parse`` calls
+        operator visible to [`apk.hold`][reemote.modules.apk.apk.hold]'s idempotence check. ``parse`` calls
         ``_split_world_line`` and keeps entries where both ``name`` and
         ``constraint`` are non-empty, so bare names (``busybox``) and
         tag-only selections (``nginx@edge``) are excluded, and the ``@tag``
@@ -478,7 +480,7 @@ class ApkHeldPackages:
         position with its last line's constraint. Comments (``#``), blank
         lines and ``!`` conflict lines are skipped. ``|| true`` in
         ``COMMAND`` makes a missing or unreadable file read as ``[]`` and
-        masks exit 127. ``apk.hold`` reads this fact for idempotence and
+        masks exit 127. [`apk.hold`][reemote.modules.apk.apk.hold] reads this fact for idempotence and
         writes pins via ``apk add <pkg><constraint>`` (bare ``apk add <pkg>``
         to release them).
     """
@@ -557,7 +559,7 @@ class _ApkProvides:
 
     Returns ``_ApkProvide`` rows (``capability``, provider ``name`` and the
     ``=``-pinned provide ``version`` or ``""`` for unversioned provides).
-    Internal companion to ``ApkInstalledPackages`` for ``apk.packages``:
+    Internal companion to [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] for [`apk.packages`][reemote.modules.apk.apk.packages]:
     ``apk list --installed`` lists real package names only, while APK's ``p:``
     installed-DB lines declare virtual provides (such as Alpine 3.25's
     ``procps-ng`` providing ``procps``). A virtual spec stays invisible to the
@@ -641,7 +643,7 @@ class ApkInstalledPackages:
 
     **Returns:**
 
-    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
+    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
 
     Raises:
         CommandNotFoundError: When a command run on the host is not found (exit status 127).
@@ -675,9 +677,9 @@ class ApkInstalledPackages:
         ``run_shell`` raises ``CommandNotFoundError``.
 
         The rows show neither whether a package was explicitly requested nor
-        its dependencies or size: ``ApkExplicitPackages`` reports world
-        constraints, ``ApkAutoremovablePackages`` simulates orphan removal,
-        and ``ApkPackage`` queries one package's detailed metadata.
+        its dependencies or size: [`ApkExplicitPackages`][reemote.modules.apk.apk.ApkExplicitPackages] reports world
+        constraints, [`ApkAutoremovablePackages`][reemote.modules.apk.apk.ApkAutoremovablePackages] simulates orphan removal,
+        and [`ApkPackage`][reemote.modules.apk.apk.ApkPackage] queries one package's detailed metadata.
     """
 
     #: Shell listing installed packages over SSH.
@@ -700,7 +702,7 @@ class ApkInstalledPackages:
         as ``(name, version)`` pairs); non-matching lines -- the ``WARNING:``
         index noise, blank lines, rows without
         the ``{origin} (license)`` tail -- are skipped. One
-        ``ApkPackageVersion`` per installed name-and-version pair is
+        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] per installed name-and-version pair is
         returned, sorted by name, then version. Pure and testable.
         """
         pairs: set[tuple[str, str]] = set()
@@ -732,12 +734,14 @@ class ApkInstalledPackages:
 
 
 class ApkPackageInfo(TypedDict):
-    """Detailed metadata for one apk package, as returned by ``ApkPackage``.
+    """Detailed metadata for one apk package.
+
+    Returned by [`ApkPackage`][reemote.modules.apk.apk.ApkPackage].
 
     Attributes:
         name (str): The package name, e.g. ``"curl"``.
         version (str): The version-and-release apk reports, e.g. ``"8.14.0-r0"``
-            -- the same shape ``ApkInstalledPackages`` reports in its
+            -- the same shape [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] reports in its
             entries' ``version`` field.
         description (str): The one-line package description (apk's ``description``).
         url (str): The upstream homepage (apk's ``webpage`` field), ``""`` when the
@@ -786,7 +790,7 @@ class ApkPackage:
 
     **Returns:**
 
-    [`ApkPackageInfo | None`][reemote.modules.apk.apk.ApkPackageInfo]
+    [`ApkPackageInfo`][reemote.modules.apk.apk.ApkPackageInfo] | None
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -872,7 +876,7 @@ class ApkPackage:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> ApkPackageInfo | None:
-        """Parse ``apk info -a`` field sections into an ``ApkPackageInfo``.
+        """Parse ``apk info -a`` field sections into an [`ApkPackageInfo`][reemote.modules.apk.apk.ApkPackageInfo].
 
         Any line matching ``HEADER_REGEX`` closes the field being collected and
         supplies the ``name``/``version`` from its header token (every header of
@@ -944,6 +948,8 @@ class ApkPackage:
 class ApkRepository(TypedDict):
     """One configured repository entry: a URL and its optional tag.
 
+    Returned by [`ApkRepositories`][reemote.modules.apk.apk.ApkRepositories].
+
     Attributes:
         url (str): The repository URL, e.g.
             ``"https://dl-cdn.alpinelinux.org/alpine/v3.19/main"``.
@@ -965,7 +971,7 @@ class ApkRepository(TypedDict):
 
 
 class ApkRepositories:
-    """The configured apk repositories, as a list of ``ApkRepository`` dicts.
+    """The configured apk repositories, as a list of [`ApkRepository`][reemote.modules.apk.apk.ApkRepository] dicts.
 
     **Commands:**
 
@@ -975,7 +981,7 @@ class ApkRepositories:
 
     **Returns:**
 
-    [`list[ApkRepository]`][reemote.modules.apk.apk.ApkRepository]
+    `list[`[ApkRepository][reemote.modules.apk.apk.ApkRepository]`]`
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1016,7 +1022,7 @@ class ApkRepositories:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[ApkRepository]:
-        """Parse ``/etc/apk/repositories`` lines into ``ApkRepository`` entries.
+        """Parse ``/etc/apk/repositories`` lines into [`ApkRepository`][reemote.modules.apk.apk.ApkRepository] entries.
 
         ``#`` comments and blank lines are skipped; a bare URL line gets
         ``tag`` ``""`` and a ``@tag URL`` line gets the tag without its
@@ -1066,7 +1072,7 @@ class ApkRepositoriesFile:
 
     ``str | None``
 
-    Pass the file path as ``path`` to ``process`` (``apk.repository`` passes
+    Pass the file path as ``path`` to ``process`` ([`apk.repository`][reemote.modules.apk.apk.repository] passes
     ``ApkRepositories.PATH``).
 
     Raises:
@@ -1074,7 +1080,7 @@ class ApkRepositoriesFile:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
-        Reads the raw file text rather than parsed entries so ``apk.repository``
+        Reads the raw file text rather than parsed entries so [`apk.repository`][reemote.modules.apk.apk.repository]
         can rewrite ``ApkRepositories.PATH`` while preserving comments, blank
         lines and lines ``ApkRepositories.parse`` skips. ``path`` is passed to
         ``process`` (``shlex.quote``d by ``command``) instead of being a
@@ -1085,7 +1091,7 @@ class ApkRepositoriesFile:
         the file exists, and ``process`` checks ``stdout.startswith`` of
         ``f"{cls.MARKER}\\n"`` to distinguish a missing file (``None``)
         from an existing empty file (``""``). The fact never deletes files;
-        when removal empties ``/etc/apk/repositories``, ``apk.repository``
+        when removal empties ``/etc/apk/repositories``, [`apk.repository`][reemote.modules.apk.apk.repository]
         writes back ``""`` via ``ApkRepoInstallCommand``. ``run_shell`` is
         called with its default ``check=False``, which tolerates the
         exit status 1 returned by ``test -e`` for an absent file. Exit 127
@@ -1134,12 +1140,12 @@ class ApkUpgradable:
     """Packages a whole-system apk upgrade would change.
 
     The read-only ``apk upgrade [flags] --simulate`` plan is parsed into a list
-    of ``ApkPackageUpgrade`` entries. An empty list means the system is
+    of [`ApkPackageUpgrade`][reemote.modules.apk.apk.ApkPackageUpgrade] entries. An empty list means the system is
     converged; ``None`` means the simulation output had no ``OK:`` footer or
     contained an unrecognized counter-prefixed action and could not be trusted
     as a complete plan. The fact never mutates the host and needs no root. The
     optional ``available``, ``no_cache`` and ``no_scripts`` flags mirror
-    ``apk.upgrade``: they permit replacements, downgrades and removals, bypass
+    [`apk.upgrade`][reemote.modules.apk.apk.upgrade]: they permit replacements, downgrades and removals, bypass
     the local package cache, and skip post-install triggers respectively.
 
     **Commands:**
@@ -1150,7 +1156,7 @@ class ApkUpgradable:
 
     **Returns:**
 
-    [`list[ApkPackageUpgrade] | None`][reemote.modules.apk.apk.ApkPackageUpgrade]
+    `list[`[ApkPackageUpgrade][reemote.modules.apk.apk.ApkPackageUpgrade]`] | None
 
     Raises:
         CommandNotFoundError: When a command run on the host is not found (exit status 127).
@@ -1176,7 +1182,7 @@ class ApkUpgradable:
         matching ``ACTION_ROW_REGEX`` (a counter prefix like ``(1/3) ``)
         that ``ACTION_REGEX`` does not recognize -- for example a verb a
         newer apk introduced -- returns ``None`` (fail open, so
-        ``apk.upgrade`` runs the real command rather than falsely
+        [`apk.upgrade`][reemote.modules.apk.apk.upgrade] runs the real command rather than falsely
         reporting a no-op). ``process`` uses ``hasattr(host, "apk_upgradable")``
         rather than ``getattr(..., None)`` because ``None`` is a valid
         simulated unparseable-plan answer.
@@ -1311,7 +1317,7 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether one installed ``version`` satisfies a pinned ``pin``.
 
     A literal pin must equal ``version`` verbatim; a glob pin is matched
-    with :func:`fnmatch.fnmatchcase`, so ``16*`` is satisfied by
+    with ``fnmatch.fnmatchcase``, so ``16*`` is satisfied by
     ``16.20.2-r0``. Matching is case-sensitive on purpose, so the
     comparison never inherits the controller's path-case conventions.
     """
@@ -1323,8 +1329,8 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
     """Whether any of a package's installed ``versions`` satisfies a ``pin``.
 
-    The presence test ``apk.packages`` runs against the versions
-    ``ApkInstalledPackages`` reports for a name: an installed version
+    The presence test [`apk.packages`][reemote.modules.apk.apk.packages] runs against the versions
+    [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] reports for a name: an installed version
     satisfying a wildcard pin makes the request present, which lets
     ``nodejs=16*`` converge on the second pass instead of reinstalling
     every run.
@@ -1381,7 +1387,7 @@ def _apk_package_spec(package: str) -> str:
 class ApkInstallCommand(Command):
     """``apk add <packages>``: install (or upgrade) packages.
 
-    The ``present=True`` direction of ``apk.packages``. apk never prompts,
+    The ``present=True`` direction of [`apk.packages`][reemote.modules.apk.apk.packages]. apk never prompts,
     so the shell is a bare ``apk add`` (no ``-y``) plus the shell-quoted
     package names, ``<pkg>=<version>`` pins included. A *wildcard* pin is
     rendered through ``_apk_package_spec``, so ``nodejs=16*`` reaches apk as
@@ -1394,7 +1400,7 @@ class ApkInstallCommand(Command):
     scriptlets). Both are apk-native modifiers with no apt/dnf equivalent,
     so they are a deliberate asymmetry on the shared package-manager
     surface; they affect only how the install runs, never what the
-    ``ApkInstalledPackages`` fact reports, so idempotence is unchanged.
+    [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] fact reports, so idempotence is unchanged.
     """
 
     packages: tuple[str, ...]
@@ -1417,7 +1423,7 @@ class ApkInstallCommand(Command):
 class ApkRemoveCommand(Command):
     """``apk del <packages>``: remove packages.
 
-    The ``present=False`` direction of ``apk.packages`` (the bare
+    The ``present=False`` direction of [`apk.packages`][reemote.modules.apk.apk.packages] (the bare
     ``apk del`` uninstall command); names are shell-quoted,
     ``<pkg>=<version>`` pins included, a wildcard pin rendered in apk's own
     prefix grammar by ``_apk_package_spec``.
@@ -1436,7 +1442,7 @@ class ApkRemoveCommand(Command):
 class ApkUpgradeCommand(Command):
     """``apk upgrade <packages>``: upgrade the named packages.
 
-    The ``latest`` upgrade path of ``apk.packages`` (the
+    The ``latest`` upgrade path of [`apk.packages`][reemote.modules.apk.apk.packages] (the
     ``upgrade_command``); names are shell-quoted, and rendered through
     ``_apk_package_spec`` like the other two descriptors -- the operation
     never pins an upgrade, so no constraint is emitted in practice.
@@ -1569,7 +1575,7 @@ async def packages(
         ```
 
     Note: Implementation details
-        ``ApkInstalledPackages`` entries are grouped into ``versions_by_name``
+        [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] entries are grouped into ``versions_by_name``
         (name -> list of installed versions). ``real_name_hit`` checks a spec
         against that dict: an unpinned name is present if listed, and a pin
         is present if any installed version satisfies ``_pin_satisfied_by``
@@ -1594,7 +1600,7 @@ async def packages(
 
         ``no_cache`` and ``no_scripts`` only change the ``ApkInstallCommand``
         and ``ApkUpgradeCommand`` shells; ``ApkRemoveCommand`` ignores both,
-        and neither flag changes what ``ApkInstalledPackages`` reports, so
+        and neither flag changes what [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] reports, so
         idempotence is unaffected. Elevation runs ``doas -n`` (passwordless;
         requires ``permit nopass`` in ``/etc/doas.conf``, else
         ``PrivilegeError``), ``sudo`` or ``su``. ``**kwargs`` absorbs
@@ -1816,7 +1822,7 @@ async def upgrade(
     no_scripts: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Upgrade all installed apk packages, gated by the ``ApkUpgradable`` fact.
+    """Upgrade all installed apk packages, gated by the [`ApkUpgradable`][reemote.modules.apk.apk.ApkUpgradable] fact.
 
     The fact runs the matching read-only simulation before the real command is
     planned. An empty plan is a no-op; an incomplete plan (``None``) runs the
@@ -1840,7 +1846,7 @@ async def upgrade(
     ```
 
     Yields one whole-system upgrade command when the read-only simulation
-    (``ApkUpgradable``) proposes changes — or when the simulation output
+    ([`ApkUpgradable`][reemote.modules.apk.apk.ApkUpgradable]) proposes changes — or when the simulation output
     cannot be parsed and the real command is run so apk reports its own result.
     ``--available`` is included only when ``available=True``; ``--no-cache`` and
     ``--no-scripts`` follow the matching arguments. Requires root on the target.
@@ -1890,7 +1896,7 @@ async def upgrade(
 class ApkVirtualCommand(Command):
     """``apk add -t <tag> <packages>`` / ``apk del <tag>``: manage a virtual group.
 
-    The single present-flagged descriptor ``apk.virtual`` yields, following the
+    The single present-flagged descriptor [`apk.virtual`][reemote.modules.apk.apk.virtual] yields, following the
     ``server.ModprobeCommand``/``files.FileCommand`` precedent -- both
     directions are flags of the same base tool (``apk``), so one type covers
     them. ``present=True`` creates the virtual package ``tag`` depending on
@@ -1983,12 +1989,12 @@ async def virtual(
         ``/etc/apk/world``; ``apk del <tag>`` then removes the group and any
         member packages nothing else depends on.
 
-        Existence is computed from ``ApkExplicitPackages``:
+        Existence is computed from [`ApkExplicitPackages`][reemote.modules.apk.apk.ApkExplicitPackages]:
         ``any(entry["name"] == tag for entry in world)``. Member changes for
         an existing ``tag`` are intentionally not compared because that
         fact's entries carry only world names and version constraints;
         resolving group membership would require parsing the
-        version-constrained ``depends`` strings from ``ApkPackage``.
+        version-constrained ``depends`` strings from [`ApkPackage`][reemote.modules.apk.apk.ApkPackage].
         ``present=True`` with no ``packages`` yields nothing even if ``tag``
         is absent. Both directions share one descriptor type,
         ``ApkVirtualCommand``: ``present=True`` shell-quotes ``tag`` and
@@ -2040,7 +2046,7 @@ async def virtual(
 class ApkHoldCommand(Command):
     """``apk add <packages>``: pin (or release) a package's version hold.
 
-    The single present-flagged descriptor ``apk.hold`` yields, following the
+    The single present-flagged descriptor [`apk.hold`][reemote.modules.apk.apk.hold] yields, following the
     ``ApkVirtualCommand``/``server.ModprobeCommand`` precedent -- both
     directions are the same base verb (``apk add``), so one type covers them.
     apk has no ``apt-mark``-style hold verb: it keeps a package out of
@@ -2083,7 +2089,7 @@ async def hold(
             to -- a bare ``1.2.3-r0`` (normalized to ``=1.2.3-r0``) or an
             operator-led ``~1.2``/``<2.0``. When omitted with ``present=True``,
             each package is pinned to its currently installed version
-            (``ApkInstalledPackages``' newest); ignored on the ``present=False``
+            ([`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages]' newest); ignored on the ``present=False``
             direction. Defaults to None.
         **kwargs: Additional keyword arguments.
 
@@ -2145,11 +2151,11 @@ async def hold(
         (``present`` is carried on the dataclass; ``shell()`` renders
         ``apk add <packages>`` from the ``packages`` field either way).
 
-        ``ApkHeldPackages`` entries are indexed into ``held_constraint`` by
+        [`ApkHeldPackages`][reemote.modules.apk.apk.ApkHeldPackages] entries are indexed into ``held_constraint`` by
         name (constraint verbatim, operator included). With an explicit
         ``version``, ``_normalize_constraint`` prepends ``=`` unless the
         string starts with ``<``, ``>``, ``=`` or ``~``, and no installed
-        fact is read. With ``version`` omitted, ``ApkInstalledPackages`` is
+        fact is read. With ``version`` omitted, [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] is
         read only on that branch (a fixed kwarg, so both phases gather the
         same facts); its entries are sorted by name then version, and the
         code groups them and uses ``versions[-1]`` for the pin. Only names
@@ -2231,7 +2237,7 @@ async def hold(
 class ApkPurgeCommand(Command):
     """``apk add --purge``: remove packages nothing in the world reaches.
 
-    The mutation ``apk.autoremove`` yields when ``ApkAutoremovablePackages`` names
+    The mutation [`apk.autoremove`][reemote.modules.apk.apk.autoremove] yields when [`ApkAutoremovablePackages`][reemote.modules.apk.apk.ApkAutoremovablePackages] names
     purgable packages. apk has no ``autoremove`` subcommand: ``apk add
     --purge`` with no package arguments runs the solver and drops every
     installed package no world constraint (directly or transitively) needs
@@ -2260,7 +2266,7 @@ async def autoremove(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     ```
 
     Yields ``apk add --purge`` (no package names) only when the
-    ``ApkAutoremovablePackages`` simulation finds orphaned packages; apk has no
+    [`ApkAutoremovablePackages`][reemote.modules.apk.apk.ApkAutoremovablePackages] simulation finds orphaned packages; apk has no
     ``autoremove`` subcommand, so purge is a flag of ``apk add``. Requires root
     on the target (``doas=True`` is usually the escalator on Alpine).
 
@@ -2326,7 +2332,7 @@ def _repo_line_pattern(line: str) -> str:
 
 
 def _repo_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``apk.repository`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`apk.repository`][reemote.modules.apk.apk.repository] uploads to.
 
     Derived from the first 16 hex characters of the managed path's SHA-1, so
     the spool path is identical across deploy phases while two requests for
@@ -2347,7 +2353,7 @@ def _add_repo_line(content: str | None, line: str) -> str:
     ``apk.repository(present=True)``'s edit of the managed file's current text:
     an absent file (``None``) becomes the single line, a file whose text already
     holds a line matching ``_repo_line_pattern`` is returned verbatim --
-    contains-match, so even a line the ``ApkRepositories`` parser cannot read
+    contains-match, so even a line the [`ApkRepositories`][reemote.modules.apk.apk.ApkRepositories] parser cannot read
     is never duplicated -- and otherwise
     the line is appended, keeping the file's own newline endings. Idempotent
     (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases compute
@@ -2388,7 +2394,7 @@ def _remove_repo_line(content: str | None, line: str) -> str:
 class ApkRepoUploadCommand(TransferCommand):
     """Spool the transformed repositories content to a ``/tmp`` path on the target.
 
-    The first half of ``apk.repository``'s write and a *non-shell* descriptor:
+    The first half of [`apk.repository`][reemote.modules.apk.apk.repository]'s write and a *non-shell* descriptor:
     it copies the content over the connection's scp channel via
     ``Host.upload_file`` rather than running shell text, so it has no
     ``shell()`` and its loggable form is the ``__str__`` rendering
@@ -2422,7 +2428,7 @@ class ApkRepoUploadCommand(TransferCommand):
 class ApkRepoInstallCommand(Command):
     """Install the spooled repositories file ``0644``, then remove the spool file.
 
-    The second half of ``apk.repository``'s write and the elevated one: writing
+    The second half of [`apk.repository`][reemote.modules.apk.apk.repository]'s write and the elevated one: writing
     ``/etc/apk/repositories`` needs root, so the request is flagged
     ``sudo=True``/``doas=True`` and the whole sequence is wrapped in ``sh -c``
     -- a bare escalator prefix would elevate only the first command of the
@@ -2493,7 +2499,7 @@ async def repository(
     tagged lines containing that URL, so remove an exact ``@tag URL`` line
     when you only want that tagged entry gone. ``src`` must parse as one
     repository line (``url`` or ``@tag url``) or ``ValueError`` is raised.
-    Package indexes are not refreshed; sequence ``apk.update`` after this
+    Package indexes are not refreshed; sequence [`apk.update`][reemote.modules.apk.apk.update] after this
     operation when the new repository needs to be used immediately.
 
     Raises:

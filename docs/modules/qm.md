@@ -27,27 +27,27 @@ running elsewhere would be the one failure an operator could not see.
     options:
       show_root_heading: false
       members:
-        - QemuVm
-        - QemuVms
         - QemuLocalNode
-        - QemuVmStatus
+        - QemuNextVmId
+        - QemuVm
         - QemuVmConfig
         - QemuVmLock
+        - QemuVms
         - QemuVmSnapshots
-        - QemuNextVmId
-        - QemuCommand
-        - vm
+        - QemuVmStatus
         - clone
-        - state
-        - suspend
-        - wait
-        - unlock
+        - cloudinit
         - config
         - disk
-        - snapshot
         - rollback
+        - snapshot
+        - state
+        - suspend
         - template
-        - cloudinit
+        - unlock
+        - vm
+        - wait
+
 
 
 

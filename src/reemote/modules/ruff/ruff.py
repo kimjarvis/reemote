@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Facts and operations for managing Ruff on remote hosts."""
+# Facts and operations for managing Ruff on remote hosts.
 
 import copy
 import json
@@ -38,7 +38,10 @@ __all__ = [
 
 
 class RuffIssue(TypedDict):
-    """
+    """``RuffIssue`` response fields.
+
+    Returned by [`RuffCheckIssues`][reemote.modules.ruff.ruff.RuffCheckIssues].
+
     Attributes:
         code (str): The diagnostic code, such as ``F401``.
         message (str): The human-readable diagnostic message.
@@ -50,6 +53,13 @@ class RuffIssue(TypedDict):
         severity (str): The diagnostic severity.
         url (str): Documentation URL for the rule.
         noqa_row (int): Row where a ``noqa`` suppression would apply.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     code: str
@@ -75,18 +85,20 @@ class RuffVersion:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Maps ``ruff --version`` to a version string. The command lookup guard
+          makes an absent binary a normal None result rather than the transport's
+          special exit-127 CommandNotFoundError.
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_version.py``.
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # The proposal's fact maps ``ruff --version`` to a version string. The
@@ -96,7 +108,9 @@ class RuffVersion:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
-        """Extract the version token from ``ruff --version`` output."""
+        """Extract the version token from ``ruff --version`` output.
+
+        """
         for line in output:
             tokens = line.strip().split()
             if len(tokens) >= 2 and tokens[0] == "ruff":
@@ -127,18 +141,16 @@ class RuffPath:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        A shell builtin lookup avoids assuming a particular installer or binary
+          directory. The guard also masks exit 127 on hosts without the binary.
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_path.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A shell builtin lookup avoids assuming a particular installer or binary
@@ -147,7 +159,9 @@ class RuffPath:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
-        """Return the first non-empty executable path."""
+        """Return the first non-empty executable path.
+
+        """
         return next((line.strip() for line in output if line.strip()), None)
 
     @classmethod
@@ -160,6 +174,12 @@ class RuffPath:
 
 
 def _with_cwd(command: str, cwd: str | None) -> str:
+    """Run the ``ruff._with_cwd`` helper.
+
+    Args:
+        command (str): The ``command`` parameter.
+        cwd (str | None): The ``cwd`` parameter.
+    """
     if cwd is None:
         return command
     return f"cd {shlex.quote(cwd)} && {command}"
@@ -171,6 +191,14 @@ def _check_options(
     ignore: Sequence[str] | None,
     config: str | None,
 ) -> str:
+    """Run the ``ruff._check_options`` helper.
+
+    Args:
+        paths (Sequence[str]): The ``paths`` parameter.
+        select (Sequence[str] | None): The ``select`` parameter.
+        ignore (Sequence[str] | None): The ``ignore`` parameter.
+        config (str | None): The ``config`` parameter.
+    """
     parts = ["ruff", "check", "--output-format", "json"]
     if select:
         parts.extend(["--select", ",".join(select)])
@@ -185,6 +213,10 @@ def _check_options(
 class RuffCheckIssues:
     """Return Ruff lint diagnostics for the selected paths.
 
+    Pass ``paths`` (``Sequence[str]``), default ``('.',)``, ``select`` (``Sequence[str] | None``), default ``None``,
+      ``ignore`` (``Sequence[str] | None``), default ``None``, ``config`` (``str | None``), default ``None`` and
+      ``cwd`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -193,18 +225,21 @@ class RuffCheckIssues:
 
     **Returns:**
 
-    ```python
-    list[RuffIssue]
-    ```
+    `list[`[`RuffIssue`][reemote.modules.ruff.ruff.RuffIssue]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Ruff exits 1 when diagnostics exist; reemote's shell transport tolerates
+          ordinary non-zero statuses for facts, so both clean and diagnosed runs reach
+          the JSON parser. Exit 127 still raises CommandNotFoundError.
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_check_issues.py``.
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``, returning ``deepcopy`` results so callers never mutate simulated state,
+          returning ``[]`` when input is empty or unmatched.
     """
 
     # Ruff exits 1 when diagnostics exist; reemote's shell transport tolerates
@@ -226,7 +261,9 @@ class RuffCheckIssues:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[RuffIssue]:
-        """Parse Ruff's JSON diagnostic array, ignoring malformed payloads."""
+        """Parse Ruff's JSON diagnostic array, ignoring malformed payloads.
+
+        """
         try:
             decoded = json.loads("\n".join(output))
         except (json.JSONDecodeError, TypeError, UnicodeDecodeError, RecursionError):
@@ -259,6 +296,9 @@ class RuffCheckIssues:
 class RuffFormatDiff:
     """Return Ruff's formatting diff, or an empty string when already formatted.
 
+    Pass ``paths`` (``Sequence[str]``), default ``('.',)``, ``config`` (``str | None``), default ``None`` and
+      ``cwd`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -267,18 +307,18 @@ class RuffFormatDiff:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Exit 1 means at least one file would change and is the normal fact result; the
+          unified diff itself is written to stdout by Ruff.
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_format_diff.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # Exit 1 means at least one file would change and is the normal fact result;
@@ -298,7 +338,9 @@ class RuffFormatDiff:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str:
-        """Join stdout lines without discarding meaningful diff whitespace."""
+        """Join stdout lines without discarding meaningful diff whitespace.
+
+        """
         return "\n".join(output).rstrip("\n")
 
     @classmethod
@@ -321,7 +363,12 @@ class RuffFormatDiff:
 
 @dataclass(frozen=True)
 class RuffInstallCommand(Command):
-    """Install, upgrade, reinstall, or remove Ruff with a supported installer."""
+    """Install, upgrade, reinstall, or remove Ruff with a supported installer.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``installer``, ``version``, ``present``.
+    """
 
     installer: Literal["uv", "pipx", "pip"]
     version: str | None
@@ -347,6 +394,16 @@ def _installer_command(
     version: str | None,
     present: bool,
 ) -> RuffInstallCommand:
+    """Run the ``ruff._installer_command`` helper.
+
+    Args:
+        installer (Literal['uv', 'pipx', 'pip']): The ``installer`` parameter.
+        version (str | None): The ``version`` parameter.
+        present (bool): The ``present`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if installer not in ("uv", "pipx", "pip"):
         raise ValueError("installer must be 'uv', 'pipx' or 'pip'")
     return RuffInstallCommand(
@@ -368,25 +425,30 @@ async def installed(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        present (bool, optional): Whether Ruff should be installed. Defaults to True.
+        present (bool, optional): Whether Ruff should be installed. Defaults to
+            True.
         version (str | None, optional): Exact version to require. Defaults to None.
-        installer (str, optional): Installer to use: ``uv``, ``pipx``, or ``pip``.
-            Defaults to ``"uv"``.
+        installer (Literal['uv', 'pipx', 'pip'], optional): Installer to use:
+            ``uv``, ``pipx``, or ``pip``. Defaults to 'uv'.
         bin_dir (str | None, optional): Expected parent directory of the Ruff
             executable. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The installer command, only when Ruff is missing or differs.
+    **Commands yielded:**
 
-    **Raises:**
+    The installer command, only when Ruff is missing or differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_installed.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RuffVersion`][reemote.modules.ruff.ruff.RuffVersion], [`RuffPath`][reemote.modules.ruff.ruff.RuffPath].
+        Early-return gates skip yielding when ``not present`` or ``version_matches and placement_matches`` or ``current_version is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``ruff is not installed``; ``ruff is installed, will remove it``), and
+          ``ctx.changed`` tracks whether descriptors are yielded.
     """
 
     # This implements the proposal rather than an existing pyinfra operation.
@@ -438,12 +500,25 @@ async def installed(
 
 
 def _toml_key(key: str) -> str:
+    """Run the ``ruff._toml_key`` helper.
+
+    Args:
+        key (str): The ``key`` parameter.
+    """
     if key and all(char.isalnum() or char in "_-" for char in key) and key.isascii():
         return key
     return json.dumps(key, ensure_ascii=False)
 
 
 def _toml_value(value: Any) -> str:
+    """Run the ``ruff._toml_value`` helper.
+
+    Args:
+        value (Any): The ``value`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, bool):
@@ -476,6 +551,14 @@ def _toml_value(value: Any) -> str:
 
 
 def _toml_dumps(config: tuple[tuple[str, Any], ...]) -> str:
+    """Run the ``ruff._toml_dumps`` helper.
+
+    Args:
+        config (tuple[tuple[str, Any], ...]): The ``config`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not all(isinstance(item, tuple) and len(item) == 2 for item in config):
         raise ValueError("config must be a tuple of (key, value) pairs")
     return "".join(
@@ -498,28 +581,24 @@ async def config(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        path (str): Remote configuration path. Defaults to ``"ruff.toml"``.
+        path (str, optional): Remote configuration path. Defaults to 'ruff.toml'.
         config (tuple[tuple[str, Any], ...] | None, optional): Hashable TOML
-            key/value pairs. Nested tables are tuples of pairs and arrays are
-            tuples. Defaults to None, which writes an empty file.
-        present (bool, optional): Whether the configuration should exist.
-            Defaults to True.
+            key/value pairs. Nested tables are tuples of pairs and arrays are tuples.
+            Defaults to None.
+        present (bool, optional): Whether the configuration should exist. Defaults
+            to True.
         user (str | None, optional): Owner user. Defaults to None.
         group (str | None, optional): Owner group. Defaults to None.
-        mode (str, optional): Octal permission mode. Defaults to ``"0644"``.
+        mode (str, optional): Octal permission mode. Defaults to '0644'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: File transfer, installation, and metadata commands when needed.
+    **Commands yielded:**
 
-    **Raises:**
+    File transfer, installation, and metadata commands when needed.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_config.py``.
+    Note: Implementation details
+        Early-return gates skip yielding when ``not present`` or ``install_changed`` holds, leaving
+          ``ctx.changed`` unset for that branch.
     """
 
     # The proposal's dict is represented as tuple-of-pairs because OperationRequest
@@ -573,7 +652,14 @@ async def config(
 
 @dataclass(frozen=True)
 class RuffLintCommand(Command):
-    """Render a Ruff lint command with optional fixes and rule selection."""
+    """Render a Ruff lint command with optional fixes and rule selection.
+
+    Yielded by [`fix`][reemote.modules.ruff.ruff.fix] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``paths``, ``select``, ``ignore``, ``config``, ``cwd``, ``fix``, ``unsafe_fixes``.
+    """
 
     paths: tuple[str, ...]
     select: tuple[str, ...]
@@ -600,6 +686,12 @@ class RuffLintCommand(Command):
 
 
 def _has_applicable_fix(issue: dict[str, Any], unsafe_fixes: bool) -> bool:
+    """Run the ``ruff._has_applicable_fix`` helper.
+
+    Args:
+        issue (dict[str, Any]): The ``issue`` parameter.
+        unsafe_fixes (bool): The ``unsafe_fixes`` parameter.
+    """
     fix = issue.get("fix")
     if not isinstance(fix, dict):
         return False
@@ -623,27 +715,44 @@ async def fix(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        paths (tuple[str, ...]): Files or directories to lint. Defaults to ``(".",)``.
-        select (tuple[str, ...] | None, optional): Rule codes to enable.
-            Defaults to None.
-        ignore (tuple[str, ...] | None, optional): Rule codes to ignore.
-            Defaults to None.
-        unsafe_fixes (bool, optional): Include fixes marked unsafe. Defaults to False.
-        config (str | None, optional): Explicit configuration path. Defaults to None.
+        paths (tuple[str, ...], optional): Files or directories to lint. Defaults to
+            ('.',).
+        select (tuple[str, ...] | None, optional): Rule codes to enable. Defaults to
+            None.
+        ignore (tuple[str, ...] | None, optional): Rule codes to ignore. Defaults to
+            None.
+        unsafe_fixes (bool, optional): Include fixes marked unsafe. Defaults to
+            False.
+        config (str | None, optional): Explicit configuration path. Defaults to
+            None.
         cwd (str | None, optional): Remote working directory. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: ``ruff check --fix`` when at least one applicable fix exists.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    ruff check --fix
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_fix.py``.
+    ``ruff check --fix`` when at least one applicable fix exists.
+
+    Descriptor types yielded on changes: ``RuffLintCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RuffCheckIssues`][reemote.modules.ruff.ruff.RuffCheckIssues].
+        Early-return gates skip yielding when ``not applicable`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``no applicable ruff fixes``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``RuffLintCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The proposal's fix operation is fact-gated by RuffCheckIssues. Ruff reports
@@ -680,7 +789,14 @@ async def fix(
 
 @dataclass(frozen=True)
 class RuffFormatCommand(Command):
-    """Render ``ruff format`` for the selected paths."""
+    """Render ``ruff format`` for the selected paths.
+
+    Yielded by [`format`][reemote.modules.ruff.ruff.format] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``paths``, ``config``, ``cwd``.
+    """
 
     paths: tuple[str, ...]
     config: str | None
@@ -706,24 +822,41 @@ async def format(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        paths (tuple[str, ...]): Files or directories to format. Defaults to ``(".",)``.
+        paths (tuple[str, ...], optional): Files or directories to format. Defaults
+            to ('.',).
         check_only (bool, optional): Fail instead of writing when a diff exists.
             Defaults to False.
-        config (str | None, optional): Explicit configuration path. Defaults to None.
+        config (str | None, optional): Explicit configuration path. Defaults to
+            None.
         cwd (str | None, optional): Remote working directory. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: ``ruff format`` when formatting would change the selected paths.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
+    ```bash
+    ruff format
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_format.py``.
+    ``ruff format`` when formatting would change the selected paths.
+
+    Descriptor types yielded on changes: ``RuffFormatCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RuffFormatDiff`][reemote.modules.ruff.ruff.RuffFormatDiff].
+        Early-return gates skip yielding when ``not diff`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``ruff formatting is already correct``; ``ruff formatting differs, will format the selected paths``), and
+          ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``RuffFormatCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # RuffFormatDiff is empty when the targets already match the formatter. A
@@ -753,26 +886,31 @@ async def check(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        paths (tuple[str, ...]): Files or directories to lint. Defaults to ``(".",)``.
-        select (tuple[str, ...] | None, optional): Rule codes to enable.
-            Defaults to None.
-        ignore (tuple[str, ...] | None, optional): Rule codes to ignore.
-            Defaults to None.
-        config (str | None, optional): Explicit configuration path. Defaults to None.
+        paths (tuple[str, ...], optional): Files or directories to lint. Defaults to
+            ('.',).
+        select (tuple[str, ...] | None, optional): Rule codes to enable. Defaults to
+            None.
+        ignore (tuple[str, ...] | None, optional): Rule codes to ignore. Defaults to
+            None.
+        config (str | None, optional): Explicit configuration path. Defaults to
+            None.
         cwd (str | None, optional): Remote working directory. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: No commands; this operation is a read-only assertion gate.
+    **Commands yielded:**
 
-    **Raises:**
+    No commands; this operation is a read-only assertion gate.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
-    ```
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
-    Examples:
-        Examples can be found in ``examples/modules/ruff/ruff_check.py``.
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RuffCheckIssues`][reemote.modules.ruff.ruff.RuffCheckIssues].
+        ``ctx.reason`` explains no-op or change decisions (for example ``ruff check passed``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
     """
 
     # The proposal describes a verification gate. Raising during prepare prevents

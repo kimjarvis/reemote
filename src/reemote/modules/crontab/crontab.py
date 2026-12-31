@@ -16,12 +16,12 @@
 # that preserves unrelated lines, scp-spool the result to a deterministic
 # ``/tmp`` path, then install it with an elevated ``sh -c`` and remove the spool.
 #
-# Like every namespace this one imports nothing from its siblings. User-table
-# facts read the ``crontab_text``/``elevated_crontab_text`` SimulatedHost stores;
-# system-file facts read the shared ``remote_files`` store. The two user-table
-# stores keep elevated and login-user reads faithful to their real identities
-# (issue #86), while the shared file store makes a simulated system-file install
-# visible immediately through every companion fact.
+# Like every namespace this one imports nothing from its siblings. User-table facts read
+# the ``crontab_text``/``elevated_crontab_text`` SimulatedHost stores; system-file facts
+# read the shared ``remote_files`` store. The two user-table stores keep elevated and
+# login-user reads faithful to their real identities (), while the shared file store
+# makes a simulated system-file install visible immediately through every companion
+# fact.
 
 import hashlib
 import io
@@ -43,7 +43,11 @@ NAME_MARKER = "# reemote-name="
 
 
 def _try_int(value: str | int) -> int | str:
-    """``int()`` that returns its input unchanged on failure."""
+    """``int()`` that returns its input unchanged on failure.
+
+    Args:
+        value (str | int): The ``value`` parameter.
+    """
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -53,8 +57,11 @@ def _try_int(value: str | int) -> int | str:
 def _comma_sep(value: Any) -> Any:
     """Join a list/tuple schedule field with commas; leave a scalar alone.
 
-    pyinfra's ``minute``/``hour``/... accept an int, a cron string or a list
-    of either; a list becomes the comma-separated cron field.
+    accept an int, a cron string or a list of either; a list becomes the
+      comma-separated cron field.
+
+    Args:
+        value (Any): The ``value`` parameter.
     """
     if isinstance(value, (list, tuple)):
         return ",".join(f"{v}" for v in value)
@@ -62,7 +69,11 @@ def _comma_sep(value: Any) -> Any:
 
 
 def _schedule_value(value: Any) -> str:
-    """One schedule field as its file spelling, ``*`` for an unset field."""
+    """One schedule field as its file spelling, ``*`` for an unset field.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     if value is None or value == "":
         return "*"
     return str(_comma_sep(value))
@@ -78,9 +89,16 @@ def _desired_fields(
 ) -> dict[str, str | None]:
     """Normalize the desired schedule into the comparison shape.
 
-    With ``special_time`` set the five fields are ``None`` (the nickname
-    overrides them, exactly as pyinfra's ``special_time`` does); otherwise
-    every unset field defaults to ``*``.
+    With ``special_time`` set the five fields are ``None``; otherwise every unset field defaults
+      to ``*``.
+
+    Args:
+        minute (Any): The ``minute`` parameter.
+        hour (Any): The ``hour`` parameter.
+        day_of_month (Any): The ``day_of_month`` parameter.
+        month (Any): The ``month`` parameter.
+        day_of_week (Any): The ``day_of_week`` parameter.
+        special_time (str | None): The ``special_time`` parameter.
     """
     if special_time:
         return {
@@ -102,7 +120,12 @@ def _desired_fields(
 
 
 def _render(fields: dict[str, str | None], command: str) -> str:
-    """Render one crontab schedule line (without any name-comment prefix)."""
+    """Render one crontab schedule line (without any name-comment prefix).
+
+    Args:
+        fields (dict[str, str | None]): The ``fields`` parameter.
+        command (str): The ``command`` parameter.
+    """
     if fields["special_time"]:
         return f"{fields['special_time']} {command}"
     return (
@@ -114,10 +137,13 @@ def _render(fields: dict[str, str | None], command: str) -> str:
 def _parse_line(line: str) -> dict[str, str | None] | None:
     """Parse one crontab line into its schedule fields, or None.
 
-    Blank lines, comments and env assignments (``NAME=value`` with no fifth
-    field) are not schedule entries and return None -- the operation preserves
-    them untouched. A ``@``-prefixed line is a special-time entry; anything
-    else needs the five schedule fields plus a command.
+    Blank lines, comments and env assignments (``NAME=value`` with no fifth field) are not
+      schedule entries and return None -- the operation preserves them untouched. A
+      ``@``-prefixed line is a special-time entry; anything else needs the five
+      schedule fields plus a command.
+
+    Args:
+        line (str): The ``line`` parameter.
     """
     stripped = line.strip()
     if not stripped or stripped.startswith("#"):
@@ -153,10 +179,13 @@ def _parse_line(line: str) -> dict[str, str | None] | None:
 def _parse_cron_file_line(line: str) -> dict[str, str | None] | None:
     """Parse one system-cron line, including its required user field.
 
-    System cron files use the same five schedule fields as a user crontab,
-    followed by a user and then the command. Special-time entries likewise
-    carry ``@nickname user command``. Environment assignments and malformed
-    lines return None, exactly like the user-crontab parser.
+    System cron files use the same five schedule fields as a user crontab, followed by
+      a user and then the command. Special-time entries likewise carry ``@nickname user command``.
+      Environment assignments and malformed lines return None, exactly like the
+      user-crontab parser.
+
+    Args:
+        line (str): The ``line`` parameter.
     """
     stripped = line.strip()
     if not stripped or stripped.startswith("#") or ENV_REGEX.match(stripped):
@@ -196,9 +225,11 @@ def _fields_differ(existing: dict[str, str | None], desired: dict[str, str | Non
     """Whether an entry's schedule differs from the desired one.
 
     Fields compare through ``_try_int`` (so a stored ``5`` equals a desired
-    ``05``/``5``) and the special-time nickname compares as text -- the same
-    normalization pyinfra's replace-gate uses, which keeps a differently
-    spaced but equivalent entry from churning.
+      ``05``/``5``) and the special-time nickname compares as text.
+
+    Args:
+        existing (dict[str, str | None]): The ``existing`` parameter.
+        desired (dict[str, str | None]): The ``desired`` parameter.
     """
     for key in ("special_time", "minute", "hour", "day_of_month", "month", "day_of_week"):
         existing_value = existing.get(key)
@@ -215,10 +246,14 @@ def _find_entry(
 ) -> tuple[int, int | None, dict[str, str | None]] | None:
     """Locate the entry this operation manages, or None when it is absent.
 
-    With a ``cron_name`` the entry is matched by its marker comment (a line
-    ``NAME_MARKER + cron_name`` preceding it); without one, by the exact
-    command -- pyinfra's identity rule. Returns the entry line index, the
-    index of its marker comment (None when it has one), and the parsed fields.
+    With a ``cron_name`` the entry is matched by its marker comment (a line ``NAME_MARKER + cron_name``
+      preceding it); without one, by the exact command. Returns the entry line index,
+      the index of its marker comment (None when it has one), and the parsed fields.
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
+        command (str): The ``command`` parameter.
+        cron_name (str | None): The ``cron_name`` parameter.
     """
     name_comment = f"{NAME_MARKER}{cron_name}" if cron_name is not None else None
     pending: list[tuple[int, str]] = []
@@ -242,7 +277,11 @@ def _find_entry(
 
 
 def _join(lines: list[str]) -> str:
-    """Rejoin entry lines, ending in exactly one trailing newline (or empty)."""
+    """Rejoin entry lines, ending in exactly one trailing newline (or empty).
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
+    """
     return "\n".join(lines) + "\n" if lines else ""
 
 
@@ -274,12 +313,18 @@ def _edit_crontab(
 ) -> tuple[str, bool, str]:
     """Add, update or remove one entry in the crontab ``text``.
 
-    The pure, control-side transform the operation runs: it returns
-    ``(new_text, changed, reason)``. Every unrelated line (blank lines,
-    comments, other entries and env assignments) is preserved, the same
-    keyed-edit guarantee as ``sysctl._edit_conf``. When the entry is already
-    in the desired state the text is returned unchanged with ``changed``
-    False, so the operation is idempotent.
+    The pure, control-side transform the operation runs: it returns ``(new_text, changed, reason)``. Every
+      unrelated line (blank lines, comments, other entries and env assignments) is
+      preserved, the same keyed-edit guarantee as ``sysctl._edit_conf``. When the entry is already in
+      the desired state the text is returned unchanged with ``changed`` False, so the
+      operation is idempotent.
+
+    Args:
+        text (str): The ``text`` parameter.
+        command (str): The ``command`` parameter.
+        present (bool): The ``present`` parameter.
+        cron_name (str | None): The ``cron_name`` parameter.
+        desired (dict[str, str | None]): The ``desired`` parameter.
     """
     lines = text.splitlines()
     found = _find_entry(lines, command, cron_name)
@@ -328,6 +373,8 @@ def _edit_crontab(
 class Crontab:
     """The raw text of the invoking user's crontab (``""`` when they have none).
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -337,15 +384,32 @@ class Crontab:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The single read of the namespace. ``2>/dev/null || true`` swallows both a missing crontab
+          (``crontab -l`` exits 1 and prints to stderr) and a missing binary, so an empty table
+          reads as ``""``.
+        Which table that is follows the *caller's* identity, so the read takes the
+          request's escalation flags: an elevated request installs into root's table
+          with ``sudo crontab <spool>`` and must therefore read root's table, the same ``run_shell_privileged`` channel
+          the firewall, ufw and [`files.FileContents`][reemote.modules.files.files.FileContents] elevated reads ride. The flags are not a ``user=``
+          parameter in disguise -- the run-as user still comes only from the inventory
+          ``privilege`` data. Because ``sudo`` execs its command directly, the trailing ``2>/dev/null || true``
+          stays in the *login* shell and only ``crontab -l`` is elevated, which is exactly the
+          split wanted here (the [`files.FileContents`][reemote.modules.files.files.FileContents] self-wrap is needed for a compound whose
+          payload must run elevated; this one's payload is a single simple command).
+        The ``crontab_text``/``elevated_crontab_text`` SimulatedHost seams are those two whole-table stores: the
+          matching fact reads one, the ``crontab`` operation's install mutator writes the
+          one its request elevates to, so a simulated install reads back immediately and
+          a repeat is a no-op -- offline as well as over SSH.
+
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # The single read of the namespace, mirroring ``sysctl.SysctlFile``'s
@@ -380,7 +444,9 @@ class Crontab:
 
     @classmethod
     def command(cls) -> str:
-        """Shell dumping the invoking user's crontab (the empty string if none)."""
+        """Shell dumping the invoking user's crontab (the empty string if none).
+
+        """
         return cls.COMMAND
 
     @classmethod
@@ -418,26 +484,40 @@ class Crontab:
 
 
 class CrontabEntry(TypedDict):
-    """
+    """``CrontabEntry`` response fields.
+
+    Returned by [`CrontabEntries`][reemote.modules.crontab.crontab.CrontabEntries].
+
     Attributes:
-        command: The command the entry runs, rest of the line verbatim;
+        command (str): The command the entry runs, rest of the line verbatim;
             ``""`` for an environment line.
-        env: The whole ``NAME=value`` line verbatim (spaces around ``=``
-            included) for an environment line; ``""`` otherwise.
-        minute: The minute field, digits int-normalized (``0`` not ``"00"``);
+        env (str): The whole ``NAME=value`` line verbatim (spaces around ``=`` included)
+            for an environment line; ``""`` otherwise.
+        minute (str | int): The minute field, digits int-normalized (``0`` not
+            ``"00"``); ``""`` for a special-time entry or an environment line.
+        hour (str | int): The hour field, digits int-normalized; ``""`` for a
+            special-time entry or an environment line.
+        day_of_month (str | int): The day-of-month field, digits int-normalized;
             ``""`` for a special-time entry or an environment line.
-        hour: The hour field, digits int-normalized; ``""`` for a
+        month (str | int): The month field, digits int-normalized; ``""`` for a
             special-time entry or an environment line.
-        day_of_month: The day-of-month field, digits int-normalized; ``""``
-            for a special-time entry or an environment line.
-        month: The month field, digits int-normalized; ``""`` for a
-            special-time entry or an environment line.
-        day_of_week: The day-of-week field, digits int-normalized; ``""`` for
-            a special-time entry or an environment line.
-        special_time: The ``@``-prefixed nickname (``"@reboot"``, ``"@daily"``,
-            ...) for a special-time entry; ``""`` otherwise.
-        comments: The comment (and blank) lines immediately preceding the
-            entry, in file order; ``[]`` when the entry has none.
+        day_of_week (str | int): The day-of-week field, digits int-normalized;
+            ``""`` for a special-time entry or an environment line.
+        special_time (str): The ``@``-prefixed nickname (``"@reboot"``, ``"@daily"``, ...)
+            for a special-time entry; ``""`` otherwise.
+        comments (list[str]): The comment (and blank) lines immediately preceding
+            the entry, in file order; ``[]`` when the entry has none.
+
+    Note: Implementation details
+        One parsed crontab line -- the shared entry of [`CrontabEntries`][reemote.modules.crontab.crontab.CrontabEntries]. A TypedDict rather
+          than a class instance (the ``ApkPackageVersion`` rationale): entries are ordinary dicts, so
+          equality against a literal dict works and ``json.dumps`` serializes them directly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One parsed crontab line -- the shared entry of ``CrontabEntries``. A
@@ -478,6 +558,8 @@ EMPTY_ENTRY: CrontabEntry = {
 class CrontabEntries:
     """The invoking user's crontab, parsed into one entry per line.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -487,15 +569,18 @@ class CrontabEntries:
 
     **Returns:**
 
-    ```python
-    list[CrontabEntry]
-    ```
+    `list[`[`CrontabEntry`][reemote.modules.crontab.crontab.CrontabEntry]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        An empty or absent crontab reads as ``[]``.
+
+        Transport uses fact composition over sibling reads. ``parse`` works by matching
+          rows with ``ENV_REGEX``.
     """
 
     # Mirrors pyinfra's ``crontab.Crontab`` (whose documented example result
@@ -524,12 +609,11 @@ class CrontabEntries:
     def parse(cls, text: str) -> list[CrontabEntry]:
         """Parse whole-table text into one entry per schedule line.
 
-        Blank and comment lines accumulate into the next entry's
-        ``comments``; a ``@``-prefixed line becomes a special-time entry;
-        a ``NAME=value`` line (``ENV_REGEX``) becomes an environment entry;
-        any other line with five fields plus a command becomes a schedule
-        entry whose digits are int-normalized. A short, unclassifiable line
-        is skipped. Pure and testable.
+        Blank and comment lines accumulate into the next entry's ``comments``; a
+          ``@``-prefixed line becomes a special-time entry; a ``NAME=value`` line (``ENV_REGEX``)
+          becomes an environment entry; any other line with five fields plus a command
+          becomes a schedule entry whose digits are int-normalized. A short, unclassifiable
+          line is skipped. Pure and testable.
         """
         entries: list[CrontabEntry] = []
         comments: list[str] = []
@@ -587,11 +671,32 @@ class CrontabEntries:
 class CronFileEntry(TypedDict):
     """One parsed line from a system cron file such as ``/etc/cron.d``.
 
-    Schedule entries carry the five schedule fields plus the required ``user``
-    column and the command. Special-time entries carry ``special_time`` and the
-    same ``user``/``command`` pair. Environment entries carry ``env``; comments
-    and blank lines immediately preceding an entry are collected in
-    ``comments``. Inapplicable fields use their empty value.
+    Schedule entries carry the five schedule fields plus the required ``user`` column
+      and the command. Special-time entries carry ``special_time`` and the same ``user``/``command``
+      pair. Environment entries carry ``env``; comments and blank lines immediately
+      preceding an entry are collected in ``comments``. Inapplicable fields use their empty
+      value.
+
+    Returned by [`CronFileEntries`][reemote.modules.crontab.crontab.CronFileEntries] and [`CronFiles`][reemote.modules.crontab.crontab.CronFiles].
+
+    Attributes:
+        command (str): ``command`` field value.
+        env (str): ``env`` field value.
+        minute (str | int): ``minute`` field value.
+        hour (str | int): ``hour`` field value.
+        day_of_month (str | int): The day of month value.
+        month (str | int): ``month`` field value.
+        day_of_week (str | int): The day of week value.
+        special_time (str): The special time value.
+        user (str): ``user`` field value.
+        comments (list[str]): ``comments`` field value.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     command: str
@@ -623,6 +728,10 @@ EMPTY_CRON_FILE_ENTRY: CronFileEntry = {
 class CronFile:
     """The raw text of one system cron file, or None when it is absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(CronFile, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -632,15 +741,23 @@ class CronFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The marker distinguishes an existing empty file ("") from an absent one
+          (None). Reads use the shared ``remote_files`` SimulatedHost seam, so an install through
+          ``cron_file`` is immediately visible to both this fact and its structured
+          companions. A flagged read elevates the whole guarded compound, allowing
+          root-only cron files to be inspected as well.
+
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # The marker distinguishes an existing empty file ("") from an absent one
@@ -654,12 +771,11 @@ class CronFile:
     def command(cls, path: str) -> str:
         """Print the marker and content, exiting zero only for an absent file.
 
-        The compound is self-wrapped in ``sh -c`` because ``sudo`` and ``doas``
-        execute their payload directly rather than through a shell. A bare
-        ``test -e ... && { ...; }`` would elevate only the leading ``test`` and
-        leave ``cat`` running as the login user. The explicit absence arm keeps
-        an elevated missing-file read successful without hiding a real ``cat``
-        failure.
+        The compound is self-wrapped in ``sh -c`` because ``sudo`` and ``doas`` execute their
+          payload directly rather than through a shell. A bare ``test -e ... && { ...; }`` would elevate only
+          the leading ``test`` and leave ``cat`` running as the login user. The explicit
+          absence arm keeps an elevated missing-file read successful without hiding a real
+          ``cat`` failure.
         """
         quoted = shlex.quote(path)
         inner = (
@@ -693,6 +809,10 @@ class CronFile:
 class CronFileEntries:
     """One system cron file parsed into structured entries with user fields.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(CronFileEntries, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -702,20 +822,25 @@ class CronFileEntries:
 
     **Returns:**
 
-    ```python
-    list[CronFileEntry]
-    ```
+    `list[`[`CronFileEntry`][reemote.modules.crontab.crontab.CronFileEntry]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by matching
+          rows with ``ENV_REGEX``.
     """
 
     @classmethod
     def parse(cls, text: str) -> list[CronFileEntry]:
-        """Parse system-cron text, retaining each entry's required user."""
+        """Parse system-cron text, retaining each entry's required user.
+
+        """
         entries: list[CronFileEntry] = []
         comments: list[str] = []
         for line in text.splitlines():
@@ -777,6 +902,8 @@ class CronFileEntries:
 class CronFiles:
     """Every non-hidden regular file directly under ``/etc/cron.d``, parsed by path.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -786,15 +913,18 @@ class CronFiles:
 
     **Returns:**
 
-    ```python
-    dict[str, list[CronFileEntry]]
-    ```
+    ``dict[str, list[CronFileEntry]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates. ``parse`` works by returning ``{}`` when
+          input is empty or unmatched.
     """
 
     MARKER = "#reemote-cron-files"
@@ -809,16 +939,18 @@ class CronFiles:
 
     @classmethod
     def command(cls) -> str:
-        """Shell dumping every regular ``/etc/cron.d`` file in NUL-framed records."""
+        """Shell dumping every regular ``/etc/cron.d`` file in NUL-framed records.
+
+        """
         return cls.COMMAND
 
     @classmethod
     def parse(cls, output: str) -> dict[str, list[CronFileEntry]]:
         """Parse NUL-delimited ``marker, path, content`` records.
 
-        Length-independent NUL framing keeps a file without a trailing newline
-        from merging into the next record and prevents marker-like comments in
-        the file itself from being mistaken for section headers.
+        Length-independent NUL framing keeps a file without a trailing newline from
+          merging into the next record and prevents marker-like comments in the file itself
+          from being mistaken for section headers.
         """
         if not output:
             return {}
@@ -860,14 +992,18 @@ class CronFiles:
 def _spool_path(command: str, cron_name: str | None) -> str:
     """The deterministic ``/tmp`` spool path the crontab operation uploads to.
 
-    Named from the managed entry (``cron_name`` when set, else the command) so
-    the name is identical across the two deploy phases (a per-materialization
-    temp name would diverge and trip the determinism guard) while two distinct
-    entries get two distinct spools and never clobber one another's upload. The
-    content lands inside a sha1-derived ``/tmp`` directory rather than at the
-    top level, and the install ``rm -rf``s the whole directory afterwards. The
-    directory stays world-writable ``/tmp`` so the *unprivileged* scp can write
-    it -- the trade-off every spool-and-install operation makes.
+    Named from the managed entry (``cron_name`` when set, else the command) so the name is
+      identical across the two deploy phases (a per-materialization temp name would
+      diverge and trip the determinism guard) while two distinct entries get two
+      distinct spools and never clobber one another's upload. The content lands inside a
+      sha1-derived ``/tmp`` directory rather than at the top level, and the install
+      ``rm -rf``s the whole directory afterwards. The directory stays world-writable
+      ``/tmp`` so the *unprivileged* scp can write it -- the trade-off every
+      spool-and-install operation makes.
+
+    Args:
+        command (str): The ``command`` parameter.
+        cron_name (str | None): The ``cron_name`` parameter.
     """
     identity = f"{cron_name if cron_name is not None else ''}\0{command}"
     digest = hashlib.sha1(identity.encode()).hexdigest()[:16]
@@ -878,16 +1014,18 @@ def _spool_path(command: str, cron_name: str | None) -> str:
 class CrontabUploadCommand(TransferCommand):
     """Spool the new crontab text to a ``/tmp`` path on the target.
 
-    The first half of the write direction and a *non-shell* descriptor: it
-    copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``SysctlFileUploadCommand`` the
-    content is the whole-table text the operation computed (a plain ``str`` --
-    hashable and identical across phases), wrapped in a fresh ``io.BytesIO``
-    only at transfer time. The copy rides as the login user (transfers are
-    unprivileged, so the request's ``sudo`` does not apply), which is why the
-    spool lives in world-writable ``/tmp``.
+    The first half of the write direction and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. Like ``SysctlFileUploadCommand`` the content is the whole-table text the operation
+      computed (a plain ``str`` -- hashable and identical across phases), wrapped in a
+      fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user (transfers
+      are unprivileged, so the request's ``sudo`` does not apply), which is why the spool
+      lives in world-writable ``/tmp``.
+
+    Yielded by [`crontab`][reemote.modules.crontab.crontab.crontab] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the whole crontab text the operation installs
@@ -909,16 +1047,21 @@ class CrontabUploadCommand(TransferCommand):
 class CrontabInstallCommand(Command):
     """``crontab <spool>``: install the spooled text, then remove the spool dir.
 
-    The second half of the write direction. There is no destination file to
-    write -- the table lands in the user's crontab database -- so this is a
-    plain ``crontab`` install rather than the ``cp``+``chmod`` of the
-    sysctl/systemd install descriptors. The whole sequence is wrapped in
-    ``sh -c`` so a privileged request elevates the install and the spool
-    cleanup together (a bare ``sudo`` prefix would elevate only the first
-    command of the ``&&`` chain). ``crontab`` acts on the invoking identity:
-    flagged ``sudo=True`` (or run as another user through the inventory
-    ``privilege``) it installs that user's crontab, so the operation carries no
-    run-as parameter of its own. All paths are shell-quoted.
+    The second half of the write direction. There is no destination file to write --
+      the table lands in the user's crontab database -- so this is a plain ``crontab``
+      install rather than the ``cp``+``chmod`` of the sysctl/systemd install descriptors.
+      The whole sequence is wrapped in ``sh -c`` so a privileged request elevates the
+      install and the spool cleanup together (a bare ``sudo`` prefix would elevate only
+      the first command of the ``&&`` chain). ``crontab`` acts on the invoking identity:
+      flagged ``sudo=True`` (or run as another user through the inventory ``privilege``) it installs
+      that user's crontab, so the operation carries no run-as parameter of its own. All
+      paths are shell-quoted.
+
+    Yielded by [`crontab`][reemote.modules.crontab.crontab.crontab] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``.
     """
 
     spool: str  # where CrontabUploadCommand wrote the content
@@ -945,48 +1088,49 @@ async def crontab(
 ) -> AsyncGenerator[Command]:
     """Add, update or remove one crontab entry.
 
-    The entry is managed in the *invoking* user's table, so the request's
-    privilege picks which table: unprivileged edits the login user's crontab,
-    ``sudo=True`` (or ``su``/``doas``, with the run-as user from the inventory
-    ``privilege`` section) edits that user's. The idempotence read follows the
-    same identity, so an elevated request converges against the table it writes
-    (issue #86).
+    The entry is managed in the *invoking* user's table, so the request's privilege
+      picks which table: unprivileged edits the login user's crontab, ``sudo=True`` (or
+      ``su``/``doas``, with the run-as user from the inventory ``privilege`` section) edits
+      that user's. The idempotence read follows the same identity, so an elevated
+      request converges against the table it writes.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        command (str): The command the cron runs; also its identity unless a
-            ``cron_name`` is given.
-        present (bool, optional): Whether the entry should exist. ``False``
-            removes it. Defaults to True.
-        cron_name (str | None, optional): Name the entry with a marker comment
-            so later changes to ``command`` overwrite the same entry; lets two
-            identical commands coexist under different names. Defaults to None.
-        minute (str | int | list[str | int] | None, optional): Which minutes to
-            run; a list is comma-joined. Defaults to None (``*``).
-        hour (str | int | list[str | int] | None, optional): Which hours to run;
-            a list is comma-joined. Defaults to None (``*``).
-        month (str | int | list[str | int] | None, optional): Which months to
-            run; a list is comma-joined. Defaults to None (``*``).
-        day_of_week (str | int | list[str | int] | None, optional): Which days
-            of the week to run; a list is comma-joined. Defaults to None (``*``).
-        day_of_month (str | int | list[str | int] | None, optional): Which days
-            of the month to run; a list is comma-joined. Defaults to None (``*``).
-        special_time (str | None, optional): A cron nickname (``@reboot``,
-            ``@daily``, ...) used instead of the five schedule fields.
-            Defaults to None.
+        command (str): The command the cron runs; also its identity unless a ``cron_name``
+            is given.
+        present (bool, optional): Whether the entry should exist. ``False`` removes
+            it. Defaults to True.
+        cron_name (str | None, optional): Name the entry with a marker comment so
+            later changes to ``command`` overwrite the same entry; lets two identical
+            commands coexist under different names. Defaults to None.
+        minute (str | int | list[str | int] | None, optional): Which minutes to run;
+            a list is comma-joined. Defaults to None.
+        hour (str | int | list[str | int] | None, optional): Which hours to run; a
+            list is comma-joined. Defaults to None.
+        month (str | int | list[str | int] | None, optional): Which months to run; a
+            list is comma-joined. Defaults to None.
+        day_of_week (str | int | list[str | int] | None, optional): Which days of
+            the week to run; a list is comma-joined. Defaults to None.
+        day_of_month (str | int | list[str | int] | None, optional): Which days of
+            the month to run; a list is comma-joined. Defaults to None.
+        special_time (str | None, optional): A cron nickname (``@reboot``, ``@daily``, ...)
+            used instead of the five schedule fields. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer + install when the entry is added, updated
-            or removed; nothing when it is already in the desired state.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool transfer + install when the entry is added, updated or removed; nothing
+      when it is already in the desired state.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``CrontabUploadCommand``, ``CrontabInstallCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, crontab
 
@@ -1026,6 +1170,14 @@ async def crontab(
             present=False,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Crontab`][reemote.modules.crontab.crontab.Crontab].
+        Descriptors are constructed in code order (``CrontabUploadCommand`` then ``CrontabInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # pyinfra ``crontab.crontab`` parity.
@@ -1070,7 +1222,14 @@ async def crontab(
 
 
 def _cron_file_path(path: str) -> str:
-    """Resolve a relative cron-file name under ``/etc/cron.d``."""
+    """Resolve a relative cron-file name under ``/etc/cron.d``.
+
+    Args:
+        path (str): The ``path`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not path:
         raise ValueError("cron file path must not be empty")
     return path if path.startswith("/") else f"/etc/cron.d/{path}"
@@ -1079,7 +1238,13 @@ def _cron_file_path(path: str) -> str:
 def _render_cron_file(
     fields: dict[str, str | None], user: str, command: str
 ) -> str:
-    """Render one system-cron line, including its required user column."""
+    """Render one system-cron line, including its required user column.
+
+    Args:
+        fields (dict[str, str | None]): The ``fields`` parameter.
+        user (str): The ``user`` parameter.
+        command (str): The ``command`` parameter.
+    """
     if fields["special_time"]:
         return f"{fields['special_time']} {user} {command}"
     return (
@@ -1091,7 +1256,14 @@ def _render_cron_file(
 def _find_cron_file_entry(
     lines: list[str], command: str, cron_name: str | None, user: str
 ) -> tuple[int, int | None, dict[str, str | None]] | None:
-    """Locate a system-cron entry by marker or by command and user."""
+    """Locate a system-cron entry by marker or by command and user.
+
+    Args:
+        lines (list[str]): The ``lines`` parameter.
+        command (str): The ``command`` parameter.
+        cron_name (str | None): The ``cron_name`` parameter.
+        user (str): The ``user`` parameter.
+    """
     name_comment = f"{NAME_MARKER}{cron_name}" if cron_name is not None else None
     pending: list[tuple[int, str]] = []
     for idx, line in enumerate(lines):
@@ -1122,7 +1294,16 @@ def _edit_cron_file(
     cron_name: str | None,
     desired: dict[str, str | None],
 ) -> tuple[str | None, bool, str]:
-    """Add, update or remove one system-cron entry, preserving other lines."""
+    """Add, update or remove one system-cron entry, preserving other lines.
+
+    Args:
+        text (str | None): The ``text`` parameter.
+        command (str): The ``command`` parameter.
+        user (str): The ``user`` parameter.
+        present (bool): The ``present`` parameter.
+        cron_name (str | None): The ``cron_name`` parameter.
+        desired (dict[str, str | None]): The ``desired`` parameter.
+    """
     lines = (text or "").splitlines()
     found = _find_cron_file_entry(lines, command, cron_name, user)
     identity = f"{user} {command}"
@@ -1174,14 +1355,23 @@ def _edit_cron_file(
 
 
 def _cron_file_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool path for one managed cron file."""
+    """The deterministic ``/tmp`` spool path for one managed cron file.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-cron-file-{digest}/cron.d"
 
 
 @dataclass(frozen=True)
 class CronFileUploadCommand(TransferCommand):
-    """Spool one complete system-cron file to a deterministic ``/tmp`` path."""
+    """Spool one complete system-cron file to a deterministic ``/tmp`` path.
+
+    Yielded by [`cron_file`][reemote.modules.crontab.crontab.cron_file] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
+    """
 
     content: str
     dest: str
@@ -1197,7 +1387,14 @@ class CronFileUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class CronFileInstallCommand(Command):
-    """Install a spooled system-cron file as root with mode ``0644``."""
+    """Install a spooled system-cron file as root with mode ``0644``.
+
+    Yielded by [`cron_file`][reemote.modules.crontab.crontab.cron_file] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
+    """
 
     spool: str
     dest: str
@@ -1216,7 +1413,14 @@ class CronFileInstallCommand(Command):
 
 @dataclass(frozen=True)
 class CronFileRemoveCommand(Command):
-    """Remove an empty managed system-cron file."""
+    """Remove an empty managed system-cron file.
+
+    Yielded by [`cron_file`][reemote.modules.crontab.crontab.cron_file] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -1241,11 +1445,11 @@ async def cron_file(
 ) -> AsyncGenerator[Command]:
     """Add, update or remove one entry in a system cron file.
 
-    Manages files such as those under ``/etc/cron.d``. A relative ``path`` is
-    resolved under ``/etc/cron.d``; an absolute path may name any system cron
-    file. Unlike a user crontab, every schedule line requires a ``user`` field,
-    which is rendered between the schedule and command and used together with
-    the command as the entry's identity unless ``cron_name`` is supplied.
+    Manages files such as those under ``/etc/cron.d``. A relative ``path`` is resolved under
+      ``/etc/cron.d``; an absolute path may name any system cron file. Unlike a user crontab,
+      every schedule line requires a ``user`` field, which is rendered between the
+      schedule and command and used together with the command as the entry's identity
+      unless ``cron_name`` is supplied.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -1254,32 +1458,35 @@ async def cron_file(
         user (str): Required system-cron user column.
         present (bool, optional): Whether the entry should exist. Defaults to True.
         cron_name (str | None, optional): Marker-comment identity. Defaults to None.
-        minute (str | int | list[str | int] | None, optional): Minute field;
-            lists are comma-joined. Defaults to None (``*``).
-        hour (str | int | list[str | int] | None, optional): Hour field.
-            Defaults to None (``*``).
-        month (str | int | list[str | int] | None, optional): Month field.
-            Defaults to None (``*``).
+        minute (str | int | list[str | int] | None, optional): Minute field; lists
+            are comma-joined. Defaults to None.
+        hour (str | int | list[str | int] | None, optional): Hour field. Defaults to
+            None.
+        month (str | int | list[str | int] | None, optional): Month field. Defaults
+            to None.
         day_of_week (str | int | list[str | int] | None, optional): Weekday field.
-            Defaults to None (``*``).
+            Defaults to None.
         day_of_month (str | int | list[str | int] | None, optional): Day-of-month
-            field. Defaults to None (``*``).
-        special_time (str | None, optional): Cron nickname used instead of the
-            five schedule fields. Defaults to None.
+            field. Defaults to None.
+        special_time (str | None, optional): Cron nickname used instead of the five
+            schedule fields. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A spool transfer plus elevated install when the file changes,
-            or a removal when its last active entry is removed; nothing when in
-            state.
+    **Commands yielded:**
 
-    **Raises:**
+    A spool transfer plus elevated install when the file changes, or a removal when
+      its last active entry is removed; nothing when in state.
 
-    ```python
-    ValueError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``CronFileUploadCommand``, ``CronFileInstallCommand``, ``CronFileRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, crontab
 
@@ -1316,6 +1523,16 @@ async def cron_file(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CronFile`][reemote.modules.crontab.crontab.CronFile].
+        Early-return gates skip yielding when ``not changed`` or ``new_text is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``CronFileUploadCommand`` then ``CronFileInstallCommand`` then ``CronFileRemoveCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     dest = _cron_file_path(path)

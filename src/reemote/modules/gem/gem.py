@@ -20,7 +20,6 @@
 # receive an ``OpContext``, await facts, set ``ctx.changed``/``ctx.reason``,
 # and yield command descriptors; they never touch the host directly.
 
-
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -39,9 +38,12 @@ def _split_version(package: str) -> tuple[str, str | None]:
     """Split ``pkg=version`` into ``(name, version)``; version is None if absent.
 
     The spelling is reemote's one user-facing pin format, shared with
-    ``apt``/``dnf``/``apk``/``npm`` (whose ``_split_version`` this is the copy
-    of): split at the *last* ``=`` so a version string carrying ``=`` stays
-    whole, and return both halves verbatim. Pure and testable.
+      ``apt``/``dnf``/``apk``/``npm`` (whose ``_split_version`` this is the copy of): split at the
+      *last* ``=`` so a version string carrying ``=`` stays whole, and return both
+      halves verbatim. Pure and testable.
+
+    Args:
+        package (str): The ``package`` parameter.
     """
     name, sep, version = package.rpartition("=")
     return (name, version) if sep else (package, None)
@@ -50,10 +52,10 @@ def _split_version(package: str) -> tuple[str, str | None]:
 def _gem_package_spec(package: str) -> str:
     """Translate a ``<pkg>=<version>`` request into gem's ``<pkg>:<version>``.
 
-    The user-facing pin is reemote's shared ``=`` spelling; ``gem install``
-    accepts a version requirement appended to the name with ``:``, which is
-    also pyinfra's ``version_join`` for this operation. An unpinned name is
-    returned verbatim. Pure and testable.
+    An unpinned name is returned verbatim. Pure and testable.
+
+    Args:
+        package (str): The ``package`` parameter.
     """
     name, version = _split_version(package)
     return f"{name}:{version}" if version is not None else name
@@ -62,12 +64,14 @@ def _gem_package_spec(package: str) -> str:
 def _gem_split_spec(token: str) -> tuple[str, str | None]:
     """Split gem's ``<pkg>:<version>`` token into ``(name, version)``.
 
-    The exact inverse of ``_gem_package_spec``, splitting at the *last* ``:``.
-    A gem name never carries a colon (the character class RubyGems validates a
-    name against excludes it), so the split is unambiguous.
-    ``SimulatedHost``'s gem seam uses it to record which name and version a
-    ``gem install`` token touches; the library's own comparison goes the other
-    way, from the user-facing ``=`` pin.
+    The exact inverse of ``_gem_package_spec``, splitting at the *last* ``:``. A gem name never
+      carries a colon (the character class RubyGems validates a name against excludes
+      it), so the split is unambiguous. ``SimulatedHost``'s gem seam uses it to record which name
+      and version a ``gem install`` token touches; the library's own comparison goes the other
+      way, from the user-facing ``=`` pin.
+
+    Args:
+        token (str): The ``token`` parameter.
     """
     name, sep, version = token.rpartition(":")
     if not sep or not name:
@@ -76,7 +80,11 @@ def _gem_split_spec(token: str) -> tuple[str, str | None]:
 
 
 def _gem_user_dir_command(gem_bin: str = "gem") -> str:
-    """Resolve the invoking user's gem directory across RubyGems versions."""
+    """Resolve the invoking user's gem directory across RubyGems versions.
+
+    Args:
+        gem_bin (str, optional): The ``gem_bin`` parameter. Defaults to 'gem'.
+    """
     binary = shlex.quote(gem_bin)
     sed = shlex.quote(_USER_DIR_SED)
     return (
@@ -88,7 +96,11 @@ def _gem_user_dir_command(gem_bin: str = "gem") -> str:
 
 
 def _gem_home_command(gem_bin: str = "gem") -> str:
-    """Resolve the store the gem commands mutate, configuration default first."""
+    """Resolve the store the gem commands mutate, configuration default first.
+
+    Args:
+        gem_bin (str, optional): The ``gem_bin`` parameter. Defaults to 'gem'.
+    """
     binary = shlex.quote(gem_bin)
     sed = shlex.quote(_INSTALL_DIR_SED)
     return (
@@ -102,10 +114,13 @@ def _gem_home_command(gem_bin: str = "gem") -> str:
 def _gem_privileged_shell(shell: str) -> str:
     """Self-wrap one compound gem shell so elevation covers the whole script.
 
-    ``sudo`` and ``doas`` exec their command directly rather than through a
-    shell, so an elevated read of a compound -- assignments and command
-    substitutions alike -- needs its own ``sh -c`` wrapper or only its first
-    word would be elevated (the issue #69 self-wrap rule).
+    ``sudo`` and ``doas`` exec their command directly rather than through a shell, so an
+      elevated read of a compound -- assignments and command substitutions alike --
+      needs its own ``sh -c`` wrapper or only its first word would be elevated (the
+      self-wrap rule).
+
+    Args:
+        shell (str): The ``shell`` parameter.
     """
     return f"sh -c {shlex.quote(shell)}"
 
@@ -113,7 +128,13 @@ def _gem_privileged_shell(shell: str) -> str:
 def _gem_remote_options(
     repository: str | None, norc: bool, pre_release: bool
 ) -> list[str]:
-    """Options shared by remote version queries and repository installs."""
+    """Options shared by remote version queries and repository installs.
+
+    Args:
+        repository (str | None): The ``repository`` parameter.
+        norc (bool): The ``norc`` parameter.
+        pre_release (bool): The ``pre_release`` parameter.
+    """
     parts = ["--norc"] if norc else []
     if repository is not None:
         parts += ["--source", shlex.quote(repository)]
@@ -134,11 +155,14 @@ _VERSION_GLOB_CHARS = "*?["
 
 
 def _is_version_glob(pin: str) -> bool:
-    """Whether a pinned version is a glob pattern (``13.*``) rather than a
-    literal version.
+    """Whether a pinned version is a glob pattern (``13.*``) rather than a literal
+      version.
 
-    Bracket classes count as glob too, so ``13.[0-9]`` is read as the pattern
-    it spells; a version gem printed carries none of the three characters.
+    Bracket classes count as glob too, so ``13.[0-9]`` is read as the pattern it spells; a
+      version gem printed carries none of the three characters.
+
+    Args:
+        pin (str): The ``pin`` parameter.
     """
     return any(char in pin for char in _VERSION_GLOB_CHARS)
 
@@ -146,13 +170,15 @@ def _is_version_glob(pin: str) -> bool:
 def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether one installed ``version`` satisfies a pinned ``pin``.
 
-    A literal pin must appear verbatim (gem's original exact-match rule, the
-    ``apt.packages`` one before issue #41); a glob pin is matched with
-    :func:`fnmatch.fnmatchcase`, so ``13.*`` is satisfied by ``13.0.6``.
-    Case-sensitive on purpose, since RubyGems names and versions are. The
-    wildcard is reemote's convention only -- gem resolves the (quoted)
-    ``<pkg>:13.*`` token itself -- so the gate just has to be *sufficiently*
-    conservative, exactly as ``pip.packages``' is (issue #81).
+    A literal pin must appear verbatim (gem's original exact-match rule, the [`apt.packages`][reemote.modules.apt.apt.packages]
+      one before); a glob pin is matched with ``fnmatch.fnmatchcase``, so ``13.*`` is satisfied by
+      ``13.0.6``. Case-sensitive on purpose, since RubyGems names and versions are. The
+      wildcard is reemote's convention only -- gem resolves the (quoted) ``<pkg>:13.*`` token
+      itself -- so the gate just has to be *sufficiently* conservative, matching [`pip.packages`][reemote.modules.pip.pip.packages].
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        version (str): The ``version`` parameter.
     """
     if _is_version_glob(pin):
         return fnmatchcase(version, pin)
@@ -162,29 +188,33 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
     """Whether any of a gem's installed ``versions`` satisfies a ``pin``.
 
-    The presence test ``gem.packages`` runs against the versions
-    ``GemPackages`` reports for a name: an installed version satisfying a
-    wildcard pin makes the request present, which is what lets ``rake=13.*``
-    converge on the second pass instead of reinstalling every run (issue #81,
-    mirroring ``apt.packages`` #41, ``dnf.packages`` #80 and ``pip.packages``
-    #81).
+    The presence test [`gem.packages`][reemote.modules.gem.gem.packages] runs against the versions [`GemPackages`][reemote.modules.gem.gem.GemPackages] reports for a name: an
+      installed version satisfying a wildcard pin makes the request present, which is
+      what lets ``rake=13.*`` converge on the second pass instead of reinstalling every run (,
+      mirroring [`apt.packages`][reemote.modules.apt.apt.packages] #41, [`dnf.packages`][reemote.modules.dnf.dnf.packages] #80 and [`pip.packages`][reemote.modules.pip.pip.packages] #81).
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        versions (Iterable[str]): The ``versions`` parameter.
     """
     return any(_pin_satisfied_by(pin, version) for version in versions)
 
 
 def _gem_env(gem_home: str | None, gem_path: str | None) -> str:
-    """The ``VAR=value `` assignments to place in front of a ``gem`` call.
+    """The ``VAR=value`` assignments to place in front of a ``gem`` call.
 
-    ``gem_home`` renders as ``GEM_HOME`` (the tree an install writes into and
-    a listing reads) and ``gem_path`` as ``GEM_PATH`` (the lookup path) -- the
-    two environment variables the ``gem`` CLI itself reads, which is how a
-    non-default Ruby installation (rbenv, rvm, a relocated prefix) is
-    addressed, the ``NPM_CONFIG_PREFIX`` rendering npm uses. Each value is
-    ``shlex``-quoted, so a path carrying a metacharacter cannot break out of
-    the assignment. Returns the empty string when neither is requested, so
-    callers can concatenate it unconditionally. Because an assignment only
-    covers the command it precedes, this fragment must sit directly before
-    the gem executable.
+    ``gem_home`` renders as ``GEM_HOME`` (the tree an install writes into and a listing reads)
+      and ``gem_path`` as ``GEM_PATH`` (the lookup path) -- the two environment variables the
+      ``gem`` CLI itself reads, which is how a non-default Ruby installation (rbenv,
+      rvm, a relocated prefix) is addressed, the ``NPM_CONFIG_PREFIX`` rendering npm uses. Each value
+      is ``shlex``-quoted, so a path carrying a metacharacter cannot break out of the
+      assignment. Returns the empty string when neither is requested, so callers can
+      concatenate it unconditionally. Because an assignment only covers the command it
+      precedes, this fragment must sit directly before the gem executable.
+
+    Args:
+        gem_home (str | None): The ``gem_home`` parameter.
+        gem_path (str | None): The ``gem_path`` parameter.
     """
     parts = []
     if gem_home:
@@ -201,15 +231,18 @@ def _scope_key(
 ) -> str:
     """Key one gem store in the simulated package state.
 
-    gem keeps a separate tree per scope: the system ``GEM_HOME``, the
-    invoking user's ``Gem.user_dir`` (what ``--user-install`` selects), and
-    any tree an explicit ``GEM_HOME``/``GEM_PATH`` override relocates to. The
-    key names the scope the fact reports and the commands mutate, so a
-    simulated host can hold several independent trees and the fact seam, the
-    mutators and ``gem.packages`` all agree on which one a request touches.
-    An explicit override wins over the user scope -- the operation refuses
-    the combination anyway, but the fact's own command renders the same
-    precedence. Pure and testable.
+    gem keeps a separate tree per scope: the system ``GEM_HOME``, the invoking user's
+      ``Gem.user_dir`` (what ``--user-install`` selects), and any tree an explicit ``GEM_HOME``/``GEM_PATH`` override
+      relocates to. The key names the scope the fact reports and the commands mutate, so
+      a simulated host can hold several independent trees and the fact seam, the
+      mutators and [`gem.packages`][reemote.modules.gem.gem.packages] all agree on which one a request touches. An explicit
+      override wins over the user scope -- the operation refuses the combination anyway,
+      but the fact's own command renders the same precedence. Pure and testable.
+
+    Args:
+        user_install (bool, optional): The ``user_install`` parameter. Defaults to False.
+        gem_home (str | None, optional): The ``gem_home`` parameter. Defaults to None.
+        gem_path (str | None, optional): The ``gem_path`` parameter. Defaults to None.
     """
     if gem_home is not None:
         return f"gem_home={gem_home}"
@@ -249,16 +282,33 @@ _INSTALL_DIR_SED = (
 
 
 class GemPackageInfo(TypedDict):
-    """
+    """``GemPackageInfo`` response fields.
+
+    Returned by [`GemPackages`][reemote.modules.gem.gem.GemPackages] and [`GemRemoteVersions`][reemote.modules.gem.gem.GemRemoteVersions].
+
     Attributes:
-        name: The gem name exactly as ``gem list`` spells it (``"rake"``,
-            ``"io-console"``).
-        version: One installed version, platform tag and ``default:``
-            annotation stripped (``"13.0.6"``). A gem installed at several
-            versions contributes one entry per version.
-        default: ``True`` on a version ``gem list`` annotated as a default
-            gem (the Ruby's own stdlib copy -- ``gem uninstall`` can never
-            remove it); absent on every ordinarily installed gem.
+        name (str): The gem name exactly as ``gem list`` spells it (``"rake"``, ``"io-console"``).
+        version (str): One installed version, platform tag and ``default:`` annotation
+            stripped (``"13.0.6"``). A gem installed at several versions contributes one
+            entry per version.
+        default (bool): ``True`` on a version ``gem list`` annotated as a default gem (the
+            Ruby's own stdlib copy -- ``gem uninstall`` can never remove it); absent on every
+            ordinarily installed gem.
+
+    Note: Implementation details
+        One gem at one version -- the entry of the [`GemPackages`][reemote.modules.gem.gem.GemPackages] fact. A TypedDict rather
+          than a class instance: the answer is an ordinary name/version pair, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly --
+          the ``NpmPackageInfo``/``PipPackageInfo`` convention of every package-list fact in this codebase.
+          Gem names are compared verbatim -- RubyGems names are case-sensitive -- so,
+          unlike pip's PEP 503 folding, there is no normalization to share.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``default``) are only present when the source
+          output reports them.
     """
 
     # One gem at one version -- the entry of the ``GemPackages`` fact. A
@@ -278,7 +328,11 @@ class GemPackageInfo(TypedDict):
 
 
 class GemPackages:
-    """The installed gems, as ``GemPackageInfo`` entries.
+    """The installed gems, as [`GemPackageInfo`][reemote.modules.gem.gem.GemPackageInfo] entries.
+
+    Pass ``user_install`` (``bool``), default ``False``, ``gem_home`` (``str | None``), default ``None``,
+      ``gem_path`` (``str | None``), default ``None`` and ``gem_bin`` (``str``), default ``'gem'`` to
+      ``process``.
 
     **Commands:**
 
@@ -289,15 +343,33 @@ class GemPackages:
 
     **Returns:**
 
-    ```python
-    list[GemPackageInfo]
-    ```
+    `list[`[`GemPackageInfo`][reemote.modules.gem.gem.GemPackageInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        reemote's ``parse`` keeps every row gem prints: the versions inside the
+          parentheses are split on ``,``, a leading ``default:`` or trailing ``default``
+          annotation is kept as the entry's ``default`` flag (a default gem IS installed at
+          that version, which matters when an operation must not re-install it -- and
+          must not try to uninstall it either,), and a platform tag is dropped by taking
+          the first whitespace token of each version.
+        ``user_install`` cannot ride on the listing as a flag: ``gem list`` has no ``--user-install`` option
+          (``gem install``/``uninstall``/``update`` do, ``gem uninstall`` even defaults it on). The user store is
+          therefore addressed by path -- pinned into both ``GEM_HOME`` and ``GEM_PATH`` so the
+          listing reads exactly the tree a ``--user-install`` command writes. Which path to pin is
+          the version-dependent part: the machine verb ``gem env user_gemhome`` ("the path where gems
+          are installed when --user-install is given") only exists from RubyGems 3.3 on,
+          so a 3.2.x gem -- CentOS Stream 9 ships 3.2.33 -- rejects it with exit 1 and
+          nothing on stdout. Substituted verbatim, that empty answer made ``GEM_HOME=`` fall
+          back to the *system* store, the user gem never appeared in the listing and
+          every run re-installed it. So the verb is
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``PACKAGE_REGEX``,
+          sorting results, deduplicating entries.
     """
 
     # The reemote shape of pyinfra's ``gem.GemPackages`` fact, reading the
@@ -367,18 +439,15 @@ class GemPackages:
     ) -> str:
         """Shell listing one gem store over SSH.
 
-        ``gem list --local`` prints the ``name (versions)`` rows ``parse``
-        reads. The ``user_install`` scope pins ``GEM_HOME``/``GEM_PATH`` to the
-        user tree a ``--user-install`` install writes, resolved by asking gem
-        itself: ``gem env user_gemhome`` first, and only when that verb answers
-        nothing (RubyGems before 3.3 does not know it) the ``USER INSTALLATION
-        DIRECTORY`` line of plain ``gem env`` -- the ``BINDIR`` fallback idiom
-        ``GoPackages.command`` uses. An empty ``gem env user_gemhome`` on such
-        a gem used to pin an empty ``GEM_HOME``, which silently reads the
-        system store and re-installs the user gem on every run. An explicit
-        ``gem_home``/``gem_path`` override relocates the store instead. The
-        executable and every override are ``shlex``-quoted, so a path carrying
-        a metacharacter cannot break out of the argument.
+        ``gem list --local`` prints the ``name (versions)`` rows ``parse`` reads. The ``user_install`` scope pins
+          ``GEM_HOME``/``GEM_PATH`` to the user tree a ``--user-install`` install writes, resolved by asking gem
+          itself: ``gem env user_gemhome`` first, and only when that verb answers nothing (RubyGems before
+          3.3 does not know it) the ``USER INSTALLATION DIRECTORY`` line of plain ``gem env`` -- the ``BINDIR`` fallback
+          idiom ``GoPackages.command`` uses. An empty ``gem env user_gemhome`` on such a gem used to pin an empty
+          ``GEM_HOME``, which silently reads the system store and re-installs the user gem on
+          every run. An explicit ``gem_home``/``gem_path`` override relocates the store instead. The
+          executable and every override are ``shlex``-quoted, so a path carrying a
+          metacharacter cannot break out of the argument.
         """
         binary = shlex.quote(gem_bin)
         if user_install and gem_home is None and gem_path is None:
@@ -393,7 +462,9 @@ class GemPackages:
     def _parse_rows(
         cls, output: Iterable[str], *, newest_first: bool = False
     ) -> list[GemPackageInfo]:
-        """Parse rows, preserving remote order or sorting the local listing."""
+        """Parse rows, preserving remote order or sorting the local listing.
+
+        """
         if not newest_first:
             return cls.parse(output)
         rows: list[tuple[str, str]] = []
@@ -417,16 +488,12 @@ class GemPackages:
     def parse(cls, output: Iterable[str]) -> list[GemPackageInfo]:
         """Parse ``gem list`` rows into sorted, unique entries.
 
-        Only lines matching ``PACKAGE_REGEX`` contribute -- the header, blank
-        lines and warnings fall out. Each version token inside the
-        parentheses is stripped of its ``default:``/``default`` annotation and
-        its platform tag, and contributes one ``(name, version)`` pair; an
-        annotated pair carries ``default=True`` (the annotation kept as
-        provenance rather than discarded, issue #120). The
-        result is de-duplicated -- a pair seen both ways is an ordinary
-        install -- and sorted by ``(name, version)``. Empty
-        output -- a bare store -- reads as ``[]``, the counterpart of
-        pyinfra's ``default = dict``. Pure and testable.
+        Only lines matching ``PACKAGE_REGEX`` contribute -- the header, blank lines and warnings
+          fall out. Each version token inside the parentheses is stripped of its
+          ``default:``/``default`` annotation and its platform tag, and contributes one ``(name, version)`` pair;
+          an annotated pair carries ``default=True`` (the annotation kept as provenance rather than
+          discarded,). The result is de-duplicated -- a pair seen both ways is an ordinary
+          install -- and sorted by ``(name, version)``. Empty output -- a bare store. Pure and testable.
         """
         rows: dict[tuple[str, str], bool] = {}
         for line in output:
@@ -493,6 +560,11 @@ class GemPackages:
 class GemRemoteVersions:
     """One gem's published versions, newest first, or an empty list.
 
+    Pass ``name`` (``str``), ``repository`` (``str | None``), default ``None``, ``pre_release`` (``bool``),
+      default ``False``, ``norc`` (``bool``), default ``True``, ``gem_home`` (``str | None``), default
+      ``None``, ``gem_path`` (``str | None``), default ``None`` and ``gem_bin`` (``str``), default
+      ``'gem'`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -502,15 +574,15 @@ class GemRemoteVersions:
 
     **Returns:**
 
-    ```python
-    list[GemPackageInfo]
-    ```
+    `list[`[`GemPackageInfo`][reemote.modules.gem.gem.GemPackageInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Transport uses ``run_shell`` transport.
     """
 
     @classmethod
@@ -524,7 +596,9 @@ class GemRemoteVersions:
         gem_path: str | None = None,
         gem_bin: str = "gem",
     ) -> str:
-        """Shell listing one exact gem's remote versions in RubyGems order."""
+        """Shell listing one exact gem's remote versions in RubyGems order.
+
+        """
         parts = [
             f"{_gem_env(gem_home, gem_path)}{shlex.quote(gem_bin)}",
             "list",
@@ -538,7 +612,9 @@ class GemRemoteVersions:
 
     @classmethod
     def parse(cls, output: Iterable[str], name: str) -> list[GemPackageInfo]:
-        """Parse exact-name rows, preserving RubyGems' newest-first order."""
+        """Parse exact-name rows, preserving RubyGems' newest-first order.
+
+        """
         return [
             entry
             for entry in GemPackages._parse_rows(output, newest_first=True)
@@ -575,6 +651,8 @@ class GemRemoteVersions:
 class GemUserInstallDir:
     """The invoking user's gem directory, or ``None`` when unresolved.
 
+    Pass ``gem_bin`` to ``process`` (``ctx.facts.get(GemUserInstallDir, <gem_bin>)``).
+
     **Commands:**
 
     ```bash
@@ -584,25 +662,29 @@ class GemUserInstallDir:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Transport uses ``run_shell`` transport.
     """
 
     @classmethod
     def command(cls, gem_bin: str = "gem") -> str:
-        """Shell resolving the user directory with the RubyGems fallback."""
+        """Shell resolving the user directory with the RubyGems fallback.
+
+        """
         return _gem_user_dir_command(gem_bin)
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
-        """Return the first nonempty resolved directory line."""
+        """Return the first nonempty resolved directory line.
+
+        """
         return next((line.strip() for line in output if line.strip()), None)
 
     @classmethod
@@ -617,6 +699,10 @@ class GemUserInstallDir:
 class GemHome:
     """The store ``gem install`` and ``gem uninstall`` write to, or ``None``.
 
+    Pass ``gem_bin`` to ``process`` (``ctx.facts.get(GemHome, <gem_bin>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -627,15 +713,40 @@ class GemHome:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        A plain ``gem list --local`` reads gem's whole GEM_PATH -- every tree gem can *see* --
+          while the uninstaller reaches only its installation directory. That gap is
+          what ``gem.packages(present=False)`` gates on: a gem living outside the mutated store -- an
+          RPM-provided ``/usr/share/gems`` bundler on Enterprise Linux -- is listed as installed yet
+          makes ``gem uninstall`` exit 1 with ``Gem::InstallError`` ("not installed in GEM_HOME").
+        The store is *not* simply ``gem env home``. RubyGems applies the default options on
+          its own ``"gem" => "..."`` configuration line before anything else, and the Enterprise
+          Linux rubygems package puts an ``--install-dir=/usr/local/share/gems`` on it for the root identity, so there
+          ``gem env home`` answers the RPM's own ``/usr/share/gems`` while ``gem install`` and ``gem uninstall`` write to
+          ``/usr/local/share/gems``. The gate therefore resolved the wrong tree in both directions: it
+          queued the RPM bundler -- crashing the teardown -- and vetoed the gems gem had
+          really installed there. The configuration default is read first and the verb
+          used alone is the fallback, exactly the verb-then-label chain of [`GemUserInstallDir`][reemote.modules.gem.gem.GemUserInstallDir].
+        The line is baked per identity, not per host: on the same CentOS Stream 9
+          machine root gets ``--install-dir=`` while an unprivileged user gets ``--user-install``, with no
+          ``/etc/gemrc`` or ``~/.gemrc`` involved, and ``--norc`` does not silence it. The read
+          therefore has to run as the identity the request will mutate as, the way the
+          crontab reads follow their request's privilege: ``sudo``/``su``/``doas`` are
+          forwarded, and the compound self-wraps in ``sh -c`` so the escalation covers the
+          substitutions and not just their first word. The ``gem_home_dir`` SimulatedHost seam
+          answers for both identities -- one store per simulated machine, so no ``elevated_``
+          twin is needed.
+
+        Transport uses ``run_shell`` when unprivileged and ``run_shell_privileged`` when the request elevates.
     """
 
     # A plain ``gem list --local`` reads gem's whole GEM_PATH -- every tree gem
@@ -671,12 +782,16 @@ class GemHome:
 
     @classmethod
     def command(cls, gem_bin: str = "gem") -> str:
-        """Shell resolving this host's gem store, gem's configuration first."""
+        """Shell resolving this host's gem store, gem's configuration first.
+
+        """
         return _gem_home_command(gem_bin)
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
-        """Return the first nonempty directory line."""
+        """Return the first nonempty directory line.
+
+        """
         return next((line.strip() for line in output if line.strip()), None)
 
     @classmethod
@@ -710,17 +825,22 @@ class GemHome:
 class GemInstallCommand(Command):
     """``gem install [--user-install|--no-user-install] <packages>``.
 
-    The ``present=True`` direction of ``gem.packages`` (pyinfra's
-    ``install_command``). ``packages`` holds gem's own tokens -- bare names
-    and ``<pkg>:<version>`` pins alike, translated from the request's
-    ``<pkg>=<version>`` spelling by ``_gem_package_spec`` -- and every token,
-    like the bindir and the environment overrides, is ``shlex``-quoted, so a
-    metacharacter can never reach the remote shell unescaped. The scope flag
-    is rendered in *both* directions -- ``--user-install`` when asked,
-    ``--no-user-install`` otherwise -- so the tree written is always the one
-    the fact read, never the invoking user's home by gem's own writable-GEM_HOME
-    heuristic. ``bindir`` is Ansible's ``bindir``: the directory gem places
-    the gems' executables in.
+    The ``present=True`` direction of [`gem.packages`][reemote.modules.gem.gem.packages]. ``packages`` holds gem's own tokens -- bare names and
+      ``<pkg>:<version>`` pins alike, translated from the request's ``<pkg>=<version>`` spelling by ``_gem_package_spec`` --
+      and every token, like the bindir and the environment overrides, is ``shlex``-quoted,
+      so a metacharacter can never reach the remote shell unescaped. The scope flag is
+      rendered in *both* directions -- ``--user-install`` when asked, ``--no-user-install`` otherwise -- so the
+      tree written is always the one the fact read, never the invoking user's home by
+      gem's own writable-GEM_HOME heuristic. ``bindir`` is Ansible's ``bindir``: the
+      directory gem places the gems' executables in.
+
+    Yielded by [`packages`][reemote.modules.gem.gem.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``user_install``, ``bindir``, ``gem_home``, ``gem_path``, ``gem_bin``, ``repository``,
+      ``gem_source``, ``build_flags``, ``include_dependencies``, ``force``, ``norc``, ``pre_release``, ``include_doc``, ``env_shebang``,
+      ``install_dir``.
     """
 
     packages: tuple[str, ...]
@@ -778,11 +898,15 @@ class GemInstallCommand(Command):
 class GemUpdateCommand(Command):
     """``gem update [--user-install|--no-user-install] <packages>``.
 
-    Retained for direct-descriptor compatibility. ``gem.packages`` no longer
-    emits it: ``latest=True`` now installs the newest exact remote version so
-    an already-current host is a no-op. ``packages`` carries gem names and
-    optional ``<pkg>:<version>`` pins. Flag order, quoting and the environment
-    rendering are exactly as on ``GemInstallCommand``.
+    Retained for direct-descriptor compatibility. [`gem.packages`][reemote.modules.gem.gem.packages] no longer emits it: ``latest=True``
+      now installs the newest exact remote version so an already-current host is a
+      no-op. ``packages`` carries gem names and optional ``<pkg>:<version>`` pins. Flag order, quoting
+      and the environment rendering are exactly as on ``GemInstallCommand``.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``user_install``, ``bindir``, ``gem_home``, ``gem_path``, ``gem_bin``, ``repository``,
+      ``build_flags``, ``include_dependencies``, ``force``, ``norc``, ``pre_release``, ``include_doc``, ``env_shebang``, ``install_dir``.
     """
 
     packages: tuple[str, ...]
@@ -831,18 +955,20 @@ class GemUpdateCommand(Command):
 class GemRemoveCommand(Command):
     """``gem uninstall [--user-install|--no-user-install] ... <names>``.
 
-    The ``present=False`` direction of ``gem.packages`` (pyinfra's
-    ``uninstall_command``), rendered non-interactive -- a deliberate
-    deviation from pyinfra's bare ``gem uninstall <pkg>``, which stops at up
-    to three prompts an unattended deploy cannot answer: a version choice
-    when several versions are installed, the executables confirmation and the
-    dependent-gem confirmation. An unpinned removal therefore carries ``-a``
-    (all installed versions of each name), a pinned one ``--version <v>``
-    (that exact version), and both carry ``-x`` (drop the executables without
-    asking) and ``-I`` (ignore gems that depend on the removed one, the check
-    whose prompt the reference documents). ``names`` holds bare names: unlike
-    npm's uninstall, ``gem uninstall`` has no ``name:version`` token, so a
-    pinned removal is its own command with the version as a flag.
+    The ``present=False`` direction of [`gem.packages`][reemote.modules.gem.gem.packages], rendered non-interactive. An unpinned removal
+      therefore carries ``-a`` (all installed versions of each name), a pinned one
+      ``--version <v>`` (that exact version), and both carry ``-x`` (drop the executables without
+      asking) and ``-I`` (ignore gems that depend on the removed one, the check whose
+      prompt the reference documents). ``names`` holds bare names: unlike npm's uninstall,
+      ``gem uninstall`` has no ``name:version`` token, so a pinned removal is its own command with the
+      version as a flag.
+
+    Yielded by [`packages`][reemote.modules.gem.gem.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``names``, ``version``, ``user_install``, ``bindir``, ``gem_home``, ``gem_path``, ``gem_bin``,
+      ``force``, ``norc``, ``install_dir``.
     """
 
     names: tuple[str, ...]
@@ -907,55 +1033,59 @@ async def packages(
     Args:
         ctx (OpContext): Execution context for the operation.
         packages (str | list[str] | tuple[str, ...] | None, optional): Gems to
-            ensure. Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. Versions can be
-            pinned as ``<pkg>=<version>``. Defaults to None.
-        present (bool, optional): Whether the gems should be installed.
-            Defaults to True.
-        latest (bool, optional): Whether to update installed gems without a
-            pinned version. Defaults to False.
-        user_install (bool, optional): Whether the gems live in the invoking
-            user's gem directory (``--user-install``, Ansible's
-            ``user_install``) rather than the system store. Mutually exclusive
-            with ``gem_home``/``gem_path``. Defaults to False.
-        bindir (str | None, optional): The directory gem places executables
-            in, rendered as ``--bindir <dir>`` (Ansible's ``bindir``).
-            Defaults to None.
+            ensure. Prefer tuples when building requests via ``op()``, since ``OperationRequest``
+            kwargs must stay hashable. Versions can be pinned as ``<pkg>=<version>``. Defaults to
+            None.
+        present (bool, optional): Whether the gems should be installed. Defaults to
+            True.
+        latest (bool, optional): Whether to update installed gems without a pinned
+            version. Defaults to False.
+        user_install (bool, optional): Whether the gems live in the invoking user's
+            gem directory (``--user-install``, Ansible's ``user_install``) rather than the system store.
+            Mutually exclusive with ``gem_home``/``gem_path``. Defaults to False.
+        bindir (str | None, optional): The directory gem places executables in,
+            rendered as ``--bindir <dir>`` (Ansible's ``bindir``). Defaults to None.
         gem_home (str | None, optional): ``GEM_HOME`` override, rendered as a
-            command-environment assignment so the fact and the commands
-            address a relocated store. Defaults to None.
+            command-environment assignment so the fact and the commands address a
+            relocated store. Defaults to None.
         gem_path (str | None, optional): ``GEM_PATH`` override, rendered as a
             command-environment assignment. Defaults to None.
-        gem_bin (str, optional): Path or name of the ``gem`` executable,
-            Ansible's ``executable``. Defaults to ``"gem"``.
+        gem_bin (str, optional): Path or name of the ``gem`` executable, Ansible's
+            ``executable``. Defaults to 'gem'.
         repository (str | None, optional): Gem source URL passed as ``--source``.
             Defaults to None.
-        gem_source (str | None, optional): Path to one local ``.gem`` artifact.
-            Local installs always report a change. Defaults to None.
+        gem_source (str | None, optional): Path to one local ``.gem`` artifact. Local
+            installs always report a change. Defaults to None.
         build_flags (str | None, optional): Trusted native build flags appended
             after ``--``. Defaults to None.
-        include_dependencies (bool, optional): Install dependencies. Defaults to True.
+        include_dependencies (bool, optional): Install dependencies. Defaults to
+            True.
         force (bool, optional): Bypass dependency checks. Defaults to False.
         norc (bool, optional): Ignore ``.gemrc`` configuration. Defaults to True.
         pre_release (bool, optional): Allow prerelease versions. Defaults to False.
-        include_doc (bool, optional): Generate installation documentation.
+        include_doc (bool, optional): Generate installation documentation. Defaults
+            to False.
+        env_shebang (bool, optional): Rewrite executable shebangs with ``/usr/bin/env``.
             Defaults to False.
-        env_shebang (bool, optional): Rewrite executable shebangs with
-            ``/usr/bin/env``. Defaults to False.
         override_platform_install_dir (bool, optional): Resolve the user gem
             directory and pass it as ``--install-dir``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated gem package commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated gem package commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``GemInstallCommand``, ``GemRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import gem, op
 
@@ -985,7 +1115,6 @@ async def packages(
         # The queue is store-gated: a gem the listing sees but the
         # uninstaller cannot reach (a default gem, or one the distro package
         # manager owns outside the writable GEM_HOME) is skipped with a
-        # reason, never queued to fail (issue #120).
         # -> gem uninstall --norc --no-user-install -a -x -I bower
         yield op(
             gem.packages,
@@ -1006,6 +1135,16 @@ async def packages(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`GemUserInstallDir`][reemote.modules.gem.gem.GemUserInstallDir], [`GemPackages`][reemote.modules.gem.gem.GemPackages], [`GemHome`][reemote.modules.gem.gem.GemHome], [`GemRemoteVersions`][reemote.modules.gem.gem.GemRemoteVersions].
+        Early-return gates skip yielding when ``requested and gem_source is not None and present`` or ``versions is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``GemInstallCommand`` then ``GemRemoveCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # pyinfra ``gem.packages`` parity, extended to the surface the Ansible

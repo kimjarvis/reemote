@@ -15,19 +15,20 @@ running container; it does not make reemote itself a connector.
     options:
       show_root_heading: false
       members:
-        - LxcContainer
-        - LxcContainers
-        - LxcContainerInfo
-        - LxcTemplates
-        - LxcConfigPath
         - LxcConfig
         - LxcConfigFile
+        - LxcConfigPath
+        - LxcContainer
+        - LxcContainerInfo
+        - LxcContainers
         - LxcSnapshots
-        - container
-        - state
-        - config
+        - LxcTemplates
         - attach
+        - config
+        - container
         - snapshot
+        - state
+
 
 <!---
 

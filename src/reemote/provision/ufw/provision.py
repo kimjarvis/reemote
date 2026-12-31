@@ -3,9 +3,8 @@
 
 """Provision or deprovision ufw on Ubuntu and Alpine hosts.
 
-This is the wave form of ``examples/modules/ufw/provision_ufw.py``. The
-reemote ``ufw`` module drives the ``ufw`` CLI and deliberately does not install
-it, so this wave is the shared prerequisite for that module's examples. It
+The reemote ``ufw`` module drives the ``ufw`` CLI and deliberately does not
+install it, so this wave is the shared prerequisite for ufw deployments. It
 reads its per-host ``present`` flag from the resolved
 :class:`UfwProvisionVars` role variables and yields the family's single package
 request: ``apt.packages`` under ``sudo`` on Ubuntu and ``apk.packages`` under

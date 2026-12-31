@@ -18,8 +18,8 @@ and [`systemd`](systemd.md) for services.
         - DnfInstalledModules
         - DnfModule
         - DnfPackageInfo
-        - DnfPackageUpgrade
         - DnfPackages
+        - DnfPackageUpgrade
         - DnfRepoFile
         - DnfRepoList
         - DnfRepoListEntry
@@ -41,6 +41,7 @@ and [`systemd`](systemd.md) for services.
         - repo
         - rpm
         - update
+
 
 
 <!---

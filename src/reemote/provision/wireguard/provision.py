@@ -3,7 +3,6 @@
 
 """Provision or deprovision WireGuard on supported Linux families.
 
-This is the wave form of ``examples/modules/wireguard/provision_wireguard.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`WireguardProvisionVars` role variables and yields that family's package
 requests. ``run_waves`` applies each request before pulling the next, so the
@@ -57,7 +56,7 @@ EPEL_PACKAGES = ("epel-release",)
 WIREGUARD_REDHAT_PACKAGES = ("wireguard-tools",)
 
 #: The Alpine package set: the user-space tools plus the OpenRC service script
-#: (available since Alpine 3.20) the Alpine service examples use.
+#: (available since Alpine 3.20) Alpine OpenRC deployments use.
 WIREGUARD_ALPINE_PACKAGES = ("wireguard-tools", "wireguard-tools-openrc")
 
 

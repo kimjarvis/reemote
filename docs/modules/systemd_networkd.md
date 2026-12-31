@@ -11,23 +11,17 @@ compose package-manager and [`systemd`](systemd.md) operations for those tasks f
     options:
       show_root_heading: false
       members:
-        - NetworkdUnits
-        - NetworkdUnitInfo
-        - NetworkdUnitFile
-        - NetworkdLinks
-        - NetworkdLinkInfo
         - NetworkdConfig
-
-## Operations
-
-::: reemote.modules.systemd_networkd.systemd_networkd
-    options:
-      show_root_heading: false
-      members:
-        - network_unit
+        - NetworkdLinkInfo
+        - NetworkdLinks
+        - NetworkdUnitFile
+        - NetworkdUnitInfo
+        - NetworkdUnits
         - link_state
+        - network_unit
         - reconfigure_links
         - reload
+
 
 <!---
 
@@ -104,22 +98,5 @@ unprivileged regardless, since scp rides the connection as the login user).
 the connection.** Stage unit files with `reload=False` and reload once over an
 out-of-band console, review the `dry=True` plan first, and keep `link_state(up=False)`
 and `reconfigure_links` off the management interface.
-
-## Examples
-
-The scripts under
-[`examples/modules/systemd_networkd/`](../examples/modules/systemd_networkd.md) cover
-all four facts and all four operations and are supported on the host OS family
-`Ubuntu` only (`SUPPORTED_FAMILIES = ("Ubuntu",)` in the standalone provisioning
-helper). `networkctl` ships in Ubuntu's `systemd` package, so
-`provision_systemd_networkd.py --inventory inventory.json --present True` is an
-explicit no-op that contacts no host; the examples assume the software is present,
-read the inventory file named by `--inventory` (for example `inventory.json`,
-validated with `validate_inventory`), undo their own changes and stop after the dry
-plan with `--check`. Non-Ubuntu hosts are skipped with a visible reason. The
-`network_unit` example writes and removes both a `.network` and a `.link` file (the
-latter never chaining a reload), and the `link_state` example creates a temporary
-dummy link to exercise both `up=True` and `up=False` before removing it. They
-connect for real and are never run by the offline pytest suite.
 
 -->

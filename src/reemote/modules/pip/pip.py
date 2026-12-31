@@ -23,7 +23,6 @@
 # ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never
 # touch the host directly.
 
-
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -85,12 +84,20 @@ _REQUIREMENT_SYNTAX_REGEX = re.compile(r"[\[\]<>=!~;@]")
 
 
 def _has_supported_uri_scheme(token: str) -> bool:
-    """Whether a token starts with a URI prefix pip can resolve."""
+    """Whether a token starts with a URI prefix pip can resolve.
+
+    Args:
+        token (str): The ``token`` parameter.
+    """
     return token.lower().startswith(_PIP_SUPPORTED_URI_PREFIXES)
 
 
 def _is_uri_or_path_input(spec: str) -> bool:
-    """Whether a token is a supported URI/VCS reference or filesystem path."""
+    """Whether a token is a supported URI/VCS reference or filesystem path.
+
+    Args:
+        spec (str): The ``spec`` parameter.
+    """
     token = spec.lstrip()
     if _PIP_WINDOWS_PATH_REGEX.match(token):
         return True
@@ -106,7 +113,11 @@ def _is_uri_or_path_input(spec: str) -> bool:
 
 
 def _is_non_requirement_pip_input(spec: str) -> bool:
-    """Whether an invalid requirement token is another pip-accepted input form."""
+    """Whether an invalid requirement token is another pip-accepted input form.
+
+    Args:
+        spec (str): The ``spec`` parameter.
+    """
     token = spec.lstrip()
     return _PIP_OPTION_PREFIX_REGEX.match(token) is not None or _is_uri_or_path_input(
         token
@@ -116,13 +127,14 @@ def _is_non_requirement_pip_input(spec: str) -> bool:
 def _normalize_name(name: str) -> str:
     """The PEP 503-normalized form of a pip package name.
 
-    PEP 503 (adopted by PEP 426's comparison rule pyinfra cites) declares
-    ``-``, ``_`` and ``.`` equivalent separators and the name
-    case-insensitive, so ``Zope.Interface``, ``zope-interface`` and
-    ``zope.interface`` are one package. The normalization collapses runs of
-    separators to a single ``-`` and lowercases; both ``PipPackages.parse``
-    and ``pip.packages`` compare through this one helper, so a request's
-    spelling and the ``pip freeze`` row always meet in the same form.
+    PEP 503 declares ``-``, ``_`` and ``.`` equivalent separators and the name
+      case-insensitive, so ``Zope.Interface``, ``zope-interface`` and ``zope.interface`` are one package. The
+      normalization collapses runs of separators to a single ``-`` and lowercases;
+      both ``PipPackages.parse`` and [`pip.packages`][reemote.modules.pip.pip.packages] compare through this one helper, so a request's spelling
+      and the ``pip freeze`` row always meet in the same form.
+
+    Args:
+        name (str): The ``name`` parameter.
     """
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -130,11 +142,13 @@ def _normalize_name(name: str) -> str:
 def _split_pin(spec: str) -> tuple[str, str | None]:
     """Legacy fallback split for inputs that are not PEP 508 requirements.
 
-    PEP 508 parsing is the primary path. This fallback keeps URLs, local paths
-    and other pip-accepted non-requirement tokens usable without interpreting
-    their version syntax for legacy helper callers. The operation itself does
-    not use name-only fallback to prove these inputs installed; it passes them
-    through to pip.
+    PEP 508 parsing is the primary path. This fallback keeps URLs, local paths and
+      other pip-accepted non-requirement tokens usable without interpreting their
+      version syntax for legacy helper callers. The operation itself does not use
+      name-only fallback to prove these inputs installed; it passes them through to pip.
+
+    Args:
+        spec (str): The ``spec`` parameter.
     """
     name, sep, version = spec.partition("==")
     if sep:
@@ -146,15 +160,20 @@ def _split_pin(spec: str) -> tuple[str, str | None]:
 def _parse_requirement(spec: str) -> Requirement | None:
     """Parse a named PEP 508 requirement, or return None for other pip inputs.
 
-    Direct references are valid PEP 508 too, but their installed distribution
-    identity cannot be recovered from the URL here. Their URL must still be a
-    supported URI/VCS reference or filesystem path. They retain the legacy
-    fallback rather than being treated as ordinary named requirements. URLs,
-    paths and pip options that are not requirement grammar retain that same
-    fallback; malformed named requirements raise ``ValueError``. Markers are
-    deliberately not evaluated: this predicate answers whether the named
-    distribution is installed at a satisfying version, leaving target
-    environment selection to pip.
+    Direct references are valid PEP 508 too, but their installed distribution identity
+      cannot be recovered from the URL here. Their URL must still be a supported URI/VCS
+      reference or filesystem path. They retain the legacy fallback rather than being
+      treated as ordinary named requirements. URLs, paths and pip options that are not
+      requirement grammar retain that same fallback; malformed named requirements raise
+      ``ValueError``. Markers are deliberately not evaluated: this predicate answers whether
+      the named distribution is installed at a satisfying version, leaving target
+      environment selection to pip.
+
+    Args:
+        spec (str): The ``spec`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     try:
         requirement = Requirement(spec)
@@ -170,13 +189,21 @@ def _parse_requirement(spec: str) -> Requirement | None:
 
 
 def _requirement_name(spec: str) -> str:
-    """The distribution name used for named-requirement lookup and removal."""
+    """The distribution name used for named-requirement lookup and removal.
+
+    Args:
+        spec (str): The ``spec`` parameter.
+    """
     requirement = _parse_requirement(spec)
     return requirement.name if requirement is not None else _split_pin(spec)[0]
 
 
 def _has_version_constraint(spec: str) -> bool:
-    """Whether a token constrains its version rather than naming only a package."""
+    """Whether a token constrains its version rather than naming only a package.
+
+    Args:
+        spec (str): The ``spec`` parameter.
+    """
     requirement = _parse_requirement(spec)
     if requirement is not None:
         return bool(requirement.specifier)
@@ -186,9 +213,13 @@ def _has_version_constraint(spec: str) -> bool:
 def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether an installed version satisfies an exact or wildcard PEP 440 pin.
 
-    PEP 440 equality normalizes equivalent spellings (``1.16`` equals
-    ``1.16.0``) and defines ``==1.16.*`` as a prefix match that also accepts a
-    bare ``1.16``. Invalid installed versions never satisfy a constraint.
+    PEP 440 equality normalizes equivalent spellings (``1.16`` equals ``1.16.0``) and
+      defines ``==1.16.*`` as a prefix match that also accepts a bare ``1.16``. Invalid
+      installed versions never satisfy a constraint.
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        version (str): The ``version`` parameter.
     """
     try:
         return SpecifierSet(f"=={pin}").contains(version, prereleases=True)
@@ -197,17 +228,26 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 
 
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
-    """Whether any installed version satisfies a pinned ``pin``."""
+    """Whether any installed version satisfies a pinned ``pin``.
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        versions (Iterable[str]): The ``versions`` parameter.
+    """
     return any(_pin_satisfied_by(pin, version) for version in versions)
 
 
 def _requirement_satisfied_by(spec: str, version: str) -> bool:
     """Whether one installed version satisfies a package requirement token.
 
-    Named PEP 508 requirements use their complete specifier set, including
-    compound ranges, exclusions, compatible releases and wildcard pins. A
-    non-requirement pip input uses the legacy exact-pin/name-only fallback; a
-    malformed named requirement raises ``ValueError``.
+    Named PEP 508 requirements use their complete specifier set, including compound
+      ranges, exclusions, compatible releases and wildcard pins. A non-requirement pip
+      input uses the legacy exact-pin/name-only fallback; a malformed named requirement
+      raises ``ValueError``.
+
+    Args:
+        spec (str): The ``spec`` parameter.
+        version (str): The ``version`` parameter.
     """
     requirement = _parse_requirement(spec)
     if requirement is None:
@@ -225,12 +265,30 @@ def _requirement_satisfied_by(spec: str, version: str) -> bool:
 
 
 class PipPackageInfo(TypedDict):
-    """
+    """``PipPackageInfo`` response fields.
+
+    Returned by [`PipPackages`][reemote.modules.pip.pip.PipPackages].
+
     Attributes:
-        name: The PEP 503-normalized package name (``"zope-interface"`` for
-            whatever spelling ``pip freeze`` printed).
-        version: The installed version exactly as ``pip freeze`` printed it
-            (``"2.31.0"``, ``"1.0.0.post1"``, ``"2024.2-1"``).
+        name (str): The PEP 503-normalized package name (``"zope-interface"`` for whatever
+            spelling ``pip freeze`` printed).
+        version (str): The installed version exactly as ``pip freeze`` printed it (``"2.31.0"``,
+            ``"1.0.0.post1"``, ``"2024.2-1"``).
+
+    Note: Implementation details
+        One pip package at one version -- the entry of the [`PipPackages`][reemote.modules.pip.pip.PipPackages] fact. A TypedDict
+          rather than a class instance: the answer is an ordinary name/version pair, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly --
+          the ``ApkPackageVersion``/``FlatpakPackageInfo`` convention of every package-list fact in this codebase.
+          The name is normalized at parse time because comparison is normalized (see
+          ``_normalize_name``); the version stays verbatim, since pip has no canonical version
+          spelling to normalize to.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One pip package at one version -- the entry of the ``PipPackages``
@@ -248,7 +306,9 @@ class PipPackageInfo(TypedDict):
 
 
 class PipPackages:
-    """The installed pip packages, as ``PipPackageInfo`` entries.
+    """The installed pip packages, as [`PipPackageInfo`][reemote.modules.pip.pip.PipPackageInfo] entries.
+
+    Pass ``pip`` to ``process`` (``ctx.facts.get(PipPackages, <pip>)``).
 
     **Commands:**
 
@@ -258,15 +318,25 @@ class PipPackages:
 
     **Returns:**
 
-    ```python
-    list[PipPackageInfo]
-    ```
+    `list[`[`PipPackageInfo`][reemote.modules.pip.pip.PipPackageInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The ``pip`` argument selects the environment -- a bare ``pip``/``pip3`` on the
+          PATH or the ``bin/pip`` of a virtualenv -- and defaults to ``"pip"``; [`pip.packages`][reemote.modules.pip.pip.packages]
+          threads its own ``pip`` option through so the fact always reports the
+          environment the operation mutates.
+        The name is PEP 503-normalized in ``parse`` because the comparison below is
+          normalized; simulated state must therefore key the seam store by the
+          normalized name too. Editable ``-e ...`` and ``@ url`` rows match nothing: and are
+          skipped.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``PACKAGE_REGEX``,
+          sorting results, deduplicating entries.
     """
 
     # The reemote shape of pyinfra's ``pip.PipPackages`` fact. The ``pip``
@@ -306,10 +376,9 @@ class PipPackages:
     def command(cls, pip: str = "pip") -> str:
         """Shell listing ``pip``'s environment over SSH.
 
-        ``<pip> freeze --all`` prints one ``<name>==<version>`` row per
-        installed distribution, system packages included. The ``pip``
-        executable is ``shlex``-quoted, so a virtualenv path carrying a
-        metacharacter cannot break out of the argument.
+        ``<pip> freeze --all`` prints one ``<name>==<version>`` row per installed distribution, system packages
+          included. The ``pip`` executable is ``shlex``-quoted, so a virtualenv path carrying
+          a metacharacter cannot break out of the argument.
         """
         return f"{shlex.quote(pip)} freeze --all"
 
@@ -317,12 +386,11 @@ class PipPackages:
     def parse(cls, output: Iterable[str]) -> list[PipPackageInfo]:
         """Parse ``pip freeze`` rows into sorted, unique entries.
 
-        Only lines matching ``PACKAGE_REGEX`` contribute; each contributes one
-        ``PipPackageInfo`` whose ``name`` is the row's name normalized via
-        ``_normalize_name`` and whose ``version`` is the printed version
-        verbatim. A repeated name collapses into the entry seen last, and the
-        result is sorted by name. Empty output -- a bare environment, or one
-        whose rows all fail the regex -- reads as ``[]``. Pure and testable.
+        Only lines matching ``PACKAGE_REGEX`` contribute; each contributes one [`PipPackageInfo`][reemote.modules.pip.pip.PipPackageInfo] whose ``name``
+          is the row's name normalized via ``_normalize_name`` and whose ``version`` is the printed version
+          verbatim. A repeated name collapses into the entry seen last, and the result is
+          sorted by name. Empty output -- a bare environment, or one whose rows all fail the
+          regex -- reads as ``[]``. Pure and testable.
         """
         by_name: dict[str, str] = {}
         for line in output:
@@ -372,14 +440,24 @@ class _VirtualenvPython:
     # next to a deleted interpreter is a broken virtualenv, not a
     # converged one.
 
+    """Read the ``_VirtualenvPython`` host fact.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_VirtualenvPython, <path>)``).
+
+    **Returns:**
+
+    ``PythonVersionInfo`` | None
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     @classmethod
     def command(cls, path: str) -> str:
         """Guarded shell asking ``<path>/bin/python`` for its version.
 
-        ``test -x`` and the interpreter run inside one brace group whose
-        failure is swallowed by ``|| true``, so the command always exits 0
-        and prints the dotted triple only when a working interpreter is
-        there. The path is ``shlex``-quoted.
+        ``test -x`` and the interpreter run inside one brace group whose failure is swallowed
+          by ``|| true``, so the command always exits 0 and prints the dotted triple only when a
+          working interpreter is there. The path is ``shlex``-quoted.
         """
         interpreter = f"{shlex.quote(path)}/bin/python"
         return (
@@ -414,15 +492,16 @@ class _VirtualenvPython:
 class PipInstallCommand(Command):
     """``<pip> install [extra_args] <packages>``: install packages.
 
-    The ``present=True`` direction of ``pip.packages``. The pip executable and
-    every package token -- bare names, ``<pkg>==<version>`` pins and wildcard
-    pins (``six==1.16.*``, whose ``*`` PEP 440 resolves itself) alike --
-    are shell-quoted, so a metacharacter can never reach the remote shell
-    unescaped. ``extra_args`` is pyinfra's ``extra_install_args``: free-form
-    arguments for the install command, appended *unquoted* right after the
-    verb -- the ``dnf`` ``extra_args`` convention, which makes ``--index-url
-    <url>``-style fragments expressible at the cost of treating the value as a
-    raw shell fragment the caller must keep safe.
+    The ``present=True`` direction of [`pip.packages`][reemote.modules.pip.pip.packages]. The pip executable and every package token --
+      bare names, ``<pkg>==<version>`` pins and wildcard pins (``six==1.16.*``, whose ``*`` PEP 440
+      resolves itself) alike -- are shell-quoted, so a metacharacter can never reach the
+      remote shell unescaped.
+
+    Yielded by [`packages`][reemote.modules.pip.pip.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pip``, ``packages``, ``extra_args``.
     """
 
     pip: str
@@ -441,12 +520,15 @@ class PipInstallCommand(Command):
 class PipUpgradeCommand(Command):
     """``<pip> install [extra_args] --upgrade <packages>``: upgrade packages.
 
-    The ``latest`` upgrade path of ``pip.packages`` -- pyinfra's
-    ``upgrade_command``, built as the install command plus ``--upgrade`` so
-    the extra install arguments apply here too. Token order is pip's own: the
-    flag sits between the extra arguments and the package names. Names are
-    shell-quoted and ``extra_args`` is appended unquoted exactly as on
-    ``PipInstallCommand``.
+    The ``latest`` upgrade path of [`pip.packages`][reemote.modules.pip.pip.packages]. Token order is pip's own: the flag sits
+      between the extra arguments and the package names. Names are shell-quoted and
+      ``extra_args`` is appended unquoted exactly as on ``PipInstallCommand``.
+
+    Yielded by [`packages`][reemote.modules.pip.pip.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pip``, ``packages``, ``extra_args``.
     """
 
     pip: str
@@ -466,14 +548,16 @@ class PipUpgradeCommand(Command):
 class PipForceReinstallCommand(Command):
     """``<pip> install [extra_args] --force-reinstall <packages>``: reinstall packages.
 
-    The ``forcereinstall`` direction of ``pip.packages`` -- Ansible's
-    ``state=forcereinstall`` (there is no pyinfra counterpart): pip
-    re-resolves and reinstalls every named package even when the requested
-    version is already present. Built as the install command plus
-    ``--force-reinstall``, mirroring ``PipUpgradeCommand``'s token order so
-    the flag sits between the extra arguments and the package names. Names
-    are shell-quoted and ``extra_args`` is appended unquoted exactly as on
-    ``PipInstallCommand``.
+    The ``forcereinstall`` direction of [`pip.packages`][reemote.modules.pip.pip.packages]. Built as the install command plus ``--force-reinstall``,
+      mirroring ``PipUpgradeCommand``'s token order so the flag sits between the extra arguments and
+      the package names. Names are shell-quoted and ``extra_args`` is appended unquoted exactly
+      as on ``PipInstallCommand``.
+
+    Yielded by [`packages`][reemote.modules.pip.pip.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pip``, ``packages``, ``extra_args``.
     """
 
     pip: str
@@ -493,11 +577,16 @@ class PipForceReinstallCommand(Command):
 class PipRemoveCommand(Command):
     """``<pip> uninstall --yes <packages>``: remove packages.
 
-    The ``present=False`` direction of ``pip.packages`` (pyinfra's
-    ``uninstall_command``): the ``--yes`` flag answers pip's confirmation
-    prompt so the removal is non-interactive. ``packages`` holds bare
-    normalized-intent names, never ``==`` pins -- pip's *uninstall* rejects
-    requirement specifiers -- and every name is shell-quoted.
+    The ``present=False`` direction of [`pip.packages`][reemote.modules.pip.pip.packages]: the ``--yes`` flag answers pip's confirmation
+      prompt so the removal is non-interactive. ``packages`` holds bare normalized-intent
+      names, never ``==`` pins -- pip's *uninstall* rejects requirement specifiers --
+      and every name is shell-quoted.
+
+    Yielded by [`packages`][reemote.modules.pip.pip.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pip``, ``packages``.
     """
 
     pip: str
@@ -512,13 +601,16 @@ class PipRemoveCommand(Command):
 class PipRequirementsCommand(Command):
     """``<pip> install [extra_args] [--upgrade] -r <path>`` / ``<pip> uninstall --yes -r <path>``.
 
-    The ``requirements`` direction of ``pip.packages``, one descriptor for
-    both directions (the ``ApkVirtualCommand`` precedent). ``present=True``
-    installs the file -- with ``--upgrade`` when ``latest`` asks for it,
-    pyinfra's ``upgrade_command ... -r`` form; ``present=False`` removes every
-    package the file names. The pip executable and the file path are
-    shell-quoted, the extra install arguments appended unquoted, and the
-    ``-r`` token is pip's own requirements-file flag.
+    The ``requirements`` direction of [`pip.packages`][reemote.modules.pip.pip.packages], one descriptor for both directions (the ``ApkVirtualCommand``
+      precedent). ``present=True`` installs the file. The pip executable and the file path are
+      shell-quoted, the extra install arguments appended unquoted, and the ``-r`` token
+      is pip's own requirements-file flag.
+
+    Yielded by [`packages`][reemote.modules.pip.pip.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pip``, ``path``, ``present``, ``latest``, ``extra_args``.
     """
 
     pip: str
@@ -555,44 +647,48 @@ async def packages(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional): Packages
-            to ensure. Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. Named PEP 508
-            requirements are supported, including compound ranges
-            (``requests>=2.31,<3``), exclusions (``django!=4.2``), compatible
-            releases and exact/wildcard ``==`` pins (``six==1.16.*``). The
-            original token reaches pip quoted intact. Defaults to None.
-        present (bool, optional): Whether the packages should be installed.
-            Defaults to True.
-        latest (bool, optional): Whether to upgrade installed packages without
-            a pinned version. Defaults to False.
-        forcereinstall (bool, optional): Whether to run
-            ``pip install --force-reinstall`` on every requested package even
-            when its constrained version is already installed -- Ansible's
-            ``state=forcereinstall``. Stateless like ``requirements``: it
-            reads no fact, supersedes ``latest`` and always reports a change;
-            it is ignored when ``present=False`` and does not affect the
+        packages (str | list[str] | tuple[str, ...] | None, optional): Packages to
+            ensure. Prefer tuples when building requests via ``op()``, since ``OperationRequest``
+            kwargs must stay hashable. Named PEP 508 requirements are supported,
+            including compound ranges (``requests>=2.31,<3``), exclusions (``django!=4.2``), compatible
+            releases and exact/wildcard ``==`` pins (``six==1.16.*``). The original token
+            reaches pip quoted intact. Defaults to None.
+        present (bool, optional): Whether the packages should be installed. Defaults
+            to True.
+        latest (bool, optional): Whether to upgrade installed packages without a
+            pinned version. Defaults to False.
+        forcereinstall (bool, optional): Whether to run ``pip install --force-reinstall`` on every requested
+            package even when its constrained version is already installed -- Ansible's
+            ``state=forcereinstall``. Stateless like ``requirements``: it reads no fact, supersedes ``latest`` and
+            always reports a change; it is ignored when ``present=False`` and does not affect the
             ``requirements`` file. Defaults to False.
-        requirements (str | None, optional): Path of a requirements file to
-            install (or remove when ``present=False``); the file is applied on
-            every run, the operation is stateless for it. Defaults to None.
-        pip (str, optional): The pip executable -- a bare ``pip``/``pip3`` on
-            the PATH or a virtualenv's ``bin/pip`` path -- used for every
-            command and for the ``PipPackages`` fact. Defaults to "pip".
+        requirements (str | None, optional): Path of a requirements file to install
+            (or remove when ``present=False``); the file is applied on every run, the operation is
+            stateless for it. Defaults to None.
+        pip (str, optional): The pip executable -- a bare ``pip``/``pip3`` on the
+            PATH or a virtualenv's ``bin/pip`` path -- used for every command and for the
+            [`PipPackages`][reemote.modules.pip.pip.PipPackages] fact. Defaults to 'pip'.
         extra_install_args (str | None, optional): Free-form arguments appended
             (unquoted) to the install command. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated pip package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    pip install --force-reinstall
     ```
 
+    Generated pip package commands.
+
+    Descriptor types yielded on changes: ``PipRequirementsCommand``, ``PipForceReinstallCommand``, ``PipInstallCommand``, ``PipUpgradeCommand``, ``PipRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, pip
 
@@ -661,6 +757,16 @@ async def packages(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PipPackages`][reemote.modules.pip.pip.PipPackages].
+        Early-return gates skip yielding when ``requirement is None`` or ``versions is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PipRequirementsCommand`` then ``PipForceReinstallCommand`` then ``PipInstallCommand``
+          then ``PipUpgradeCommand`` then ``PipRemoveCommand``) and their ``shell()``/``transfer()`` methods render command
+          lines when the driver materializes the plan, so value validation inside
+          ``shell()`` fires at render time. Requests elevate command execution with
+          ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Named PEP 508 requirements are parsed with ``packaging``. A pinned or
@@ -818,17 +924,18 @@ async def packages(
 class PipVenvCreateCommand(Command):
     """``<python> -m venv [flags] <path>`` / ``virtualenv [-p <python>] [flags] <path>``: create a virtualenv.
 
-    The ``present=True`` direction of ``pip.venv`` (``venv=True``, pyinfra's
-    ``venv_command``) and ``pip.virtualenv`` (``venv=False``, its
-    ``virtualenv_command``), branch for branch. The stdlib branch names the
-    base interpreter itself (bare ``python`` when none was requested,
-    because ``venv`` has no ``-p`` option); the tool branch calls
-    ``virtualenv`` and passes the interpreter as ``-p`` only when one was
-    given. ``--system-site-packages`` is shared by both tools;
-    ``always_copy`` renders as ``--copies`` for the stdlib branch and
-    ``--always-copy`` for the tool, exactly as pyinfra maps it. Every
-    user string -- interpreter and path -- is ``shlex``-quoted, so a path
-    carrying a metacharacter cannot break out of the argument.
+    The ``present=True`` direction of [`pip.venv`][reemote.modules.pip.pip.venv] and [`pip.virtualenv`][reemote.modules.pip.pip.virtualenv] (``venv=False``, its ``virtualenv_command``), branch for
+      branch. The stdlib branch names the base interpreter itself (bare ``python`` when
+      none was requested, because ``venv`` has no ``-p`` option); the tool branch calls
+      ``virtualenv`` and passes the interpreter as ``-p`` only when one was given. Every user
+      string -- interpreter and path -- is ``shlex``-quoted, so a path carrying a
+      metacharacter cannot break out of the argument.
+
+    Yielded by ``_venv`` when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``python``, ``venv``, ``site_packages``, ``always_copy``.
     """
 
     path: str
@@ -860,12 +967,13 @@ class PipVenvCreateCommand(Command):
 class PipVenvRemoveCommand(Command):
     """``rm -rf <path>``: remove a virtualenv tree.
 
-    The ``present=False`` direction of ``pip.virtualenv``/``pip.venv`` and
-    the first half of an interpreter-mismatch recreate -- the same whole-
-    tree ``rm -rf`` pyinfra performs by delegating to
-    ``files.directory(present=False)``, restated as a pip-owned descriptor
-    because operations do not cross into another namespace. The path is
-    ``shlex``-quoted.
+    The path is ``shlex``-quoted.
+
+    Yielded by ``_venv`` when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -885,10 +993,27 @@ async def _venv(
 ) -> AsyncGenerator[Command]:
     """Reconcile one virtualenv; the shared body of ``virtualenv``/``venv``.
 
-    Reads the private ``_VirtualenvPython`` probe and, when a base
-    interpreter was requested, the public ``server.PythonVersion`` fact,
-    then yields at most a remove/create pair. Pure decision logic: all
-    host access happens through the two facts.
+    Reads the private ``_VirtualenvPython`` probe and, when a base interpreter was requested, the
+      public [`server.PythonVersion`][reemote.modules.server.server.PythonVersion] fact, then yields at most a remove/create pair. Pure decision
+      logic: all host access happens through the two facts.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        path (str): The ``path`` parameter.
+        python (str | None): The ``python`` parameter.
+        venv (bool): The ``venv`` parameter.
+        site_packages (bool): The ``site_packages`` parameter.
+        always_copy (bool): The ``always_copy`` parameter.
+        present (bool): The ``present`` parameter.
+
+    **Commands yielded:**
+
+    Descriptor types yielded on changes: ``PipVenvCreateCommand``, ``PipVenvRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
     """
 
     # The reconciliation, in the two-phase model's spirit: the probe is
@@ -968,29 +1093,27 @@ async def virtualenv(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): Filesystem location of the virtualenv.
-        python (str | None, optional): Base interpreter -- a bare
-            ``python``/``python3`` on the PATH, a versioned name or an
-            absolute path -- passed to ``virtualenv -p``. None uses the
-            tool's default. Defaults to None.
-        site_packages (bool, optional): Whether the virtualenv may see the
-            base interpreter's site-packages (``--system-site-packages``).
-            Defaults to False.
-        always_copy (bool, optional): Whether to copy rather than symlink
-            the interpreter files (``--always-copy``). Defaults to False.
-        present (bool, optional): Whether the virtualenv should exist.
-            Defaults to True.
+        python (str | None, optional): Base interpreter -- a bare ``python``/``python3`` on
+            the PATH, a versioned name or an absolute path -- passed to ``virtualenv -p``. None
+            uses the tool's default. Defaults to None.
+        site_packages (bool, optional): Whether the virtualenv may see the base
+            interpreter's site-packages (``--system-site-packages``). Defaults to False.
+        always_copy (bool, optional): Whether to copy rather than symlink the
+            interpreter files (``--always-copy``). Defaults to False.
+        present (bool, optional): Whether the virtualenv should exist. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated pip virtualenv commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    virtualenv -p
     ```
 
+    Generated pip virtualenv commands.
+
     Examples:
+
         ```python
         from reemote import op, pip
 
@@ -1023,6 +1146,11 @@ async def virtualenv(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``pip.virtualenv`` parity.
@@ -1073,29 +1201,23 @@ async def venv(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): Filesystem location of the virtualenv.
-        python (str | None, optional): Base interpreter -- a bare
-            ``python``/``python3`` on the PATH, a versioned name or an
-            absolute path -- run as ``<python> -m venv``. None uses bare
-            ``python``. Defaults to None.
-        site_packages (bool, optional): Whether the virtualenv may see the
-            base interpreter's site-packages (``--system-site-packages``).
-            Defaults to False.
-        always_copy (bool, optional): Whether to copy rather than symlink
-            the interpreter files (``--copies``). Defaults to False.
-        present (bool, optional): Whether the virtualenv should exist.
-            Defaults to True.
+        python (str | None, optional): Base interpreter -- a bare ``python``/``python3`` on
+            the PATH, a versioned name or an absolute path -- run as ``<python> -m venv``. None uses
+            bare ``python``. Defaults to None.
+        site_packages (bool, optional): Whether the virtualenv may see the base
+            interpreter's site-packages (``--system-site-packages``). Defaults to False.
+        always_copy (bool, optional): Whether to copy rather than symlink the
+            interpreter files (``--copies``). Defaults to False.
+        present (bool, optional): Whether the virtualenv should exist. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated pip virtualenv commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Generated pip virtualenv commands.
 
     Examples:
+
         ```python
         from reemote import op, pip
 
@@ -1119,6 +1241,11 @@ async def venv(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``pip.venv`` parity: pyinfra's thin wrapper over its shared

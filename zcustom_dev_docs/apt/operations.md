@@ -1,5 +1,5 @@
-<!-- Developer view of the exported apt operations and command descriptors,
-     including the full source (and its implementation comments). -->
+<!-- Developer view of the exported apt operations, including the full source
+     (and its implementation comments). -->
 
 ::: reemote.modules.apt.apt
     options:
@@ -19,23 +19,3 @@
         - sources_file
         - update
         - upgrade
-        - AptAutoRemoveCommand
-        - AptBuildDepCommand
-        - AptCleanCommand
-        - AptDistUpgradeCommand
-        - AptInstallCommand
-        - AptInstallFixCommand
-        - AptKeyInstallCommand
-        - AptKeyUploadCommand
-        - AptMarkHoldCommand
-        - AptMarkUnholdCommand
-        - AptPpaCommand
-        - AptRemoveCommand
-        - AptRepoInstallCommand
-        - AptRepoUploadCommand
-        - AptSourcesFileInstallCommand
-        - AptSourcesFileRemoveCommand
-        - AptSourcesFileUploadCommand
-        - AptUpdateCommand
-        - AptUpgradeCommand
-        - DebInstallCommand

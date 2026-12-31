@@ -1,13 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for the Tailscale facts, operations and command descriptors."""
+"""Offline tests for Tailscale harness-inexpressible behaviour.
+
+Parsing, command rendering, operation branches and elevation output live in
+the native fixtures under ``tests/fixtures/modules/tailscale``; these tests
+keep the SimulatedHost seams and copy isolation, transport error mapping,
+descriptor contracts, secret-spool transfer/cleanup, plan/log redaction,
+unknown ``**kwargs`` absorption and multi-step ``run`` convergence.
+"""
 
 import asyncio
 import json
 import os
 import re
-import runpy
 import shlex
 import stat
 import subprocess
@@ -28,10 +34,9 @@ from reemote import (
     op,
     tailscale,
 )
-from reemote.core import FactCache, OpContext, OperationError
+from reemote.core import FactCache, OpContext
 from reemote.drivers import command_shell, gather_fact, run, send_command
 from reemote.hosts import CommandNotFoundError, HostConnectionError
-from reemote.modules.sysctl.sysctl import SysctlSetCommand
 from reemote.modules.tailscale.tailscale import (
     TailscaleAuthenticateCommand,
     TailscaleAuthUploadCommand,
@@ -60,17 +65,6 @@ STATUS = json.dumps(
         },
     }
 )
-PREFS = json.dumps(
-    {
-        "AdvertiseRoutes": ["192.0.2.0/24", "192.0.2.0/24", "198.51.100.0/24"],
-        "AdvertiseExitNode": False,
-        "AcceptRoutes": True,
-        "AcceptDNS": True,
-        "ShieldsUp": False,
-        "RunSSH": True,
-        "WantRunning": True,
-    }
-)
 STATUS_INFO = {
     "backend_state": "Running",
     "self_dns_name": "node.example.ts.net.",
@@ -93,15 +87,6 @@ INVENTORY = [
         "family": "Ubuntu",
         "connection": {"key_path": "~/.ssh/id_ed25519"},
     }
-]
-# The connection-state example's preflight gate lives in the script itself;
-# ``runpy`` reads it the way a reader runs it -- by path -- and import opens no
-# connection.
-EXAMPLES_TAILSCALE = Path(__file__).resolve().parents[3] / "examples/modules/tailscale"
-CONNECTION_STATE_EXAMPLE = EXAMPLES_TAILSCALE / "tailscale_ensure_connection_state.py"
-TWO_HOSTS_INVENTORY = [
-    {"host": "node", "family": "Ubuntu", "connection": {}},
-    {"host": "peer", "family": "Ubuntu", "connection": {}},
 ]
 
 
@@ -176,91 +161,7 @@ def factory(entry: dict) -> SimulatedHost:
     return SimulatedHost.from_inventory(entry)
 
 
-# --- Facts: real transport and parsing ----------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("fact", "expected"),
-    [
-        (TailscaleStatus, STATUS_INFO),
-        (TailscaleIPs, STATUS_INFO["tailscale_ips"]),
-        (TailscalePeerCount, 2),
-    ],
-)
-async def test_status_facts_parse_real_transport(fact, expected):
-    host = CannedHost()
-    assert await fact.process(host) == expected
-    assert host.shells == ["tailscale status --json"]
-
-
-async def test_prefs_parse_real_transport():
-    host = CannedHost(PREFS)
-    assert await TailscalePrefs.process(host) == PREFS_INFO
-    assert host.shells == ["tailscale debug prefs --json"]
-
-
-@pytest.mark.parametrize(
-    ("fact", "expected"),
-    [
-        (
-            TailscaleStatus,
-            {
-                "backend_state": "Unknown",
-                "self_dns_name": "",
-                "tailscale_ips": [],
-                "current_tailnet": "",
-                "online": False,
-            },
-        ),
-        (TailscaleIPs, []),
-        (TailscalePeerCount, 0),
-        (
-            TailscalePrefs,
-            {
-                "advertise_routes": [],
-                "advertise_exit_node": False,
-                "accept_routes": False,
-                "accept_dns": False,
-                "shields_up": False,
-                "ssh_enabled": False,
-                "want_running": False,
-            },
-        ),
-    ],
-)
-@pytest.mark.parametrize("output", ["", "not json", "null", "[]", "42"])
-def test_facts_have_total_parsers(fact, expected, output):
-    assert fact.parse([output]) == expected
-
-
-def test_facts_reject_wrong_json_field_types():
-    output = [
-        json.dumps(
-            {
-                "BackendState": 7,
-                "Self": {
-                    "DNSName": None,
-                    "TailscaleIPs": "100.64.0.1",
-                    "Online": "false",
-                },
-                "CurrentTailnet": [],
-                "Peer": [],
-            }
-        )
-    ]
-    assert TailscaleStatus.parse(output) == {
-        "backend_state": "Unknown",
-        "self_dns_name": "",
-        "tailscale_ips": [],
-        "current_tailnet": "",
-        "online": False,
-    }
-    assert TailscaleIPs.parse(output) == []
-    assert TailscalePeerCount.parse(output) == 0
-    assert TailscalePrefs.parse(["null"])["ssh_enabled"] is False
-    assert (
-        TailscalePrefs.parse([json.dumps({"RunSSH": "true"})])["ssh_enabled"] is False
-    )
+# --- Facts: SimulatedHost seams, error mapping and gather_fact ----------------
 
 
 @pytest.mark.parametrize(
@@ -284,20 +185,6 @@ async def test_seam_reads_are_copies(fact, seam, value, mutated):
         assert getattr(host, seam) == value
 
 
-@pytest.mark.parametrize(
-    ("flags", "method"),
-    [({"sudo": True}, "sudo"), ({"su": True}, "su"), ({"doas": True}, "doas")],
-)
-async def test_elevated_fact_transport_forwards_flags(flags, method):
-    host = CannedHost()
-    assert await TailscaleStatus.process(host, **flags) == STATUS_INFO
-    assert host.shells == []
-    expected_flags = {"sudo": False, "su": False, "doas": False}
-    expected_flags.update(flags)
-    assert host.privileged == [("tailscale status --json", expected_flags)]
-    assert flags[method] is True
-
-
 async def test_elevated_seams_are_separate_from_login_identity():
     host = SimulatedHost(name="h")
     host.tailscale_status["backend_state"] = "Running"
@@ -308,23 +195,12 @@ async def test_elevated_seams_are_separate_from_login_identity():
     ] == "Stopped"
 
 
-async def test_elevated_read_keeps_stdout_on_nonzero_exit():
-    # The CLI exits non-zero when tailscaled is unreachable, and older
-    # releases exited 1 for a logged-out node even after printing the JSON,
-    # so an elevated read must report the state instead of raising.
-    needs_login = json.dumps({"BackendState": "NeedsLogin", "Self": {"Online": False}})
-    host = CannedHost(needs_login, exit_status=1)
-    status = await TailscaleStatus.process(host, sudo=True)
-    assert status["backend_state"] == "NeedsLogin"
-    assert host.shells == []
-
-
 async def test_elevated_read_maps_missing_command_to_not_found():
     host = CannedHost("", exit_status=127)
     with pytest.raises(CommandNotFoundError, match="command not found"):
         await TailscalePrefs.process(host, sudo=True)
     assert host.privileged == [
-        ("tailscale debug prefs --json", {"sudo": True, "su": False, "doas": False})
+        ("tailscale debug prefs", {"sudo": True, "su": False, "doas": False})
     ]
 
 
@@ -344,27 +220,6 @@ async def test_elevated_read_maps_wrapper_exit_one_absence_to_not_found(stderr):
     host = CannedHost("", exit_status=1, stderr=stderr)
     with pytest.raises(CommandNotFoundError, match=stderr):
         await TailscaleStatus.process(host, sudo=True)
-
-
-async def test_elevated_read_does_not_blame_tailscale_for_a_missing_sudo():
-    # A host that ships no sudo is an escalation problem, not proof that the
-    # CLI is absent: only the wrapper's own diagnostic is present, so the read
-    # stays on the tolerant tier instead of raising CommandNotFoundError.
-    host = CannedHost("", exit_status=1, stderr="sudo: command not found")
-    status = await TailscaleStatus.process(host, sudo=True)
-    assert status["backend_state"] == "Unknown"
-
-
-async def test_real_transport_preserves_json_line_separators():
-    # A raw U+2028 is legal inside a JSON string value; pre-splitting with
-    # ``splitlines`` would break the document apart, so it must reach the
-    # parser as one item.
-    stdout = json.dumps(
-        {"BackendState": "Running", "Self": {"DNSName": "node\u2028.example"}},
-        ensure_ascii=False,
-    )
-    status = await TailscaleStatus.process(CannedHost(stdout))
-    assert status["self_dns_name"] == "node\u2028.example"
 
 
 async def test_fact_gather_preserves_host_order():
@@ -475,51 +330,6 @@ def test_authenticate_quotes_options_and_cleans_spool_on_every_exit(
 # --- ensure_authenticated ------------------------------------------------------
 
 
-async def test_authenticate_running_is_noop_even_without_key():
-    ctx, commands = await materialize(
-        running_host(), op(tailscale.ensure_authenticated)
-    )
-    assert commands == []
-    assert not ctx.changed
-    assert ctx.reason == "Tailscale is already authenticated and running"
-
-
-@pytest.mark.parametrize("state", ["Stopped", "NeedsLogin", "Unknown"])
-async def test_authenticate_requires_key_when_not_running(state):
-    host = SimulatedHost(name="h")
-    host.tailscale_status["backend_state"] = state
-    with pytest.raises(OperationError, match="provide auth_key"):
-        await materialize(host, op(tailscale.ensure_authenticated))
-
-
-async def test_authenticate_yields_upload_then_cleanup_command():
-    ctx, commands = await materialize(
-        SimulatedHost(name="h"),
-        op(
-            tailscale.ensure_authenticated,
-            auth_key="top-secret",
-            hostname="node",
-            login_server="https://login.example.ts.net",
-            advertise_tags=("tag:one",),
-            sudo=True,
-            ignored_global=True,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        TailscaleAuthUploadCommand(
-            auth_key="top-secret", dest=_auth_spool("top-secret")
-        ),
-        TailscaleAuthenticateCommand(
-            spool=_auth_spool("top-secret"),
-            hostname="node",
-            login_server="https://login.example.ts.net",
-            advertise_tags=("tag:one",),
-        ),
-    ]
-    assert "top-secret" not in ctx.reason
-
-
 async def test_authenticate_elevated_read_and_apply_use_root_store():
     host = SimulatedHost(name="h")
     host.tailscale_status["backend_state"] = "Running"
@@ -564,62 +374,6 @@ async def test_authenticate_dry_run_never_transfers_key():
 
 
 # --- configure_node -----------------------------------------------------------
-
-
-async def test_configure_node_reconciles_only_changed_flags():
-    host = running_host()
-    host.tailscale_prefs["advertise_routes"] = []
-    ctx, commands = await materialize(
-        host,
-        op(
-            tailscale.configure_node,
-            advertise_routes=("198.51.100.0/24", "192.0.2.0/24"),
-            advertise_exit_node=True,
-            accept_routes=True,
-            accept_dns=False,
-            shields_up=False,
-            ssh=False,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        TailscaleSetCommand(
-            flags=(
-                "--advertise-routes=0.0.0.0/0,192.0.2.0/24,198.51.100.0/24,::/0",
-                "--advertise-exit-node=true",
-                "--accept-dns=false",
-                "--ssh=false",
-            )
-        )
-    ]
-    assert "advertise_exit_node" in ctx.reason
-
-
-async def test_configure_node_ignores_route_order_and_duplicates():
-    host = running_host()
-    host.tailscale_prefs["advertise_routes"] = ["192.0.2.0/24"]
-    ctx, commands = await materialize(
-        host,
-        op(tailscale.configure_node, advertise_routes=("192.0.2.0/24", "192.0.2.0/24")),
-    )
-    assert not ctx.changed and commands == []
-
-
-async def test_configure_node_exit_node_compares_effective_default_routes():
-    host = running_host()
-    host.tailscale_prefs.update(
-        advertise_exit_node=True,
-        advertise_routes=["0.0.0.0/0", "::/0", "192.0.2.0/24"],
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            tailscale.configure_node,
-            advertise_routes=("192.0.2.0/24",),
-            advertise_exit_node=True,
-        ),
-    )
-    assert not ctx.changed and commands == []
 
 
 async def test_exit_node_and_explicit_routes_converge_together():
@@ -670,15 +424,6 @@ async def test_exit_node_only_apply_models_implicit_routes():
     ]
 
 
-async def test_configure_node_empty_routes_clear_existing_routes():
-    host = running_host()
-    ctx, commands = await materialize(
-        host, op(tailscale.configure_node, advertise_routes=())
-    )
-    assert commands == [TailscaleSetCommand(flags=("--advertise-routes=",))]
-    assert ctx.changed
-
-
 async def test_explicit_default_routes_without_exit_node_converge():
     # Default routes advertised explicitly while the exit-node flag is
     # unchanged stay stored: the apply must converge, not churn every run.
@@ -695,20 +440,6 @@ async def test_explicit_default_routes_without_exit_node_converge():
     assert host.tailscale_prefs["advertise_routes"] == ["0.0.0.0/0", "::/0"]
     ctx, commands = await materialize(host, request)
     assert not ctx.changed and commands == []
-
-
-async def test_configure_node_none_leaves_every_preference_alone():
-    ctx, commands = await materialize(running_host(), op(tailscale.configure_node))
-    assert commands == []
-    assert not ctx.changed
-
-
-@pytest.mark.parametrize("state", ["Stopped", "NeedsLogin"])
-async def test_configure_node_requires_running_node(state):
-    host = SimulatedHost(name="h")
-    host.tailscale_status["backend_state"] = state
-    with pytest.raises(OperationError, match="authenticate the node"):
-        await materialize(host, op(tailscale.configure_node, ssh=True))
 
 
 def test_set_command_quotes_each_flag():
@@ -742,30 +473,6 @@ async def test_configure_node_apply_converges_and_preserves_unspecified_flags():
 # --- ensure_connection_state --------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("state", "present", "action", "changed"),
-    [
-        ("Running", True, None, False),
-        ("Stopped", False, None, False),
-        ("Stopped", True, "up", True),
-        ("NeedsLogin", True, "up", True),
-        ("Running", False, "down", True),
-        ("NeedsLogin", False, None, False),
-    ],
-)
-async def test_connection_state_idempotence(state, present, action, changed):
-    host = SimulatedHost(name="h")
-    host.tailscale_status["backend_state"] = state
-    ctx, commands = await materialize(
-        host, op(tailscale.ensure_connection_state, present=present)
-    )
-    assert ctx.changed is changed
-    assert commands == ([] if action is None else [TailscaleConnectionCommand(action)])
-    if action:
-        await send_command(host, commands[0])
-        assert (host.tailscale_status["backend_state"] == "Running") is (action == "up")
-
-
 async def test_connection_state_apply_converges():
     host = running_host()
 
@@ -787,149 +494,7 @@ async def test_connection_state_apply_converges():
     assert host.elevated_tailscale_status["backend_state"] == "Running"
 
 
-# --- example: the connection-state preflight gate -----------------------------
-
-
-def loaded_globals(entrypoint) -> dict:
-    """The globals a ``runpy``-loaded script's function actually reads.
-
-    ``runpy.run_path`` returns a *snapshot* of the module namespace, so
-    patching that dict leaves the functions reading their own globals; the
-    corpus' example tests (see ``wireguard_config.py``) go through the
-    entrypoint instead, which is what this helper returns.
-    """
-    return entrypoint.__globals__
-
-
-async def test_preflight_refuses_a_node_that_never_enrolled(monkeypatch):
-    """A logged-out node stops the example before ``tailscale up`` can block.
-
-    Finding 15 of the #125 sweep: on a ``NeedsLogin`` node the CLI prints a
-    login URL and waits for a browser, so the row waited out its whole budget
-    instead of naming the absent enrolment. The gate is what turns that stall
-    back into an attributable, sub-second failure, so the test pins the three
-    things a reader needs from it: the state it reads, the hosts it names, and
-    the script it points at.
-    """
-    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
-    gathered: list[list[str]] = []
-
-    async def fake_gather(hosts, fact, *args, **kwargs):
-        assert fact is tailscale.TailscaleStatus
-        gathered.append([host.name for host in hosts])
-        return {
-            "node": {"backend_state": "NeedsLogin"},
-            "peer": {"backend_state": "Running"},
-        }
-
-    monkeypatch.setitem(
-        loaded_globals(program["refuse_interactive_login"]), "gather_fact", fake_gather
-    )
-    with pytest.raises(SystemExit) as refusal:
-        await program["refuse_interactive_login"](TWO_HOSTS_INVENTORY)
-
-    assert gathered == [["node", "peer"]]
-    message = str(refusal.value)
-    assert "NeedsLogin" in message
-    assert "node" in message
-    assert "peer" not in message
-    assert "tailscale_ensure_authenticated.py" in message
-
-
-@pytest.mark.parametrize("state", ["Running", "Stopped", "Unknown"])
-async def test_preflight_passes_a_node_that_can_reconnect(monkeypatch, state):
-    """Only the interactive-login state is refused, and the gate returns quietly."""
-    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
-
-    async def fake_gather(hosts, fact, *args, **kwargs):
-        return {host.name: {"backend_state": state} for host in hosts}
-
-    monkeypatch.setitem(
-        loaded_globals(program["refuse_interactive_login"]), "gather_fact", fake_gather
-    )
-    assert await program["refuse_interactive_login"](INVENTORY) == {"node": state}
-
-
-async def test_main_awaits_the_gate_before_the_plan(monkeypatch, tmp_path):
-    """The gate runs after inventory validation and before any dry plan."""
-    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
-    inventory_file = tmp_path / "inventory.json"
-    inventory_file.write_text(json.dumps(TWO_HOSTS_INVENTORY), encoding="utf-8")
-
-    async def fake_gather(hosts, fact, *args, **kwargs):
-        assert fact is tailscale.TailscaleStatus
-        return {
-            "node": {"backend_state": "NeedsLogin"},
-            "peer": {"backend_state": "Running"},
-        }
-
-    async def never_run(*args, **kwargs):
-        raise AssertionError("the plan must not run once the gate refuses")
-
-    namespace = loaded_globals(program["main"])
-    monkeypatch.setitem(namespace, "gather_fact", fake_gather)
-    monkeypatch.setitem(namespace, "run", never_run)
-    with pytest.raises(SystemExit) as refusal:
-        await program["main"](["--inventory", str(inventory_file), "--check"])
-
-    message = str(refusal.value)
-    assert "NeedsLogin" in message
-    assert "node" in message
-    assert "peer" not in message
-    assert "tailscale_ensure_authenticated.py" in message
-
-
-async def test_main_check_stops_after_the_plan(monkeypatch, tmp_path):
-    """``--check`` gathers the gate and dry plan, then returns without applying."""
-    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
-    inventory_file = tmp_path / "inventory.json"
-    inventory_file.write_text(json.dumps(INVENTORY), encoding="utf-8")
-    calls: list[bool] = []
-
-    async def fake_gather(hosts, fact, *args, **kwargs):
-        return {host.name: {"backend_state": "Running"} for host in hosts}
-
-    async def fake_run(inventory, deploy, *, dry=False, **kwargs):
-        calls.append(dry)
-        assert dry is True
-        return {"node": []}, None, []
-
-    namespace = loaded_globals(program["main"])
-    monkeypatch.setitem(namespace, "gather_fact", fake_gather)
-    monkeypatch.setitem(namespace, "run", fake_run)
-    assert await program["main"](["--inventory", str(inventory_file), "--check"]) is None
-    assert calls == [True]
-
-
 # --- configure_ip_forwarding --------------------------------------------------
-
-
-async def test_forwarding_not_needed_is_noop_without_fact_read():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(tailscale.configure_ip_forwarding))
-    assert not ctx.changed and commands == []
-    assert "not needed" in ctx.reason
-
-
-@pytest.mark.parametrize(
-    ("live", "ipv6", "expected"),
-    [
-        ({}, True, ["net.ipv4.ip_forward", "net.ipv6.conf.all.forwarding"]),
-        ({"net.ipv4.ip_forward": 1}, True, ["net.ipv6.conf.all.forwarding"]),
-        ({"net.ipv4.ip_forward": 1, "net.ipv6.conf.all.forwarding": 1}, True, []),
-        ({"net.ipv4.ip_forward": 1}, False, []),
-    ],
-)
-async def test_forwarding_reconciles_only_disabled_values(live, ipv6, expected):
-    host = SimulatedHost(name="h", sysctls=live)
-    ctx, commands = await materialize(
-        host,
-        op(tailscale.configure_ip_forwarding, advertise_exit_node=True, ipv6=ipv6),
-    )
-    assert commands == [SysctlSetCommand(key=key, value="1") for key in expected]
-    assert ctx.changed is bool(expected)
-    if not expected:
-        assert "already enabled" in ctx.reason
 
 
 async def test_forwarding_apply_converges_and_logs_sudo():
@@ -950,6 +515,27 @@ async def test_forwarding_apply_converges_and_logs_sudo():
     assert [entry.changed for entry in report.log] == [True, False]
     assert host.sysctls == {"net.ipv4.ip_forward": 1}
     assert "$ sudo sysctl -w net.ipv4.ip_forward=1" in format_log(report, show_commands=True)
+
+
+# --- Unknown kwargs absorption -------------------------------------------------
+
+
+async def test_operations_absorb_unknown_kwargs():
+    sysctls = {"net.ipv4.ip_forward": 1, "net.ipv6.conf.all.forwarding": 1}
+    requests = [
+        op(tailscale.ensure_authenticated, unknown_option=True),
+        op(tailscale.configure_node, unknown_option=True),
+        op(tailscale.ensure_connection_state, unknown_option=True),
+        op(
+            tailscale.configure_ip_forwarding,
+            advertise_exit_node=True,
+            unknown_option=True,
+        ),
+    ]
+    for request in requests:
+        host = running_host(sysctls=sysctls)
+        _ctx, commands = await materialize(host, request)
+        assert commands == []
 
 
 # --- Public surface and request validation ------------------------------------

@@ -14,11 +14,9 @@ the tool and [`files`](files.md) for its configuration.
         - FlatpakPackageInfo
         - FlatpakPackages
         - FlatpakUpdates
-        - FlatpakInstallCommand
-        - FlatpakUpdateCommand
-        - FlatpakRemoveCommand
-        - packages
         - latest
+        - packages
+
 
 
 

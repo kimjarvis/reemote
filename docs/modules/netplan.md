@@ -85,9 +85,9 @@ after the write is how a deploy expresses the same sequencing.
       show_root_heading: false
       members:
         - NetplanConfig
-        - NetplanRenderer
-        - NetplanFiles
         - NetplanFile
-        - config
+        - NetplanFiles
+        - NetplanRenderer
         - absent
         - apply
+        - config

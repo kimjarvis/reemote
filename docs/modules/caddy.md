@@ -36,12 +36,12 @@ custom DNS plugins generally require an `xcaddy` build managed separately.
     options:
       show_root_heading: false
       members:
-        - CaddyVersion
         - CaddyConfig
         - CaddyConfigValidation
-        - CaddyServiceState
         - CaddyServiceEnabled
-        - packages
+        - CaddyServiceState
+        - CaddyVersion
         - config
-        - validate
+        - packages
         - service
+        - validate

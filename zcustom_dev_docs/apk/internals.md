@@ -4,21 +4,21 @@
 ::: reemote.modules.apk.apk
     options:
       members:
-        - _to_int
-        - _VERSION_OP_REGEX
-        - _split_constraint
-        - _split_world_line
-        - _normalize_constraint
+        - _add_repo_line
+        - _apk_package_spec
         - _ApkProvide
         - _ApkProvides
-        - _split_version
-        - _VERSION_GLOB_CHARS
+        - _GLOB_TAIL_REGEX
         - _is_version_glob
+        - _normalize_constraint
         - _pin_satisfied_by
         - _pin_satisfied_by_any
-        - _GLOB_TAIL_REGEX
-        - _apk_package_spec
+        - _remove_repo_line
         - _repo_line_pattern
         - _repo_spool_path
-        - _add_repo_line
-        - _remove_repo_line
+        - _split_constraint
+        - _split_version
+        - _split_world_line
+        - _to_int
+        - _VERSION_GLOB_CHARS
+        - _VERSION_OP_REGEX

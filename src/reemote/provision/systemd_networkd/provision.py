@@ -3,9 +3,7 @@
 
 """Provision or deprovision the ``networkctl`` client on supported hosts.
 
-This is the wave form of
-``examples/modules/systemd_networkd/provision_systemd_networkd.py``. The wave
-reads its per-host ``present`` flag from the resolved
+This wave form reads its per-host ``present`` flag from the resolved
 :class:`SystemdNetworkdProvisionVars` role variables, but both directions are
 deliberate no-ops that yield no stage items and contact no host: Ubuntu ships
 ``networkctl`` inside the ``systemd`` package every Ubuntu server installs, so

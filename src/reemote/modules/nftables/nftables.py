@@ -23,7 +23,9 @@ from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 
 
 class _ReadDenied:
-    """Sentinel for a root read neither local nor passwordless sudo could make."""
+    """Sentinel for a root read neither local nor passwordless sudo could make.
+
+    """
 
 
 _DENIED = _ReadDenied()
@@ -63,7 +65,16 @@ _PRIORITIES = {
 
 
 async def _root_read(host: Host, command: str) -> str | _ReadDenied:
-    """Run the cheap probe, preserving missing-binary and denial outcomes."""
+    """Run the cheap probe, preserving missing-binary and denial outcomes.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+    """
     shell = f"{command} || sudo -n {command}"
     result = await host.run_shell_result(shell)
     if result.exit_status != 0:
@@ -85,10 +96,22 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
 
 
 def _empty_ruleset() -> dict[str, Any]:
+    """Run the ``nftables._empty_ruleset`` helper.
+
+    Args:
+    """
     return {"tables": {}, "chains": {}, "sets": {}, "maps": {}, "rules": []}
 
 
 def _parse_json(output: Iterable[str]) -> dict[str, Any]:
+    """Run the ``nftables._parse_json`` helper.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+
+    Raises:
+        TypeError: When an argument has an unsupported type.
+    """
     text = "\n".join(output).strip()
     if not text:
         return {}
@@ -121,6 +144,14 @@ _TIME_UNITS = {
 
 
 def _normalize_timeout(value: Any) -> str:
+    """Run the ``nftables._normalize_timeout`` helper.
+
+    Args:
+        value (Any): The ``value`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     text = str(value).strip()
     match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([A-Za-z]*)", text)
     if match is None:
@@ -136,15 +167,23 @@ def _normalize_timeout(value: Any) -> str:
 def _nft_string(value: str) -> str:
     """Render a value as an nft string literal.
 
-    nft re-lexes the transaction text itself and only accepts double-quoted
-    strings, so the shell quoting from ``shlex.quote`` is not enough: it leaves
-    ``:``, ``'`` and spaces untouched and never protects against a ``"``.
+    nft re-lexes the transaction text itself and only accepts double-quoted strings,
+      so the shell quoting from ``shlex.quote`` is not enough: it leaves ``:``, ``'`` and
+      spaces untouched and never protects against a ``"``.
+
+    Args:
+        value (str): The ``value`` parameter.
     """
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
 
 
 def _normalize_element_text(value: str) -> str:
+    """Run the ``nftables._normalize_element_text`` helper.
+
+    Args:
+        value (str): The ``value`` parameter.
+    """
     tokens = shlex.split(value)
     normalized: list[str] = []
     index = 0
@@ -164,6 +203,11 @@ def _normalize_element_text(value: str) -> str:
 
 
 def _element_text(value: Any) -> str:
+    """Run the ``nftables._element_text`` helper.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     if isinstance(value, str):
         return _normalize_element_text(value)
     if isinstance(value, dict) and "val" in value:
@@ -182,6 +226,11 @@ def _element_text(value: Any) -> str:
 
 
 def _normalize_set(value: dict[str, Any]) -> dict[str, Any]:
+    """Run the ``nftables._normalize_set`` helper.
+
+    Args:
+        value (dict[str, Any]): The ``value`` parameter.
+    """
     result = dict(value)
     result["set_type"] = value.get("type", "")
     result["flags"] = list(value.get("flags", []))
@@ -190,6 +239,11 @@ def _normalize_set(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_chain(value: dict[str, Any]) -> dict[str, Any]:
+    """Run the ``nftables._normalize_chain`` helper.
+
+    Args:
+        value (dict[str, Any]): The ``value`` parameter.
+    """
     result = dict(value)
     if "prio" in value:
         result["priority"] = value["prio"]
@@ -197,7 +251,11 @@ def _normalize_chain(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def _parse_ruleset(output: Iterable[str]) -> dict[str, Any]:
-    """Normalize ``nft -j list ruleset`` without textual scraping."""
+    """Normalize ``nft -j list ruleset`` without textual scraping.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     result = _empty_ruleset()
     for item in _parse_json(output).get("nftables", []):
         if not isinstance(item, dict):
@@ -222,29 +280,77 @@ def _parse_ruleset(output: Iterable[str]) -> dict[str, Any]:
 
 
 def _validate_family(family: str) -> None:
+    """Run the ``nftables._validate_family`` helper.
+
+    Args:
+        family (str): The ``family`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if family not in _FAMILIES:
         raise ValueError(f"unsupported nftables family {family!r}")
 
 
 def _validate_name(value: str, label: str) -> None:
+    """Run the ``nftables._validate_name`` helper.
+
+    Args:
+        value (str): The ``value`` parameter.
+        label (str): The ``label`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not value or "\x00" in value:
         raise ValueError(f"{label} must be non-empty and contain no NUL")
 
 
 def _scope(family: str | None, table: str | None) -> tuple[str | None, str | None]:
+    """Run the ``nftables._scope`` helper.
+
+    Args:
+        family (str | None): The ``family`` parameter.
+        table (str | None): The ``table`` parameter.
+    """
     if family is not None:
         _validate_family(family)
     return family, table
 
 
 def _matches(key: tuple[str, ...], family: str | None, table: str | None) -> bool:
+    """Run the ``nftables._matches`` helper.
+
+    Args:
+        key (tuple[str, ...]): The ``key`` parameter.
+        family (str | None): The ``family`` parameter.
+        table (str | None): The ``table`` parameter.
+    """
     return (family is None or key[0] == family) and (
         table is None or key[1] == table
     )
 
 
 class _NftablesFact:
-    """Shared seam and elevated real-transport implementation."""
+    """Shared seam and elevated real-transport implementation.
+
+    **Commands:**
+
+    ```bash
+    nft -j list ruleset || sudo -n nft -j list ruleset
+    ```
+
+    **Returns:**
+
+    ``Any``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     COMMAND = "nft -j list ruleset || sudo -n nft -j list ruleset"
     SEAM = "nftables_ruleset"
@@ -293,15 +399,18 @@ class NftablesRuleset(_NftablesFact):
 
     **Returns:**
 
-    ```python
-    dict[str, Any]
-    ```
+    `dict[str, ```Any```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by
+          deduplicating entries.
     """
 
     CATEGORY = "ruleset"
@@ -314,6 +423,8 @@ class NftablesRuleset(_NftablesFact):
 class NftablesTables(_NftablesFact):
     """Active nftables tables keyed by ``(family, name)``.
 
+    Pass ``family`` to ``process`` (``ctx.facts.get(NftablesTables, <family>)``).
+
     **Commands:**
 
     ```bash
@@ -322,15 +433,17 @@ class NftablesTables(_NftablesFact):
 
     **Returns:**
 
-    ```python
-    dict[tuple[str, str], dict[str, Any]]
-    ```
+    ``dict[tuple[str, str], dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     CATEGORY = "tables"
@@ -350,6 +463,9 @@ class NftablesTables(_NftablesFact):
 class NftablesChains(_NftablesFact):
     """Active chains keyed by ``(family, table, name)``.
 
+    Pass ``family`` (``str | None``), default ``None`` and ``table`` (``str | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -358,15 +474,17 @@ class NftablesChains(_NftablesFact):
 
     **Returns:**
 
-    ```python
-    dict[tuple[str, str, str], dict[str, Any]]
-    ```
+    ``dict[tuple[str, str, str], dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     CATEGORY = "chains"
@@ -386,6 +504,9 @@ class NftablesChains(_NftablesFact):
 class NftablesSets(_NftablesFact):
     """Named sets and maps keyed by ``(family, table, name)``.
 
+    Pass ``family`` (``str | None``), default ``None`` and ``table`` (``str | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -394,15 +515,18 @@ class NftablesSets(_NftablesFact):
 
     **Returns:**
 
-    ```python
-    dict[tuple[str, str, str], dict[str, Any]]
-    ```
+    ``dict[tuple[str, str, str], dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by
+          deduplicating entries.
     """
 
     CATEGORY = "sets"
@@ -427,6 +551,9 @@ class NftablesSets(_NftablesFact):
 class NftablesRules(_NftablesFact):
     """Rules with their handles, expressions and counters.
 
+    Pass ``family`` (``str | None``), default ``None``, ``table`` (``str | None``), default ``None`` and
+      ``chain`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -435,15 +562,17 @@ class NftablesRules(_NftablesFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     CATEGORY = "rules"
@@ -471,6 +600,12 @@ class NftablesRules(_NftablesFact):
 
 
 def _object_scope(family: str, table: str) -> str:
+    """Run the ``nftables._object_scope`` helper.
+
+    Args:
+        family (str): The ``family`` parameter.
+        table (str): The ``table`` parameter.
+    """
     _validate_family(family)
     _validate_name(family, "family")
     _validate_name(table, "table")
@@ -478,7 +613,15 @@ def _object_scope(family: str, table: str) -> str:
 
 
 def _nft_transaction_shell(commands: Iterable[str], *, check: bool = False) -> str:
-    """Render one atomic nft transaction, self-wrapped for whole-shell elevation."""
+    """Render one atomic nft transaction, self-wrapped for whole-shell elevation.
+
+    Args:
+        commands (Iterable[str]): The ``commands`` parameter.
+        check (bool, optional): The ``check`` parameter. Defaults to False.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     lines = tuple(commands)
     if not lines:
         raise ValueError("nftables transaction requires at least one command")
@@ -497,6 +640,11 @@ def _rule_comment(rule: dict[str, Any]) -> str | None:
     # ``nft -j list ruleset`` hoists a rule's comment onto the rule object and
     # leaves it out of ``expr``; the expr-level shape is what a transaction this
     # module wrote reads back through the simulated seam. Both are honoured.
+    """Run the ``nftables._rule_comment`` helper.
+
+    Args:
+        rule (dict[str, Any]): The ``rule`` parameter.
+    """
     top = rule.get("comment")
     if isinstance(top, str):
         return top
@@ -512,6 +660,11 @@ def _rule_comment(rule: dict[str, Any]) -> str | None:
 
 
 def _json_value(value: Any) -> str:
+    """Run the ``nftables._json_value`` helper.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     if isinstance(value, dict):
         if "set" in value:
             return "{ " + ", ".join(sorted(_json_value(v) for v in value["set"])) + " }"
@@ -530,7 +683,11 @@ def _json_value(value: Any) -> str:
 
 
 def _expression_text(expression: dict[str, Any]) -> str:
-    """Render common nft JSON expressions back to nft syntax for exact matching."""
+    """Render common nft JSON expressions back to nft syntax for exact matching.
+
+    Args:
+        expression (dict[str, Any]): The ``expression`` parameter.
+    """
     if "match" in expression:
         match = expression["match"]
         left = match["left"]
@@ -603,6 +760,12 @@ def _expression_text(expression: dict[str, Any]) -> str:
 
 
 def _normalize_rule(rule: str, *, ignore_comment: bool = False) -> str:
+    """Run the ``nftables._normalize_rule`` helper.
+
+    Args:
+        rule (str): The ``rule`` parameter.
+        ignore_comment (bool, optional): The ``ignore_comment`` parameter. Defaults to False.
+    """
     tokens = shlex.split(rule)
     normalized: list[str] = []
     comments: list[str] = []
@@ -699,12 +862,24 @@ def _normalize_rule(rule: str, *, ignore_comment: bool = False) -> str:
 def _rules_equal(
     current: dict[str, Any], requested: str, *, ignore_comment: bool = False
 ) -> bool:
+    """Run the ``nftables._rules_equal`` helper.
+
+    Args:
+        current (dict[str, Any]): The ``current`` parameter.
+        requested (str): The ``requested`` parameter.
+        ignore_comment (bool, optional): The ``ignore_comment`` parameter. Defaults to False.
+    """
     return _normalize_rule(
         _rule_text(current), ignore_comment=ignore_comment
     ) == _normalize_rule(requested, ignore_comment=ignore_comment)
 
 
 def _rule_text(rule: dict[str, Any]) -> str:
+    """Run the ``nftables._rule_text`` helper.
+
+    Args:
+        rule (dict[str, Any]): The ``rule`` parameter.
+    """
     if "_requested" in rule:
         return rule["_requested"]
     text = " ".join(
@@ -717,11 +892,22 @@ def _rule_text(rule: dict[str, Any]) -> str:
 
 
 def _quoted_comment(comment: str) -> str:
+    """Run the ``nftables._quoted_comment`` helper.
+
+    Args:
+        comment (str): The ``comment`` parameter.
+    """
     return f"comment {_nft_string(comment)}"
 
 
 @dataclass(frozen=True)
 class NftablesTableCommand(Command):
+    """Command descriptor for [`table`][reemote.modules.nftables.nftables.table].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``family``, ``table``, ``present``.
+    """
     family: str = "inet"
     table: str = ""
     present: bool = True
@@ -733,6 +919,12 @@ class NftablesTableCommand(Command):
 
 @dataclass(frozen=True)
 class NftablesChainCommand(Command):
+    """Command descriptor for [`chain`][reemote.modules.nftables.nftables.chain].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``family``, ``table``, ``name``, ``present``, ``definition``, ``action``.
+    """
     family: str = "inet"
     table: str = ""
     name: str = ""
@@ -764,6 +956,12 @@ class NftablesChainCommand(Command):
 
 @dataclass(frozen=True)
 class NftablesSetCommand(Command):
+    """Command descriptor for [`set`][reemote.modules.nftables.nftables.set].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``family``, ``table``, ``name``, ``present``, ``definition``, ``action``.
+    """
     family: str = "inet"
     table: str = ""
     name: str = ""
@@ -794,6 +992,12 @@ class NftablesSetCommand(Command):
 
 @dataclass(frozen=True)
 class NftablesElementsCommand(Command):
+    """Command descriptor for [`set_elements`][reemote.modules.nftables.nftables.set_elements].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``family``, ``table``, ``name``, ``add``, ``delete``.
+    """
     family: str = "inet"
     table: str = ""
     name: str = ""
@@ -815,6 +1019,13 @@ class NftablesElementsCommand(Command):
 
 @dataclass(frozen=True)
 class NftablesRuleCommand(Command):
+    """Command descriptor for [`rule`][reemote.modules.nftables.nftables.rule].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``family``, ``table``, ``chain``, ``action``, ``rule``, ``handle``, ``comment``,
+      ``handles``, ``insert``.
+    """
     family: str = "inet"
     table: str = ""
     chain: str = ""
@@ -847,6 +1058,12 @@ class NftablesRuleCommand(Command):
 
 @dataclass(frozen=True)
 class NftablesRulesetCommand(Command):
+    """Command descriptor for [`ruleset`][reemote.modules.nftables.nftables.ruleset].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``ruleset``, ``src``, ``flush``, ``validate``.
+    """
     ruleset: str | None = None
     src: str | None = None
     flush: bool = False
@@ -887,18 +1104,29 @@ async def table(
     Args:
         ctx (OpContext): Execution context for the operation.
         table_name (str): Table name.
-        family (str, optional): Address family. Defaults to "inet".
+        family (str, optional): Address family. Defaults to 'inet'.
         present (bool, optional): Whether the table should exist. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated nftables table command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated nftables table command.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``NftablesTableCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NftablesTables`][reemote.modules.nftables.nftables.NftablesTables].
+        Early-return gates skip yielding when ``exists == present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``NftablesTableCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
     _object_scope(family, table_name)
     tables = await ctx.facts.get(NftablesTables, family=family)
@@ -913,6 +1141,14 @@ async def table(
 
 
 def _priority_value(priority: int | str) -> int | str:
+    """Run the ``nftables._priority_value`` helper.
+
+    Args:
+        priority (int | str): The ``priority`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if isinstance(priority, int):
         return priority
     try:
@@ -924,6 +1160,14 @@ def _priority_value(priority: int | str) -> int | str:
 
 
 def _validate_policy(policy: str | None) -> None:
+    """Run the ``nftables._validate_policy`` helper.
+
+    Args:
+        policy (str | None): The ``policy`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if policy is not None and policy not in ("accept", "drop"):
         raise ValueError(f"unsupported nftables policy {policy!r}")
 
@@ -934,6 +1178,14 @@ def _chain_definition(
     priority: int | str | None,
     policy: str | None,
 ) -> str:
+    """Run the ``nftables._chain_definition`` helper.
+
+    Args:
+        chain_type (str | None): The ``chain_type`` parameter.
+        hook (str | None): The ``hook`` parameter.
+        priority (int | str | None): The ``priority`` parameter.
+        policy (str | None): The ``policy`` parameter.
+    """
     parts = []
     if chain_type is not None:
         parts.append(f"type {shlex.quote(chain_type)}")
@@ -956,6 +1208,15 @@ def _chain_state(
     priority: int | str | None,
     policy: str | None,
 ) -> bool:
+    """Run the ``nftables._chain_state`` helper.
+
+    Args:
+        current (dict[str, Any]): The ``current`` parameter.
+        chain_type (str | None): The ``chain_type`` parameter.
+        hook (str | None): The ``hook`` parameter.
+        priority (int | str | None): The ``priority`` parameter.
+        policy (str | None): The ``policy`` parameter.
+    """
     requested_priority = _priority_value(priority) if priority is not None else None
     current_priority = current.get("priority", current.get("prio"))
     if requested_priority is not None and current_priority is not None:
@@ -992,22 +1253,37 @@ async def chain(
         ctx (OpContext): Execution context for the operation.
         chain_name (str): Chain name.
         table (str): Containing table name.
-        family (str, optional): Address family. Defaults to "inet".
-        chain_type (str | None, optional): Chain type, such as "filter". Defaults to None.
-        hook (str | None, optional): Base-chain hook, such as "input". Defaults to None.
-        priority (int | str | None, optional): Hook priority or named priority. Defaults to None.
+        family (str, optional): Address family. Defaults to 'inet'.
+        chain_type (str | None, optional): Chain type, such as "filter". Defaults to
+            None.
+        hook (str | None, optional): Base-chain hook, such as "input". Defaults to
+            None.
+        priority (int | str | None, optional): Hook priority or named priority.
+            Defaults to None.
         policy (str | None, optional): Base-chain policy. Defaults to None.
         present (bool, optional): Whether the chain should exist. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated chain command, or one atomic replacement when its binding differs.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated chain command, or one atomic replacement when its binding differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``NftablesChainCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NftablesChains`][reemote.modules.nftables.nftables.NftablesChains].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` or ``policy is not None and binding_matches and (current.get('policy') != policy)`` or ``_chain_state(current, chain_type, hook, priority, policy)``
+          holds, leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``NftablesChainCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
     _object_scope(family, table)
     _validate_name(chain_name, "chain_name")
@@ -1068,6 +1344,13 @@ async def chain(
 def _set_definition(set_type: str, flags: tuple[str, ...], timeout: str | None) -> str:
     # Every clause of an inline set block is its own nft statement, so each one
     # has to be semicolon-terminated or nft stops parsing at the next keyword.
+    """Run the ``nftables._set_definition`` helper.
+
+    Args:
+        set_type (str): The ``set_type`` parameter.
+        flags (tuple[str, ...]): The ``flags`` parameter.
+        timeout (str | None): The ``timeout`` parameter.
+    """
     parts = [f"type {shlex.quote(set_type)};"]
     if flags:
         parts.append("flags " + ", ".join(shlex.quote(flag) for flag in flags) + ";")
@@ -1093,21 +1376,35 @@ async def set(
         ctx (OpContext): Execution context for the operation.
         set_name (str): Set name.
         table (str): Containing table name.
-        family (str, optional): Address family. Defaults to "inet".
-        set_type (str, optional): Element type, such as "ipv4_addr". Defaults to "ipv4_addr".
-        flags (tuple[str, ...], optional): Set flags, such as ("interval",). Defaults to ().
+        family (str, optional): Address family. Defaults to 'inet'.
+        set_type (str, optional): Element type, such as "ipv4_addr". Defaults to
+            'ipv4_addr'.
+        flags (tuple[str, ...], optional): Set flags, such as ("interval",).
+            Defaults to ().
         timeout (str | None, optional): Default element timeout. Defaults to None.
         present (bool, optional): Whether the set should exist. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated set command, or one atomic replacement when its definition differs.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated set command, or one atomic replacement when its definition differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``NftablesSetCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NftablesSets`][reemote.modules.nftables.nftables.NftablesSets].
+        Early-return gates skip yielding when ``not present`` or ``current is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``NftablesSetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
     _object_scope(family, table)
     _validate_name(set_name, "set_name")
@@ -1160,19 +1457,32 @@ async def set_elements(
         ctx (OpContext): Execution context for the operation.
         set_name (str): Existing set name.
         table (str): Containing table name.
-        elements (tuple[str, ...]): Element expressions. Defaults to ().
-        family (str, optional): Address family. Defaults to "inet".
-        exclusive (bool, optional): Remove elements not requested. Defaults to False.
+        elements (tuple[str, ...]): Element expressions.
+        family (str, optional): Address family. Defaults to 'inet'.
+        exclusive (bool, optional): Remove elements not requested. Defaults to
+            False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One atomic batched add/delete element transaction when membership differs.
+    **Commands yielded:**
 
-    **Raises:**
+    One atomic batched add/delete element transaction when membership differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``NftablesElementsCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NftablesSets`][reemote.modules.nftables.nftables.NftablesSets].
+        Early-return gates skip yielding when ``not additions and (not deletions)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``NftablesElementsCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
     _object_scope(family, table)
     _validate_name(set_name, "set_name")
@@ -1219,21 +1529,37 @@ async def rule(
         chain (str): Chain name.
         table (str): Containing table name.
         rule (str): nft rule expression, without the leading ``nft`` command.
-        family (str, optional): Address family. Defaults to "inet".
-        comment (str | None, optional): Ownership comment used for matching. Defaults to None.
-        position (str, optional): "append" or "insert". Defaults to "append".
-        handle (int | None, optional): Delete only this handle when absent. Defaults to None.
+        family (str, optional): Address family. Defaults to 'inet'.
+        comment (str | None, optional): Ownership comment used for matching.
+            Defaults to None.
+        position (str, optional): "append" or "insert". Defaults to 'append'.
+        handle (int | None, optional): Delete only this handle when absent. Defaults
+            to None.
         present (bool, optional): Whether the rule should exist. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Rule mutation; a changed rule is atomically replaced.
+    **Commands yielded:**
 
-    **Raises:**
+    Rule mutation; a changed rule is atomically replaced.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``NftablesRuleCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`NftablesRules`][reemote.modules.nftables.nftables.NftablesRules].
+        Early-return gates skip yielding when ``not present`` or ``len(matched) == 1 and _rules_equal(matched[0], full_rule, ignore_comment=comment is not None)`` or ``matched`` or ``not matched``
+          holds, leaving ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``rule already absent``; ``rule already present``;
+          ``rule absent or changed, will reconcile``), and ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``NftablesRuleCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
     _object_scope(family, table)
     _validate_name(chain, "chain")
@@ -1306,14 +1632,27 @@ async def ruleset(
         validate (bool, optional): Use ``nft -c`` before loading. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Validation and/or atomic load command, always.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    ValueError
+    ```bash
+    flush ruleset
+    nft -c
     ```
+
+    Validation and/or atomic load command, always.
+
+    Descriptor types yielded on changes: ``NftablesRulesetCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``will atomically load the requested ruleset``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``NftablesRulesetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
     if (ruleset is None) == (src is None):
         raise ValueError("exactly one of ruleset or src is required")

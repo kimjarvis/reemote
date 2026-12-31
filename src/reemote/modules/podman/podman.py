@@ -1,9 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# Podman inventory, system information and container-engine operations. Every
-# fact mirrors its corresponding pyinfra fact's JSON command; operations adapt the
-# proposed pyinfra Podman proxies to reemote's async-generator command model.
+# Podman inventory, system information and container-engine operations.
 
 import json
 import shlex
@@ -22,10 +20,13 @@ def _parse_podman_json(
 ) -> dict[str, Any] | list[Any]:
     """Decode one JSON document, reading empty or invalid output as no data.
 
-    Pyinfra wraps decoding and wrong-top-level-type failures in
-    ``FactProcessError``. Reemote fact parsers are pure and total, so those
-    failures instead return the caller's empty default. No fields are projected,
-    normalized or sorted: Podman owns the schema and row order.
+    Reemote fact parsers are pure and total, so those failures instead return the
+      caller's empty default. No fields are projected, normalized or sorted: Podman owns
+      the schema and row order.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        expected (type[dict] | type[list]): The ``expected`` parameter.
     """
     try:
         data = json.loads("".join(output))
@@ -37,7 +38,11 @@ def _parse_podman_json(
 
 
 def _parse_podman_inspect(output: Iterable[str]) -> dict[str, Any] | None:
-    """Return the first object from a Podman inspect JSON array."""
+    """Return the first object from a Podman inspect JSON array.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     data = _parse_podman_json(output, list)
     if not data or not isinstance(data[0], dict):
         return None
@@ -45,7 +50,21 @@ def _parse_podman_inspect(output: Iterable[str]) -> dict[str, Any] | None:
 
 
 class _PodmanJsonFact:
-    """Shared seam-first transport for the JSON-backed Podman facts."""
+    """Shared seam-first transport for the JSON-backed Podman facts.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    ``Any``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     SEAM: str
     EXPECTED: type[dict] | type[list]
@@ -53,12 +72,16 @@ class _PodmanJsonFact:
 
     @classmethod
     def command(cls) -> str:
-        """Return the shell command for this fact."""
+        """Return the shell command for this fact.
+
+        """
         return cls.COMMAND
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> Any:
-        """Parse the command's JSON document. Pure and testable."""
+        """Parse the command's JSON document. Pure and testable.
+
+        """
         return _parse_podman_json(output, cls.EXPECTED)
 
     @classmethod
@@ -86,19 +109,25 @@ class _PodmanJsonFact:
 
 
 class _PodmanInspectFact:
-    """Shared seam-first transport for reference-specific Podman inspections."""
+    """Shared seam-first transport for reference-specific Podman inspections.
+
+    """
 
     SEAM: str
     COMMAND_PREFIX: str
 
     @classmethod
     def command(cls, reference: str) -> str:
-        """Render one inspect command with a shell-quoted reference."""
+        """Render one inspect command with a shell-quoted reference.
+
+        """
         return f"{cls.COMMAND_PREFIX} {shlex.quote(reference)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, Any] | None:
-        """Parse the inspect array's first object. Pure and testable."""
+        """Parse the inspect array's first object. Pure and testable.
+
+        """
         return _parse_podman_inspect(output)
 
     @classmethod
@@ -152,15 +181,21 @@ class PodmanSystemInfo(_PodmanJsonFact):
 
     **Returns:**
 
-    ```python
-    dict[str, Any]
-    ```
+    `dict[str, ```Any```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Its ``requires_command`` gate is deliberately dropped: a missing binary exits 127 and
+          raises ``CommandNotFoundError``. Empty, malformed or non-object JSON reads as {}.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_system_info`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors pyinfra's ``podman.PodmanSystemInfo``. Its ``requires_command``
@@ -173,7 +208,9 @@ class PodmanSystemInfo(_PodmanJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, Any]:
-        """Parse ``podman system info`` JSON into its raw information mapping."""
+        """Parse ``podman system info`` JSON into its raw information mapping.
+
+        """
         return cast(dict[str, Any], super().parse(output))
 
 
@@ -189,15 +226,21 @@ class PodmanPs(_PodmanJsonFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Invalid or non-array JSON reads as [], and the ``requires_command`` gate is deliberately
+          dropped.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_containers`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors pyinfra's ``podman.PodmanPs``: the complete JSON array, including
@@ -210,12 +253,18 @@ class PodmanPs(_PodmanJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[dict[str, Any]]:
-        """Parse ``podman ps`` JSON into its raw container entries."""
+        """Parse ``podman ps`` JSON into its raw container entries.
+
+        """
         return cast(list[dict[str, Any]], super().parse(output))
 
 
 class PodmanContainerInspect(_PodmanInspectFact):
     """Detailed information about one Podman container.
+
+    Pass ``container`` to ``process`` (``ctx.facts.get(PodmanContainerInspect, <container>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
 
     **Commands:**
 
@@ -226,15 +275,24 @@ class PodmanContainerInspect(_PodmanInspectFact):
 
     **Returns:**
 
-    ```python
-    dict[str, Any] | None
-    ```
+    `dict[str, ```Any```]` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Podman prints a one-element JSON array for a successful container inspect. The
+          raw first object is retained, including unknown fields and nested
+          configuration. Empty, malformed, non-array or object-less output reads as
+          None. The container reference is shell-quoted and elevated reads select the
+          separate rootful SimulatedHost store.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_container_inspect`` state store, deep-copying simulated values before returning.
     """
 
     # Podman prints a one-element JSON array for a successful container inspect.
@@ -248,7 +306,9 @@ class PodmanContainerInspect(_PodmanInspectFact):
 
     @classmethod
     def command(cls, container: str) -> str:
-        """Render the inspect command for one container name or ID."""
+        """Render the inspect command for one container name or ID.
+
+        """
         return super().command(container)
 
     @classmethod
@@ -275,15 +335,21 @@ class PodmanImages(_PodmanJsonFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The raw array is retained; invalid or non-array JSON reads as [], and the
+          requires-command gate is deliberately dropped.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_images`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors pyinfra's ``podman.PodmanImages``. The raw array is retained;
@@ -296,12 +362,18 @@ class PodmanImages(_PodmanJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[dict[str, Any]]:
-        """Parse ``podman image ls`` JSON into its raw image entries."""
+        """Parse ``podman image ls`` JSON into its raw image entries.
+
+        """
         return cast(list[dict[str, Any]], super().parse(output))
 
 
 class PodmanImageInspect(_PodmanInspectFact):
     """Detailed information about one Podman image.
+
+    Pass ``image`` to ``process`` (``ctx.facts.get(PodmanImageInspect, <image>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
 
     **Commands:**
 
@@ -312,15 +384,24 @@ class PodmanImageInspect(_PodmanInspectFact):
 
     **Returns:**
 
-    ```python
-    dict[str, Any] | None
-    ```
+    `dict[str, ```Any```]` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Podman prints a one-element JSON array for a successful image inspect. The raw
+          first object is retained, including unknown fields, tags, digests and nested
+          configuration. Empty, malformed, non-array or object-less output reads as
+          None. The image reference is shell-quoted and elevated reads select the
+          separate rootful SimulatedHost store.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_image_inspect`` state store, deep-copying simulated values before returning.
     """
 
     # Podman prints a one-element JSON array for a successful image inspect. The
@@ -334,7 +415,9 @@ class PodmanImageInspect(_PodmanInspectFact):
 
     @classmethod
     def command(cls, image: str) -> str:
-        """Render the inspect command for one image name, ID or digest."""
+        """Render the inspect command for one image name, ID or digest.
+
+        """
         return super().command(image)
 
     @classmethod
@@ -361,15 +444,21 @@ class PodmanVolumes(_PodmanJsonFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The raw array is retained; invalid or non-array JSON reads as [], and the
+          requires-command gate is deliberately dropped.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_volumes`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors pyinfra's ``podman.PodmanVolumes``. The raw array is retained;
@@ -382,7 +471,9 @@ class PodmanVolumes(_PodmanJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[dict[str, Any]]:
-        """Parse ``podman volume ls`` JSON into its raw volume entries."""
+        """Parse ``podman volume ls`` JSON into its raw volume entries.
+
+        """
         return cast(list[dict[str, Any]], super().parse(output))
 
 
@@ -398,15 +489,21 @@ class PodmanPods(_PodmanJsonFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The raw array is retained; invalid or non-array JSON reads as [], and the
+          requires-command gate is deliberately dropped.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_pods`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors pyinfra's ``podman.PodmanPods``. The raw array is retained;
@@ -419,7 +516,9 @@ class PodmanPods(_PodmanJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[dict[str, Any]]:
-        """Parse ``podman pod ps`` JSON into its raw pod entries."""
+        """Parse ``podman pod ps`` JSON into its raw pod entries.
+
+        """
         return cast(list[dict[str, Any]], super().parse(output))
 
 
@@ -435,15 +534,21 @@ class PodmanQuadlets(_PodmanJsonFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Podman 5.6.0 or newer is required upstream. Invalid or non-array JSON reads as
+          [], and the requires-command gate is deliberately dropped.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_quadlets`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors pyinfra's ``podman.PodmanQuadlets``. Podman 5.6.0 or newer is
@@ -457,7 +562,9 @@ class PodmanQuadlets(_PodmanJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[dict[str, Any]]:
-        """Parse ``podman quadlet list`` JSON into its raw quadlet entries."""
+        """Parse ``podman quadlet list`` JSON into its raw quadlet entries.
+
+        """
         return cast(list[dict[str, Any]], super().parse(output))
 
 
@@ -473,15 +580,21 @@ class PodmanNetworks(_PodmanJsonFact):
 
     **Returns:**
 
-    ```python
-    list[dict[str, Any]]
-    ```
+    ``list[dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The raw array is retained; invalid or non-array JSON reads as [], and the
+          requires-command gate is deliberately dropped.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``podman_networks`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors pyinfra's ``podman.PodmanNetworks``. The raw array is retained;
@@ -494,7 +607,9 @@ class PodmanNetworks(_PodmanJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[dict[str, Any]]:
-        """Parse ``podman network ls`` JSON into its raw network entries."""
+        """Parse ``podman network ls`` JSON into its raw network entries.
+
+        """
         return cast(list[dict[str, Any]], super().parse(output))
 
 
@@ -507,7 +622,11 @@ class PodmanNetworks(_PodmanJsonFact):
 
 
 def _tuple_option(value: str | tuple[str, ...] | None) -> tuple[str, ...]:
-    """Normalize the scalar-or-tuple spelling accepted by several operations."""
+    """Normalize the scalar-or-tuple spelling accepted by several operations.
+
+    Args:
+        value (str | tuple[str, ...] | None): The ``value`` parameter.
+    """
     if value is None:
         return ()
     if isinstance(value, str):
@@ -516,7 +635,11 @@ def _tuple_option(value: str | tuple[str, ...] | None) -> tuple[str, ...]:
 
 
 def _canonical_image_reference(reference: str) -> str:
-    """Normalize the Docker/Podman defaults Podman applies to image names."""
+    """Normalize the Docker/Podman defaults Podman applies to image names.
+
+    Args:
+        reference (str): The ``reference`` parameter.
+    """
     name, separator, digest = reference.partition("@")
     first, slash, _rest = name.partition("/")
     if not slash or ("." not in first and ":" not in first and first != "localhost"):
@@ -532,7 +655,11 @@ def _canonical_image_reference(reference: str) -> str:
 
 
 def _canonical_image_repository(reference: str) -> str:
-    """Normalize an image repository independently of its tag or digest."""
+    """Normalize an image repository independently of its tag or digest.
+
+    Args:
+        reference (str): The ``reference`` parameter.
+    """
     canonical = _canonical_image_reference(reference.split("@", 1)[0])
     last_component = canonical.rsplit("/", 1)[-1]
     if ":" in last_component:
@@ -541,7 +668,11 @@ def _canonical_image_repository(reference: str) -> str:
 
 
 def _canonical_image_digest_reference(reference: str) -> str | None:
-    """Normalize a digest reference without retaining an optional tag."""
+    """Normalize a digest reference without retaining an optional tag.
+
+    Args:
+        reference (str): The ``reference`` parameter.
+    """
     repository, separator, digest = reference.partition("@")
     if not separator:
         return None
@@ -549,7 +680,12 @@ def _canonical_image_digest_reference(reference: str) -> str | None:
 
 
 def _image_id_exists(image: dict[str, Any], reference: str) -> bool:
-    """Match a full image ID or a hexadecimal ID prefix."""
+    """Match a full image ID or a hexadecimal ID prefix.
+
+    Args:
+        image (dict[str, Any]): The ``image`` parameter.
+        reference (str): The ``reference`` parameter.
+    """
     image_id = str(image.get("Id") or "").removeprefix("sha256:")
     candidate = reference.removeprefix("sha256:")
     return (
@@ -561,7 +697,12 @@ def _image_id_exists(image: dict[str, Any], reference: str) -> bool:
 
 
 def _image_exists(images: list[dict[str, Any]], reference: str) -> bool:
-    """Whether a Podman image listing contains the requested reference or ID."""
+    """Whether a Podman image listing contains the requested reference or ID.
+
+    Args:
+        images (list[dict[str, Any]]): The ``images`` parameter.
+        reference (str): The ``reference`` parameter.
+    """
     normalized = _canonical_image_reference(reference)
     normalized_digest = _canonical_image_digest_reference(reference)
     for image in images:
@@ -580,7 +721,11 @@ def _image_exists(images: list[dict[str, Any]], reference: str) -> bool:
 
 
 def _image_tag(reference: str) -> tuple[str | None, str | None]:
-    """Return ``(tag, digest)`` using Docker reference tag/registry rules."""
+    """Return ``(tag, digest)`` using Docker reference tag/registry rules.
+
+    Args:
+        reference (str): The ``reference`` parameter.
+    """
     digest = reference.rsplit("@", 1)[1] if "@" in reference else None
     name = reference.split("@", 1)[0]
     last_component = name.rsplit("/", 1)[-1]
@@ -589,7 +734,12 @@ def _image_tag(reference: str) -> tuple[str | None, str | None]:
 
 
 def _container_exists(containers: list[dict[str, Any]], name: str) -> bool:
-    """Match a container by exact name or unambiguous ID prefix."""
+    """Match a container by exact name or unambiguous ID prefix.
+
+    Args:
+        containers (list[dict[str, Any]]): The ``containers`` parameter.
+        name (str): The ``name`` parameter.
+    """
     for container in containers:
         names = container.get("Names") or []
         if name in names:
@@ -602,7 +752,16 @@ def _container_exists(containers: list[dict[str, Any]], name: str) -> bool:
 
 @dataclass(frozen=True)
 class PodmanContainerCommand(Command):
-    """One ``podman container`` create, remove, start or stop invocation."""
+    """One ``podman container`` create, remove, start or stop invocation.
+
+    Yielded by [`container`][reemote.modules.podman.podman.container] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``container``, ``image``, ``ports``, ``networks``, ``volumes``, ``env_vars``,
+      ``env_files``, ``labels``, ``pull_always``, ``restart_policy``, ``auto_remove``, ``mounts``, ``privileged``, ``hostname``,
+      ``entrypoint`` and further fields.
+    """
 
     action: Literal["create", "remove", "start", "stop"]
     container: str
@@ -679,7 +838,14 @@ class PodmanContainerCommand(Command):
 
 @dataclass(frozen=True)
 class PodmanImageCommand(Command):
-    """One ``podman image pull`` or ``podman image rm`` invocation."""
+    """One ``podman image pull`` or ``podman image rm`` invocation.
+
+    Yielded by [`image`][reemote.modules.podman.podman.image] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``image``.
+    """
 
     action: Literal["pull", "remove"]
     image: str
@@ -691,7 +857,15 @@ class PodmanImageCommand(Command):
 
 @dataclass(frozen=True)
 class PodmanBuildCommand(Command):
-    """One ``podman build`` invocation with Podman-compatible build options."""
+    """One ``podman build`` invocation with Podman-compatible build options.
+
+    Yielded by [`build`][reemote.modules.podman.podman.build] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``tags``, ``dockerfile``, ``build_args``, ``labels``, ``target``, ``platform``,
+      ``network``, ``cache_from``, ``cache_to``, ``secrets``, ``pull``, ``no_cache``, ``builder``, ``build_cmd``.
+    """
 
     path: str
     tags: tuple[str, ...] = ()
@@ -743,7 +917,14 @@ class PodmanBuildCommand(Command):
 
 @dataclass(frozen=True)
 class PodmanVolumeCommand(Command):
-    """One ``podman volume create`` or ``podman volume rm`` invocation."""
+    """One ``podman volume create`` or ``podman volume rm`` invocation.
+
+    Yielded by [`volume`][reemote.modules.podman.podman.volume] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``volume``, ``driver``, ``labels``, ``options``.
+    """
 
     action: Literal["create", "remove"]
     volume: str
@@ -766,7 +947,15 @@ class PodmanVolumeCommand(Command):
 
 @dataclass(frozen=True)
 class PodmanNetworkCommand(Command):
-    """One ``podman network create`` or ``podman network rm`` invocation."""
+    """One ``podman network create`` or ``podman network rm`` invocation.
+
+    Yielded by [`network`][reemote.modules.podman.podman.network] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``network``, ``driver``, ``gateway``, ``ip_range``, ``ipam_driver``, ``subnet``,
+      ``opts``, ``ipam_opts``, ``labels``.
+    """
 
     action: Literal["create", "remove"]
     network: str
@@ -803,7 +992,14 @@ class PodmanNetworkCommand(Command):
 
 @dataclass(frozen=True)
 class PodmanPruneCommand(Command):
-    """One non-idempotent ``podman system prune`` invocation."""
+    """One non-idempotent ``podman system prune`` invocation.
+
+    Yielded by [`prune`][reemote.modules.podman.podman.prune] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``all``, ``volumes``, ``filter``.
+    """
 
     all: bool = False
     volumes: bool = False
@@ -823,7 +1019,15 @@ class PodmanPruneCommand(Command):
 
 @dataclass(frozen=True)
 class PodmanComposeCommand(Command):
-    """One non-idempotent ``podman compose up`` or ``down`` invocation."""
+    """One non-idempotent ``podman compose up`` or ``down`` invocation.
+
+    Yielded by [`compose`][reemote.modules.podman.podman.compose] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``project_directory``, ``files``, ``project_name``, ``present``, ``pull``, ``build``, ``force_recreate``,
+      ``remove_orphans``, ``remove_volumes``.
+    """
 
     project_directory: str
     files: tuple[str, ...] = ()
@@ -865,7 +1069,15 @@ class PodmanComposeCommand(Command):
 
 @dataclass(frozen=True)
 class PodmanContainerExecCommand(Command):
-    """One non-idempotent ``podman exec`` invocation."""
+    """One non-idempotent ``podman exec`` invocation.
+
+    Yielded by [`container_exec`][reemote.modules.podman.podman.container_exec] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``container``, ``command``, ``user``, ``workdir``, ``env``, ``detach``, ``privileged``,
+      ``tty``.
+    """
 
     container: str
     command: str | tuple[str, ...]
@@ -931,27 +1143,26 @@ async def container(
     Args:
         ctx (OpContext): Execution context for the operation.
         container (str): Container name or ID.
-        image (str, optional): Image used when creating the container.
-            Defaults to "".
+        image (str, optional): Image used when creating the container. Defaults to
+            ''.
         ports (tuple[str, ...], optional): Port mappings. Defaults to ().
         networks (tuple[str, ...], optional): Networks to attach. Defaults to ().
         volumes (tuple[str, ...], optional): Volume mounts. Defaults to ().
         env_vars (tuple[str, ...], optional): Environment variables. Defaults to ().
         env_files (tuple[str, ...], optional): Environment files. Defaults to ().
         labels (tuple[str, ...], optional): Container labels. Defaults to ().
-        pull_always (bool, optional): Pull the image before creation.
-            Defaults to False.
-        present (bool, optional): Whether the container should exist.
-            Defaults to True.
-        force (bool, optional): Remove and recreate an existing container.
-            Defaults to False.
-        start (bool, optional): Whether the container should be running.
-            Defaults to True.
+        pull_always (bool, optional): Pull the image before creation. Defaults to
+            False.
+        present (bool, optional): Whether the container should exist. Defaults to
+            True.
+        force (bool, optional): Remove and recreate an existing container. Defaults
+            to False.
+        start (bool, optional): Whether the container should be running. Defaults to
+            True.
         restart_policy (str | None, optional): Restart policy. Defaults to None.
-        auto_remove (bool, optional): Remove the container when it exits.
-            Defaults to False.
-        mounts (tuple[str, ...], optional): ``--mount`` specifications.
-            Defaults to ().
+        auto_remove (bool, optional): Remove the container when it exits. Defaults
+            to False.
+        mounts (tuple[str, ...], optional): ``--mount`` specifications. Defaults to ().
         privileged (bool, optional): Run in privileged mode. Defaults to False.
         hostname (str | None, optional): Container hostname. Defaults to None.
         entrypoint (str | None, optional): Entrypoint override. Defaults to None.
@@ -961,18 +1172,28 @@ async def container(
         extra_args (tuple[str, ...], optional): Additional create arguments.
             Defaults to ().
         dns (tuple[str, ...], optional): DNS servers. Defaults to ().
-        command (str | None, optional): Raw container command line.
-            Defaults to None.
+        command (str | None, optional): Raw container command line. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated Podman container lifecycle commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated Podman container lifecycle commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PodmanContainerCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PodmanPs`][reemote.modules.podman.podman.PodmanPs].
+        Descriptors are constructed in code order (``PodmanContainerCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.container`` parity (proposed PR #2120). Pyinfra's
@@ -1064,19 +1285,29 @@ async def image(
     Args:
         ctx (OpContext): Execution context for the operation.
         image (str): Image reference, including its tag or digest.
-        present (bool, optional): Whether the image should exist.
-            Defaults to True.
+        present (bool, optional): Whether the image should exist. Defaults to True.
         force (bool, optional): Always pull when present. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The generated Podman image command when a change is needed.
+    **Commands yielded:**
 
-    **Raises:**
+    The generated Podman image command when a change is needed.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PodmanImageCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PodmanImages`][reemote.modules.podman.podman.PodmanImages].
+        Early-return gates skip yielding when ``present and force`` or ``not present`` or ``not force and (digest or (tag and tag != 'latest')) and exists`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PodmanImageCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.image`` parity. Digest and non-latest tagged images are
@@ -1136,39 +1367,53 @@ async def build(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): Build context on the target.
-        tags (str | tuple[str, ...] | None, optional): Tags to apply.
-            Defaults to None.
+        tags (str | tuple[str, ...] | None, optional): Tags to apply. Defaults to
+            None.
         dockerfile (str | None, optional): Containerfile path. Defaults to None.
         build_args (tuple[tuple[str, str], ...], optional): Build arguments.
             Defaults to ().
-        labels (tuple[tuple[str, str], ...], optional): Image labels.
-            Defaults to ().
+        labels (tuple[tuple[str, str], ...], optional): Image labels. Defaults to
+            ().
         target (str | None, optional): Build target stage. Defaults to None.
         platform (str | None, optional): Target platform. Defaults to None.
         network (str | None, optional): Build network mode. Defaults to None.
-        cache_from (str | tuple[str, ...] | None, optional): Cache sources.
-            Defaults to None.
+        cache_from (str | tuple[str, ...] | None, optional): Cache sources. Defaults
+            to None.
         cache_to (str | tuple[str, ...] | None, optional): Cache destinations.
             Defaults to None.
-        secrets (tuple[str, ...], optional): ``--secret`` specifications.
-            Defaults to ().
+        secrets (tuple[str, ...], optional): ``--secret`` specifications. Defaults to ().
         pull (bool, optional): Always pull base images. Defaults to False.
         no_cache (bool, optional): Disable the build cache. Defaults to False.
-        force (bool, optional): Build even when every tag exists.
-            Defaults to False.
+        force (bool, optional): Build even when every tag exists. Defaults to False.
         builder (str | None, optional): Named builder. Defaults to None.
-        build_cmd (str | None, optional): Build command prefix; defaults to
-            ``podman build``. Defaults to None.
+        build_cmd (str | None, optional): Build command prefix; defaults to ``podman build``.
+            Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The generated Podman build command.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
+    ```bash
+    podman build
     ```
+
+    The generated Podman build command.
+
+    Descriptor types yielded on changes: ``PodmanBuildCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PodmanImages`][reemote.modules.podman.podman.PodmanImages].
+        Early-return gates skip yielding when ``all((_image_exists(images, tag) for tag in tag_list))`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``PodmanBuildCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.build`` parity. Tag-based idempotence reads PodmanImages;
@@ -1220,21 +1465,29 @@ async def volume(
     Args:
         ctx (OpContext): Execution context for the operation.
         volume (str): Volume name.
-        driver (str, optional): Volume driver. Defaults to "".
+        driver (str, optional): Volume driver. Defaults to ''.
         labels (tuple[str, ...], optional): Volume labels. Defaults to ().
         options (tuple[str, ...], optional): Driver options. Defaults to ().
-        present (bool, optional): Whether the volume should exist.
-            Defaults to True.
+        present (bool, optional): Whether the volume should exist. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The generated Podman volume command when a change is needed.
+    **Commands yielded:**
 
-    **Raises:**
+    The generated Podman volume command when a change is needed.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PodmanVolumeCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PodmanVolumes`][reemote.modules.podman.podman.PodmanVolumes].
+        Descriptors are constructed in code order (``PodmanVolumeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.volume`` parity against PodmanVolumes. Existing volumes
@@ -1284,13 +1537,12 @@ async def network(
     Args:
         ctx (OpContext): Execution context for the operation.
         network (str): Network name.
-        driver (str, optional): Network driver. Defaults to "".
-        gateway (str, optional): Gateway address. Defaults to "".
-        ip_range (str, optional): IP allocation range. Defaults to "".
-        ipam_driver (str, optional): IPAM driver. Defaults to "".
-        subnet (str, optional): Subnet in CIDR form. Defaults to "".
-        scope (str, optional): Unsupported by Podman; must be empty.
-            Defaults to "".
+        driver (str, optional): Network driver. Defaults to ''.
+        gateway (str, optional): Gateway address. Defaults to ''.
+        ip_range (str, optional): IP allocation range. Defaults to ''.
+        ipam_driver (str, optional): IPAM driver. Defaults to ''.
+        subnet (str, optional): Subnet in CIDR form. Defaults to ''.
+        scope (str, optional): Unsupported by Podman; must be empty. Defaults to ''.
         aux_addresses (tuple[tuple[str, str], ...], optional): Unsupported by
             Podman; must be empty. Defaults to ().
         opts (tuple[str, ...], optional): Driver options. Defaults to ().
@@ -1298,18 +1550,28 @@ async def network(
         labels (tuple[str, ...], optional): Network labels. Defaults to ().
         ingress (bool, optional): Unsupported by Podman. Defaults to False.
         attachable (bool, optional): Unsupported by Podman. Defaults to False.
-        present (bool, optional): Whether the network should exist.
-            Defaults to True.
+        present (bool, optional): Whether the network should exist. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The generated Podman network command when a change is needed.
+    **Commands yielded:**
 
-    **Raises:**
+    The generated Podman network command when a change is needed.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``PodmanNetworkCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PodmanNetworks`][reemote.modules.podman.podman.PodmanNetworks].
+        Descriptors are constructed in code order (``PodmanNetworkCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.network`` parity against PodmanNetworks. Podman has no
@@ -1366,17 +1628,22 @@ async def prune(
         all (bool, optional): Remove all unused images, not only dangling ones.
             Defaults to False.
         volumes (bool, optional): Prune anonymous volumes. Defaults to False.
-        filter (str, optional): Podman prune filter. Defaults to "".
+        filter (str, optional): Podman prune filter. Defaults to ''.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The Podman prune command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The Podman prune command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``PodmanPruneCommand``.
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``prune unused Podman resources``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``PodmanPruneCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.prune`` parity: deliberately non-idempotent and always
@@ -1404,31 +1671,39 @@ async def compose(
     Args:
         ctx (OpContext): Execution context for the operation.
         project_directory (str): Project directory on the target.
-        files (str | tuple[str, ...] | None, optional): Compose files.
+        files (str | tuple[str, ...] | None, optional): Compose files. Defaults to
+            None.
+        project_name (str | None, optional): Compose project name. Defaults to None.
+        present (bool, optional): True runs ``up -d``; False runs ``down``. Defaults to
+            True.
+        pull (str | None, optional): Pull policy: ``always``, ``missing`` or ``never``.
             Defaults to None.
-        project_name (str | None, optional): Compose project name.
-            Defaults to None.
-        present (bool, optional): True runs ``up -d``; False runs ``down``.
-            Defaults to True.
-        pull (str | None, optional): Pull policy: ``always``, ``missing`` or
-            ``never``. Defaults to None.
         build (bool, optional): Build before starting. Defaults to False.
-        force_recreate (bool, optional): Force service recreation.
-            Defaults to False.
-        remove_orphans (bool, optional): Remove orphan containers.
-            Defaults to True.
-        remove_volumes (bool, optional): Remove volumes on ``down``.
-            Defaults to False.
+        force_recreate (bool, optional): Force service recreation. Defaults to
+            False.
+        remove_orphans (bool, optional): Remove orphan containers. Defaults to True.
+        remove_volumes (bool, optional): Remove volumes on ``down``. Defaults to
+            False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The Podman Compose command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    OperationError
+    ```bash
+    up -d
     ```
+
+    The Podman Compose command, always (the operation is stateless).
+
+    Descriptor types yielded on changes: ``PodmanComposeCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``PodmanComposeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.compose`` parity. Compose is deliberately non-idempotent:
@@ -1479,22 +1754,28 @@ async def container_exec(
         command (str | tuple[str, ...]): A shell command string or explicit argv.
         user (str | None, optional): Container user. Defaults to None.
         workdir (str | None, optional): Working directory. Defaults to None.
-        env (tuple[tuple[str, str], ...], optional): Environment variables.
-            Defaults to ().
+        env (tuple[tuple[str, str], ...], optional): Environment variables. Defaults
+            to ().
         detach (bool, optional): Run in the background. Defaults to False.
-        privileged (bool, optional): Run with extended privileges.
-            Defaults to False.
+        privileged (bool, optional): Run with extended privileges. Defaults to
+            False.
         tty (bool, optional): Allocate a pseudo-TTY. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The Podman exec command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The Podman exec command, always (the operation is stateless).
 
-    ```python
-    OperationError
-    ```
+    Descriptor types yielded on changes: ``PodmanContainerExecCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``PodmanContainerExecCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``podman.container_exec`` parity. String commands run through

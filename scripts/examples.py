@@ -108,7 +108,6 @@ EXCLUDED = {
     "tailscale": {"provision_tailscale.py"},
     "ufw": {"provision_ufw.py"},
     "waves": {"provision_waves.py"},
-    "wireguard": {"provision_wireguard.py"},
     "zfs": {"provision_zfs.py"},
 }
 
@@ -385,11 +384,6 @@ def waves_steps(inventory: str) -> tuple[Step, ...]:
     return _core_steps("waves", inventory)
 
 
-def wireguard_steps(inventory: str) -> tuple[Step, ...]:
-    """The wireguard suite: provision, examples, deprovision."""
-    return _suite_steps("wireguard", inventory)
-
-
 def zfs_steps(inventory: str) -> tuple[Step, ...]:
     """The zfs suite: provision, examples, deprovision."""
     return _suite_steps("zfs", inventory)
@@ -441,7 +435,6 @@ MODULES = {
     "tailscale": tailscale_steps,
     "ufw": ufw_steps,
     "waves": waves_steps,
-    "wireguard": wireguard_steps,
     "zfs": zfs_steps,
 }
 

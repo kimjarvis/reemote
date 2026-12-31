@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: EPL-2.0
 
 # The ``tailscale`` module: read-only daemon/node inspection and targeted runtime
-# configuration. This is a reemote original adapted from a proposed pyinfra API;
-# pyinfra has no Tailscale namespace to port. Status and preferences come from
-# the CLI's JSON output, and every mutation compares a fact before yielding.
+# configuration. Status and preferences come from the CLI's JSON output, and every
+# mutation compares a fact before yielding.
 
 import hashlib
 import io
@@ -23,7 +22,11 @@ from ..sysctl.sysctl import Sysctl, SysctlSetCommand
 
 
 def _json_object(output: Iterable[str]) -> dict[str, Any]:
-    """Decode a JSON object, returning no data for empty or malformed output."""
+    """Decode a JSON object, returning no data for empty or malformed output.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     text = "\n".join(output).strip()
     if not text:
         return {}
@@ -35,15 +38,26 @@ def _json_object(output: Iterable[str]) -> dict[str, Any]:
 
 
 def _strings(value: Any) -> list[str]:
-    """Project a JSON array as a list containing only strings."""
+    """Project a JSON array as a list containing only strings.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     if not isinstance(value, list):
         return []
     return [item for item in value if isinstance(item, str)]
 
 
 def _flag(value: Any) -> bool:
-    """Project a JSON boolean without accepting strings such as ``"false"``."""
+    """Project a JSON boolean without accepting strings such as ``"false"``.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     return value if isinstance(value, bool) else False
+
+
+_EXIT_NODE_ROUTES = ("0.0.0.0/0", "::/0")
 
 
 #: Diagnostics naming the *escalation tool* itself as uninstalled. A host that
@@ -62,14 +76,15 @@ _WRAPPER_ABSENT_MARKERS: tuple[str, ...] = (
 def _missing_command(result: Any) -> bool:
     """Whether an elevated read failed because the Tailscale CLI is not installed.
 
-    ``Host.run_shell`` turns the shell's exit 127 into ``CommandNotFoundError``
-    on every path, and an unprivileged ``tailscale status --json`` on a host
-    where the package was removed does report 127. The elevated tier does not:
-    ``sudo`` resolves the command itself and exits **1** with ``sudo: 'tailscale'
-    command not found``, so a status-only test lets an uninstalled CLI arrive as
-    an empty document -- which parses to ``backend_state == "Unknown"`` and makes
-    ``ensure_authenticated`` ask the operator for an auth key on a host with
-    nothing to authenticate with. Same shape as ``netplan``/``nftables``.
+    ``Host.run_shell`` turns the shell's exit 127 into ``CommandNotFoundError`` on every path, and an unprivileged
+      ``tailscale status --json`` on a host where the package was removed does report 127. The elevated tier
+      does not: ``sudo`` resolves the command itself and exits **1** with ``sudo: 'tailscale' command not found``, so a
+      status-only test lets an uninstalled CLI arrive as an empty document -- which
+      parses to ``backend_state == "Unknown"`` and makes ``ensure_authenticated`` ask the operator for an auth key on a host
+      with nothing to authenticate with. Same shape as ``netplan``/``nftables``.
+
+    Args:
+        result (Any): The ``result`` parameter.
     """
     if result.exit_status == 127:
         return True
@@ -83,15 +98,24 @@ def _missing_command(result: Any) -> bool:
 
 
 class TailscaleStatusInfo(TypedDict):
-    """
+    """``TailscaleStatusInfo`` response fields.
+
+    Returned by [`TailscaleStatus`][reemote.modules.tailscale.tailscale.TailscaleStatus].
 
     Attributes:
-        backend_state: Daemon state, such as Running, Stopped or NeedsLogin;
+        backend_state (str): Daemon state, such as Running, Stopped or NeedsLogin;
             ``Unknown`` when the field is absent.
-        self_dns_name: This node's MagicDNS name; empty when absent.
-        tailscale_ips: This node's IPv4 and IPv6 Tailscale addresses.
-        current_tailnet: The current tailnet's name; empty when absent.
-        online: Whether this node is online according to the daemon.
+        self_dns_name (str): This node's MagicDNS name; empty when absent.
+        tailscale_ips (list[str]): This node's IPv4 and IPv6 Tailscale addresses.
+        current_tailnet (str): The current tailnet's name; empty when absent.
+        online (bool): Whether this node is online according to the daemon.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     backend_state: str
@@ -102,16 +126,26 @@ class TailscaleStatusInfo(TypedDict):
 
 
 class TailscalePrefsInfo(TypedDict):
-    """
+    """``TailscalePrefsInfo`` response fields.
+
+    Returned by [`TailscalePrefs`][reemote.modules.tailscale.tailscale.TailscalePrefs].
 
     Attributes:
-        advertise_routes: Subnet routes this node advertises.
-        advertise_exit_node: Whether this node offers itself as an exit node.
-        accept_routes: Whether this node accepts routes advertised by peers.
-        accept_dns: Whether this node accepts tailnet DNS configuration.
-        shields_up: Whether incoming tailnet connections are blocked.
-        ssh_enabled: Whether the node runs the Tailscale SSH server.
-        want_running: Whether the daemon is configured to connect to the tailnet.
+        advertise_routes (list[str]): Subnet routes this node advertises.
+        advertise_exit_node (bool): Whether this node offers itself as an exit node.
+        accept_routes (bool): Whether this node accepts routes advertised by peers.
+        accept_dns (bool): Whether this node accepts tailnet DNS configuration.
+        shields_up (bool): Whether incoming tailnet connections are blocked.
+        ssh_enabled (bool): Whether the node runs the Tailscale SSH server.
+        want_running (bool): Whether the daemon is configured to connect to the
+            tailnet.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     advertise_routes: list[str]
@@ -124,7 +158,9 @@ class TailscalePrefsInfo(TypedDict):
 
 
 class _TailscaleFact:
-    """Shared seam-first JSON transport with matching request elevation."""
+    """Shared seam-first JSON transport with matching request elevation.
+
+    """
 
     SEAM: str
     COMMAND: str
@@ -165,6 +201,8 @@ class _TailscaleFact:
 class TailscaleStatus(_TailscaleFact):
     """The normalized Tailscale daemon and current-node status.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -174,18 +212,22 @@ class TailscaleStatus(_TailscaleFact):
 
     **Returns:**
 
-    ```python
-    TailscaleStatusInfo
-    ```
+    [`TailscaleStatusInfo`][reemote.modules.tailscale.tailscale.TailscaleStatusInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Maps the CLI's BackendState, Self.DNSName, Self.TailscaleIPs, Self.Online and
+          CurrentTailnet.Name fields to the public API.
 
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_tailscale_status.py``.
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``tailscale_status`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state.
     """
 
     # Maps the CLI's BackendState, Self.DNSName, Self.TailscaleIPs,
@@ -199,7 +241,9 @@ class TailscaleStatus(_TailscaleFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> TailscaleStatusInfo:
-        """Normalize ``tailscale status --json`` into the public record."""
+        """Normalize ``tailscale status --json`` into the public record.
+
+        """
         data = _json_object(output)
         self_info = data.get("Self") if isinstance(data.get("Self"), dict) else {}
         tailnet = (
@@ -230,6 +274,8 @@ class TailscaleStatus(_TailscaleFact):
 class TailscaleIPs(_TailscaleFact):
     """The IPv4 and IPv6 Tailscale addresses assigned to this node.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -239,18 +285,19 @@ class TailscaleIPs(_TailscaleFact):
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_tailscale_ips.py``.
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``tailscale_ips`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state.
     """
 
     SEAM = "tailscale_ips"
@@ -258,7 +305,9 @@ class TailscaleIPs(_TailscaleFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Extract ``Self.TailscaleIPs`` from the status JSON."""
+        """Extract ``Self.TailscaleIPs`` from the status JSON.
+
+        """
         self_info = _json_object(output).get("Self")
         return (
             _strings(self_info.get("TailscaleIPs"))
@@ -276,45 +325,66 @@ class TailscaleIPs(_TailscaleFact):
 class TailscalePrefs(_TailscaleFact):
     """The node's advertised routes and runtime preference flags.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
-    tailscale debug prefs --json
-    sudo tailscale debug prefs --json    # flagged sudo/su/doas
+    tailscale debug prefs
+    sudo tailscale debug prefs    # flagged sudo/su/doas
     ```
 
     **Returns:**
 
-    ```python
-    TailscalePrefsInfo
-    ```
+    [`TailscalePrefsInfo`][reemote.modules.tailscale.tailscale.TailscalePrefsInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``tailscale debug prefs`` prints the persisted ipn.Prefs JSON by default; current CLIs
+          (1.104/1.106) reject a ``--json`` flag with exit 2. Accepting routes and DNS are
+          RouteAll/CorpDNS in the JSON, and advertising an exit node is encoded as the
+          two default routes inside AdvertiseRoutes rather than a separate boolean.
+          Routes are deduplicated and sorted for order-independent comparison; booleans
+          reject JSON strings rather than treating "false" as true. The SSH preference
+          is RunSSH in the CLI and ssh_enabled publicly.
 
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_tailscale_prefs.py``.
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``tailscale_prefs`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state,
+          sorting results, deduplicating entries.
     """
 
-    # ``tailscale debug prefs --json`` exposes the actual persisted preference
-    # field names. Routes are deduplicated and sorted for order-independent
-    # comparison; booleans reject JSON strings rather than treating "false" as
-    # true. The SSH preference is RunSSH in the CLI and ssh_enabled publicly.
+    # ``tailscale debug prefs`` prints the persisted ipn.Prefs JSON by default;
+    # current CLIs (1.104/1.106) reject a ``--json`` flag with exit 2. Accepting
+    # routes and DNS are RouteAll/CorpDNS in the JSON, and advertising an exit
+    # node is encoded as the two default routes inside AdvertiseRoutes rather
+    # than a separate boolean. Routes are deduplicated and sorted for
+    # order-independent comparison; booleans reject JSON strings rather than
+    # treating "false" as true. The SSH preference is RunSSH in the CLI and
+    # ssh_enabled publicly.
     SEAM = "tailscale_prefs"
-    COMMAND = "tailscale debug prefs --json"
+    COMMAND = "tailscale debug prefs"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> TailscalePrefsInfo:
-        """Normalize the preference fields used by ``configure_node``."""
+        """Normalize the preference fields used by ``configure_node``.
+
+        """
         data = _json_object(output)
+        routes = sorted(set(_strings(data.get("AdvertiseRoutes"))))
         return {
-            "advertise_routes": sorted(set(_strings(data.get("AdvertiseRoutes")))),
-            "advertise_exit_node": _flag(data.get("AdvertiseExitNode")),
-            "accept_routes": _flag(data.get("AcceptRoutes")),
-            "accept_dns": _flag(data.get("AcceptDNS")),
+            "advertise_routes": routes,
+            "advertise_exit_node": all(
+                route in routes for route in _EXIT_NODE_ROUTES
+            ),
+            "accept_routes": _flag(data.get("RouteAll")),
+            "accept_dns": _flag(data.get("CorpDNS")),
             "shields_up": _flag(data.get("ShieldsUp")),
             "ssh_enabled": _flag(data.get("RunSSH")),
             "want_running": _flag(data.get("WantRunning")),
@@ -330,6 +400,8 @@ class TailscalePrefs(_TailscaleFact):
 class TailscalePeerCount(_TailscaleFact):
     """The number of peers reported by the Tailscale daemon.
 
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -339,18 +411,21 @@ class TailscalePeerCount(_TailscaleFact):
 
     **Returns:**
 
-    ```python
-    int
-    ```
+    ``int``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Counts entries in the status Peer object, whether online or offline: this is
+          the size of the peer inventory, not a liveness assertion.
 
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_tailscale_peer_count.py``.
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``tailscale_peer_count`` state store, deep-copying simulated values before returning.
     """
 
     # Counts entries in the status Peer object, whether online or offline: this
@@ -360,7 +435,9 @@ class TailscalePeerCount(_TailscaleFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> int:
-        """Count the peer records in ``tailscale status --json``."""
+        """Count the peer records in ``tailscale status --json``.
+
+        """
         peers = _json_object(output).get("Peer")
         return len(peers) if isinstance(peers, dict) else 0
 
@@ -374,18 +451,24 @@ class TailscalePeerCount(_TailscaleFact):
 # --- Operations --------------------------------------------------------------
 
 
-_EXIT_NODE_ROUTES = ("0.0.0.0/0", "::/0")
-
-
 def _auth_spool(auth_key: str) -> str:
-    """Return the deterministic private spool path for an auth-key transfer."""
+    """Return the deterministic private spool path for an auth-key transfer.
+
+    Args:
+        auth_key (str): The ``auth_key`` parameter.
+    """
     digest = hashlib.sha256(auth_key.encode()).hexdigest()[:16]
     return f"/tmp/reemote-tailscale-auth-{digest}/authkey"
 
 
 @dataclass(frozen=True)
 class TailscaleAuthUploadCommand(TransferCommand):
-    """Spool an auth key through scp without exposing it in a command string."""
+    """Spool an auth key through scp without exposing it in a command string.
+
+    Yielded by [`ensure_authenticated`][reemote.modules.tailscale.tailscale.ensure_authenticated] when a change is planned.
+
+    Dataclass fields: ``auth_key``, ``dest``.
+    """
 
     auth_key: str
     dest: str
@@ -404,7 +487,14 @@ class TailscaleAuthUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class TailscaleAuthenticateCommand(Command):
-    """Authenticate from the private key spool and remove it on every exit."""
+    """Authenticate from the private key spool and remove it on every exit.
+
+    Yielded by [`ensure_authenticated`][reemote.modules.tailscale.tailscale.ensure_authenticated] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``hostname``, ``login_server``, ``advertise_tags``.
+    """
 
     spool: str
     hostname: str | None = None
@@ -430,7 +520,14 @@ class TailscaleAuthenticateCommand(Command):
 
 @dataclass(frozen=True)
 class TailscaleConnectionCommand(Command):
-    """Connect or disconnect the node with ``tailscale up``/``down``."""
+    """Connect or disconnect the node with ``tailscale up``/``down``.
+
+    Yielded by [`ensure_connection_state`][reemote.modules.tailscale.tailscale.ensure_connection_state] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``.
+    """
 
     action: Literal["up", "down"]
 
@@ -440,7 +537,14 @@ class TailscaleConnectionCommand(Command):
 
 @dataclass(frozen=True)
 class TailscaleSetCommand(Command):
-    """Apply one or more targeted runtime preferences with ``tailscale set``."""
+    """Apply one or more targeted runtime preferences with ``tailscale set``.
+
+    Yielded by [`configure_node`][reemote.modules.tailscale.tailscale.configure_node] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``flags``.
+    """
 
     flags: tuple[str, ...]
 
@@ -463,29 +567,41 @@ async def ensure_authenticated(
     Args:
         ctx (OpContext): Execution context for the operation.
         auth_key (str | None, optional): Tailscale auth key. It is uploaded to a
-            private temporary file and removed on every exit of the
-            authenticate command; the key never appears in a rendered command
-            or log. Defaults to None.
-        hostname (str | None, optional): MagicDNS hostname to request during
-            initial authentication. Defaults to None.
+            private temporary file and removed on every exit of the authenticate
+            command; the key never appears in a rendered command or log. Defaults to
+            None.
+        hostname (str | None, optional): MagicDNS hostname to request during initial
+            authentication. Defaults to None.
         login_server (str | None, optional): Coordination server URL to request
             during initial authentication. Defaults to None.
-        advertise_tags (tuple[str, ...], optional): Tags to request during
-            initial authentication. Defaults to ().
+        advertise_tags (tuple[str, ...], optional): Tags to request during initial
+            authentication. Defaults to ().
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: A private auth-key transfer followed by elevated authenticate
-            and cleanup commands when the node is not running.
+    **Commands yielded:**
 
-    **Raises:**
+    A private auth-key transfer followed by elevated authenticate and cleanup commands
+      when the node is not running.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``TailscaleAuthUploadCommand``, ``TailscaleAuthenticateCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_ensure_authenticated.py``.
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`TailscaleStatus`][reemote.modules.tailscale.tailscale.TailscaleStatus].
+        Early-return gates skip yielding when ``state == 'Running'`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``Tailscale is already authenticated and running``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``TailscaleAuthUploadCommand`` then ``TailscaleAuthenticateCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # The proposal's CLI auth key is deliberately replaced by spool-and-install:
@@ -530,34 +646,48 @@ async def configure_node(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        advertise_routes (tuple[str, ...] | None, optional): Exact subnet routes
-            to advertise; an empty tuple clears them apart from the implicit
-            exit-node default routes kept while
-            ``advertise_exit_node`` is enabled. None leaves them unchanged.
+        advertise_routes (tuple[str, ...] | None, optional): Exact subnet routes to
+            advertise; an empty tuple clears them apart from the implicit exit-node
+            default routes kept while ``advertise_exit_node`` is enabled. None leaves them unchanged.
             Defaults to None.
-        advertise_exit_node (bool | None, optional): Whether to advertise an
-            exit node. None leaves the preference unchanged. Defaults to None.
-        accept_routes (bool | None, optional): Whether to accept peer routes.
-            None leaves the preference unchanged. Defaults to None.
-        accept_dns (bool | None, optional): Whether to accept tailnet DNS.
-            None leaves the preference unchanged. Defaults to None.
+        advertise_exit_node (bool | None, optional): Whether to advertise an exit
+            node. None leaves the preference unchanged. Defaults to None.
+        accept_routes (bool | None, optional): Whether to accept peer routes. None
+            leaves the preference unchanged. Defaults to None.
+        accept_dns (bool | None, optional): Whether to accept tailnet DNS. None
+            leaves the preference unchanged. Defaults to None.
         shields_up (bool | None, optional): Whether to block incoming tailnet
             connections. None leaves the preference unchanged. Defaults to None.
-        ssh (bool | None, optional): Whether to run Tailscale SSH. None leaves
-            the preference unchanged. Defaults to None.
+        ssh (bool | None, optional): Whether to run Tailscale SSH. None leaves the
+            preference unchanged. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One ``tailscale set`` command containing only changed flags.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
+    ```bash
+    tailscale set
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_configure_node.py``.
+    One ``tailscale set`` command containing only changed flags.
+
+    Descriptor types yielded on changes: ``TailscaleSetCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`TailscaleStatus`][reemote.modules.tailscale.tailscale.TailscaleStatus], [`TailscalePrefs`][reemote.modules.tailscale.tailscale.TailscalePrefs].
+        Early-return gates skip yielding when ``not flags`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``Tailscale preferences already match the requested values``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``TailscaleSetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Unlike the proposal's always-yielding set, compare every requested option
@@ -625,21 +755,34 @@ async def ensure_connection_state(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        present (bool, optional): True connects with ``tailscale up``; False
-            disconnects with ``tailscale down``. Defaults to True.
+        present (bool, optional): True connects with ``tailscale up``; False disconnects with
+            ``tailscale down``. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One connection-state command when the backend state differs.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    tailscale up
+    tailscale down
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_ensure_connection_state.py``.
+    One connection-state command when the backend state differs.
+
+    Descriptor types yielded on changes: ``TailscaleConnectionCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`TailscaleStatus`][reemote.modules.tailscale.tailscale.TailscaleStatus].
+        Early-return gates skip yielding when ``present == running`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``TailscaleConnectionCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Stopped is the daemon's disconnected state. Any non-Running state needs
@@ -669,26 +812,36 @@ async def configure_ip_forwarding(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        advertise_routes (tuple[str, ...], optional): Routes the node advertises;
-            a non-empty tuple enables forwarding. Defaults to ().
-        advertise_exit_node (bool, optional): Whether the node is an exit node;
-            True enables forwarding. Defaults to False.
-        ipv6 (bool, optional): Also reconcile IPv6 forwarding. Pass False on
-            hosts with IPv6 disabled, where the forwarding key does not exist
-            and setting it would fail. Defaults to True.
+        advertise_routes (tuple[str, ...], optional): Routes the node advertises; a
+            non-empty tuple enables forwarding. Defaults to ().
+        advertise_exit_node (bool, optional): Whether the node is an exit node; True
+            enables forwarding. Defaults to False.
+        ipv6 (bool, optional): Also reconcile IPv6 forwarding. Pass False on hosts
+            with IPv6 disabled, where the forwarding key does not exist and setting it
+            would fail. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Runtime sysctl commands only for values that are not enabled.
+    **Commands yielded:**
 
-    **Raises:**
+    Runtime sysctl commands only for values that are not enabled.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Descriptor types yielded on changes: ``SysctlSetCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/tailscale/tailscale_configure_ip_forwarding.py``.
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``Sysctl``.
+        Early-return gates skip yielding when ``not advertise_routes and (not advertise_exit_node)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``IP forwarding not needed without advertised routes or an exit node``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SysctlSetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Deliberately runtime-only (the selected design): compose sysctl.setting in

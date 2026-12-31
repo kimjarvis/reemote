@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# Developer documentation for the apk, apt and buildx modules:
+# Developer documentation for all modules under src/reemote/modules/:
 #
 #     zensical build -f zcustom_dev.toml --strict
 #     zensical serve -f zcustom_dev.toml -a localhost:8001
@@ -13,9 +13,9 @@
 # public-only build is the separate ``zcustom.toml``.
 
 [project]
-site_name = "reemote apk, apt and buildx developer documentation"
+site_name = "reemote developer documentation"
 site_url = "https://reemote.org/"
-site_description = "Developer documentation for the apk, apt and buildx modules: internals, private helpers, command descriptors and annotated source."
+site_description = "Developer documentation for the modules: internals, private helpers, command descriptors and annotated source."
 docs_dir = "zcustom_dev_docs"
 # Keep outside site/ so a full main-site build (site_dir = "site") cleaning its
 # output root does not wipe this standalone site.
@@ -25,25 +25,371 @@ watch = [
   "src/reemote/modules/apk/apk.py",
   "src/reemote/modules/apt/apt.py",
   "src/reemote/modules/buildx/buildx.py",
+  "src/reemote/modules/caddy/caddy.py",
+  "src/reemote/modules/cargo/cargo.py",
+  "src/reemote/modules/crontab/crontab.py",
+  "src/reemote/modules/crowdsec/crowdsec.py",
+  "src/reemote/modules/dnf/dnf.py",
+  "src/reemote/modules/docker_compose_v2/docker_compose_v2.py",
+  "src/reemote/modules/fail2ban/fail2ban.py",
+  "src/reemote/modules/files/files.py",
+  "src/reemote/modules/firewalld/firewalld.py",
+  "src/reemote/modules/flatpak/flatpak.py",
+  "src/reemote/modules/fluent_bit/fluent_bit.py",
+  "src/reemote/modules/gem/gem.py",
+  "src/reemote/modules/git/git.py",
+  "src/reemote/modules/go/go.py",
+  "src/reemote/modules/gpg/gpg.py",
+  "src/reemote/modules/hardware/hardware.py",
+  "src/reemote/modules/incus/incus.py",
+  "src/reemote/modules/iptables/iptables.py",
+  "src/reemote/modules/logrotate/logrotate.py",
+  "src/reemote/modules/lxc/lxc.py",
+  "src/reemote/modules/lxd/lxd.py",
+  "src/reemote/modules/mysql/mysql.py",
+  "src/reemote/modules/netplan/netplan.py",
+  "src/reemote/modules/nftables/nftables.py",
+  "src/reemote/modules/npm/npm.py",
+  "src/reemote/modules/openrc/openrc.py",
+  "src/reemote/modules/pam_u2f/pam_u2f.py",
+  "src/reemote/modules/pip/pip.py",
+  "src/reemote/modules/pnpm/pnpm.py",
+  "src/reemote/modules/podman/podman.py",
+  "src/reemote/modules/postgresql/postgresql.py",
+  "src/reemote/modules/qm/qm.py",
+  "src/reemote/modules/quadlet/quadlet.py",
+  "src/reemote/modules/ruff/ruff.py",
+  "src/reemote/modules/rustup/rustup.py",
+  "src/reemote/modules/selinux/selinux.py",
+  "src/reemote/modules/server/server.py",
+  "src/reemote/modules/snap/snap.py",
+  "src/reemote/modules/step_ca/step_ca.py",
+  "src/reemote/modules/sysctl/sysctl.py",
+  "src/reemote/modules/sysctl_d/sysctl_d.py",
+  "src/reemote/modules/systemd/systemd.py",
+  "src/reemote/modules/systemd_journald/systemd_journald.py",
+  "src/reemote/modules/systemd_networkd/systemd_networkd.py",
+  "src/reemote/modules/tailscale/tailscale.py",
+  "src/reemote/modules/ufw/ufw.py",
+  "src/reemote/modules/uv/uv.py",
+  "src/reemote/modules/wireguard/wireguard.py",
+  "src/reemote/modules/zfs/zfs.py",
   "scripts/hide_data_fields.py",
 ]
 
 nav = [
   { "Overview" = "index.md" },
   { "apk" = [
-    { "apk facts" = "apk/facts.md" },
     { "apk operations" = "apk/operations.md" },
+    { "apk facts" = "apk/facts.md" },
+    { "apk responses" = "apk/responses.md" },
     { "apk internals" = "apk/internals.md" },
   ]},
   { "apt" = [
-    { "apt facts" = "apt/facts.md" },
     { "apt operations" = "apt/operations.md" },
+    { "apt facts" = "apt/facts.md" },
+    { "apt responses" = "apt/responses.md" },
     { "apt internals" = "apt/internals.md" },
   ]},
   { "buildx" = [
-    { "buildx facts" = "buildx/facts.md" },
     { "buildx operations" = "buildx/operations.md" },
+    { "buildx facts" = "buildx/facts.md" },
+    { "buildx responses" = "buildx/responses.md" },
     { "buildx internals" = "buildx/internals.md" },
+  ]},
+  { "caddy" = [
+    { "caddy operations" = "caddy/operations.md" },
+    { "caddy facts" = "caddy/facts.md" },
+    { "caddy responses" = "caddy/responses.md" },
+    { "caddy internals" = "caddy/internals.md" },
+  ]},
+  { "cargo" = [
+    { "cargo operations" = "cargo/operations.md" },
+    { "cargo facts" = "cargo/facts.md" },
+    { "cargo responses" = "cargo/responses.md" },
+    { "cargo internals" = "cargo/internals.md" },
+  ]},
+  { "crontab" = [
+    { "crontab operations" = "crontab/operations.md" },
+    { "crontab facts" = "crontab/facts.md" },
+    { "crontab responses" = "crontab/responses.md" },
+    { "crontab internals" = "crontab/internals.md" },
+  ]},
+  { "crowdsec" = [
+    { "crowdsec operations" = "crowdsec/operations.md" },
+    { "crowdsec facts" = "crowdsec/facts.md" },
+    { "crowdsec responses" = "crowdsec/responses.md" },
+    { "crowdsec internals" = "crowdsec/internals.md" },
+  ]},
+  { "dnf" = [
+    { "dnf operations" = "dnf/operations.md" },
+    { "dnf facts" = "dnf/facts.md" },
+    { "dnf responses" = "dnf/responses.md" },
+    { "dnf internals" = "dnf/internals.md" },
+  ]},
+  { "docker_compose_v2" = [
+    { "docker_compose_v2 operations" = "docker_compose_v2/operations.md" },
+    { "docker_compose_v2 facts" = "docker_compose_v2/facts.md" },
+    { "docker_compose_v2 responses" = "docker_compose_v2/responses.md" },
+    { "docker_compose_v2 internals" = "docker_compose_v2/internals.md" },
+  ]},
+  { "fail2ban" = [
+    { "fail2ban operations" = "fail2ban/operations.md" },
+    { "fail2ban facts" = "fail2ban/facts.md" },
+    { "fail2ban responses" = "fail2ban/responses.md" },
+    { "fail2ban internals" = "fail2ban/internals.md" },
+  ]},
+  { "files" = [
+    { "files operations" = "files/operations.md" },
+    { "files facts" = "files/facts.md" },
+    { "files responses" = "files/responses.md" },
+    { "files internals" = "files/internals.md" },
+  ]},
+  { "firewalld" = [
+    { "firewalld operations" = "firewalld/operations.md" },
+    { "firewalld facts" = "firewalld/facts.md" },
+    { "firewalld responses" = "firewalld/responses.md" },
+    { "firewalld internals" = "firewalld/internals.md" },
+  ]},
+  { "flatpak" = [
+    { "flatpak operations" = "flatpak/operations.md" },
+    { "flatpak facts" = "flatpak/facts.md" },
+    { "flatpak responses" = "flatpak/responses.md" },
+    { "flatpak internals" = "flatpak/internals.md" },
+  ]},
+  { "fluent_bit" = [
+    { "fluent_bit operations" = "fluent_bit/operations.md" },
+    { "fluent_bit facts" = "fluent_bit/facts.md" },
+    { "fluent_bit responses" = "fluent_bit/responses.md" },
+    { "fluent_bit internals" = "fluent_bit/internals.md" },
+  ]},
+  { "gem" = [
+    { "gem operations" = "gem/operations.md" },
+    { "gem facts" = "gem/facts.md" },
+    { "gem responses" = "gem/responses.md" },
+    { "gem internals" = "gem/internals.md" },
+  ]},
+  { "git" = [
+    { "git operations" = "git/operations.md" },
+    { "git facts" = "git/facts.md" },
+    { "git responses" = "git/responses.md" },
+    { "git internals" = "git/internals.md" },
+  ]},
+  { "go" = [
+    { "go operations" = "go/operations.md" },
+    { "go facts" = "go/facts.md" },
+    { "go responses" = "go/responses.md" },
+    { "go internals" = "go/internals.md" },
+  ]},
+  { "gpg" = [
+    { "gpg operations" = "gpg/operations.md" },
+    { "gpg facts" = "gpg/facts.md" },
+    { "gpg responses" = "gpg/responses.md" },
+    { "gpg internals" = "gpg/internals.md" },
+  ]},
+  { "hardware" = [
+    { "hardware operations" = "hardware/operations.md" },
+    { "hardware facts" = "hardware/facts.md" },
+    { "hardware responses" = "hardware/responses.md" },
+    { "hardware internals" = "hardware/internals.md" },
+  ]},
+  { "incus" = [
+    { "incus operations" = "incus/operations.md" },
+    { "incus facts" = "incus/facts.md" },
+    { "incus responses" = "incus/responses.md" },
+    { "incus internals" = "incus/internals.md" },
+  ]},
+  { "iptables" = [
+    { "iptables operations" = "iptables/operations.md" },
+    { "iptables facts" = "iptables/facts.md" },
+    { "iptables responses" = "iptables/responses.md" },
+    { "iptables internals" = "iptables/internals.md" },
+  ]},
+  { "logrotate" = [
+    { "logrotate operations" = "logrotate/operations.md" },
+    { "logrotate facts" = "logrotate/facts.md" },
+    { "logrotate responses" = "logrotate/responses.md" },
+    { "logrotate internals" = "logrotate/internals.md" },
+  ]},
+  { "lxc" = [
+    { "lxc operations" = "lxc/operations.md" },
+    { "lxc facts" = "lxc/facts.md" },
+    { "lxc responses" = "lxc/responses.md" },
+    { "lxc internals" = "lxc/internals.md" },
+  ]},
+  { "lxd" = [
+    { "lxd operations" = "lxd/operations.md" },
+    { "lxd facts" = "lxd/facts.md" },
+    { "lxd responses" = "lxd/responses.md" },
+    { "lxd internals" = "lxd/internals.md" },
+  ]},
+  { "mysql" = [
+    { "mysql operations" = "mysql/operations.md" },
+    { "mysql facts" = "mysql/facts.md" },
+    { "mysql responses" = "mysql/responses.md" },
+    { "mysql internals" = "mysql/internals.md" },
+  ]},
+  { "netplan" = [
+    { "netplan operations" = "netplan/operations.md" },
+    { "netplan facts" = "netplan/facts.md" },
+    { "netplan responses" = "netplan/responses.md" },
+    { "netplan internals" = "netplan/internals.md" },
+  ]},
+  { "nftables" = [
+    { "nftables operations" = "nftables/operations.md" },
+    { "nftables facts" = "nftables/facts.md" },
+    { "nftables responses" = "nftables/responses.md" },
+    { "nftables internals" = "nftables/internals.md" },
+  ]},
+  { "npm" = [
+    { "npm operations" = "npm/operations.md" },
+    { "npm facts" = "npm/facts.md" },
+    { "npm responses" = "npm/responses.md" },
+    { "npm internals" = "npm/internals.md" },
+  ]},
+  { "openrc" = [
+    { "openrc operations" = "openrc/operations.md" },
+    { "openrc facts" = "openrc/facts.md" },
+    { "openrc responses" = "openrc/responses.md" },
+    { "openrc internals" = "openrc/internals.md" },
+  ]},
+  { "pam_u2f" = [
+    { "pam_u2f operations" = "pam_u2f/operations.md" },
+    { "pam_u2f facts" = "pam_u2f/facts.md" },
+    { "pam_u2f responses" = "pam_u2f/responses.md" },
+    { "pam_u2f internals" = "pam_u2f/internals.md" },
+  ]},
+  { "pip" = [
+    { "pip operations" = "pip/operations.md" },
+    { "pip facts" = "pip/facts.md" },
+    { "pip responses" = "pip/responses.md" },
+    { "pip internals" = "pip/internals.md" },
+  ]},
+  { "pnpm" = [
+    { "pnpm operations" = "pnpm/operations.md" },
+    { "pnpm facts" = "pnpm/facts.md" },
+    { "pnpm responses" = "pnpm/responses.md" },
+    { "pnpm internals" = "pnpm/internals.md" },
+  ]},
+  { "podman" = [
+    { "podman operations" = "podman/operations.md" },
+    { "podman facts" = "podman/facts.md" },
+    { "podman responses" = "podman/responses.md" },
+    { "podman internals" = "podman/internals.md" },
+  ]},
+  { "postgresql" = [
+    { "postgresql operations" = "postgresql/operations.md" },
+    { "postgresql facts" = "postgresql/facts.md" },
+    { "postgresql responses" = "postgresql/responses.md" },
+    { "postgresql internals" = "postgresql/internals.md" },
+  ]},
+  { "qm" = [
+    { "qm operations" = "qm/operations.md" },
+    { "qm facts" = "qm/facts.md" },
+    { "qm responses" = "qm/responses.md" },
+    { "qm internals" = "qm/internals.md" },
+  ]},
+  { "quadlet" = [
+    { "quadlet operations" = "quadlet/operations.md" },
+    { "quadlet facts" = "quadlet/facts.md" },
+    { "quadlet responses" = "quadlet/responses.md" },
+    { "quadlet internals" = "quadlet/internals.md" },
+  ]},
+  { "ruff" = [
+    { "ruff operations" = "ruff/operations.md" },
+    { "ruff facts" = "ruff/facts.md" },
+    { "ruff responses" = "ruff/responses.md" },
+    { "ruff internals" = "ruff/internals.md" },
+  ]},
+  { "rustup" = [
+    { "rustup operations" = "rustup/operations.md" },
+    { "rustup facts" = "rustup/facts.md" },
+    { "rustup responses" = "rustup/responses.md" },
+    { "rustup internals" = "rustup/internals.md" },
+  ]},
+  { "selinux" = [
+    { "selinux operations" = "selinux/operations.md" },
+    { "selinux facts" = "selinux/facts.md" },
+    { "selinux responses" = "selinux/responses.md" },
+    { "selinux internals" = "selinux/internals.md" },
+  ]},
+  { "server" = [
+    { "server operations" = "server/operations.md" },
+    { "server facts" = "server/facts.md" },
+    { "server responses" = "server/responses.md" },
+    { "server internals" = "server/internals.md" },
+  ]},
+  { "snap" = [
+    { "snap operations" = "snap/operations.md" },
+    { "snap facts" = "snap/facts.md" },
+    { "snap responses" = "snap/responses.md" },
+    { "snap internals" = "snap/internals.md" },
+  ]},
+  { "step_ca" = [
+    { "step_ca operations" = "step_ca/operations.md" },
+    { "step_ca facts" = "step_ca/facts.md" },
+    { "step_ca responses" = "step_ca/responses.md" },
+    { "step_ca internals" = "step_ca/internals.md" },
+  ]},
+  { "sysctl" = [
+    { "sysctl operations" = "sysctl/operations.md" },
+    { "sysctl facts" = "sysctl/facts.md" },
+    { "sysctl responses" = "sysctl/responses.md" },
+    { "sysctl internals" = "sysctl/internals.md" },
+  ]},
+  { "sysctl_d" = [
+    { "sysctl_d operations" = "sysctl_d/operations.md" },
+    { "sysctl_d facts" = "sysctl_d/facts.md" },
+    { "sysctl_d responses" = "sysctl_d/responses.md" },
+    { "sysctl_d internals" = "sysctl_d/internals.md" },
+  ]},
+  { "systemd" = [
+    { "systemd operations" = "systemd/operations.md" },
+    { "systemd facts" = "systemd/facts.md" },
+    { "systemd responses" = "systemd/responses.md" },
+    { "systemd internals" = "systemd/internals.md" },
+  ]},
+  { "systemd_journald" = [
+    { "systemd_journald operations" = "systemd_journald/operations.md" },
+    { "systemd_journald facts" = "systemd_journald/facts.md" },
+    { "systemd_journald responses" = "systemd_journald/responses.md" },
+    { "systemd_journald internals" = "systemd_journald/internals.md" },
+  ]},
+  { "systemd_networkd" = [
+    { "systemd_networkd operations" = "systemd_networkd/operations.md" },
+    { "systemd_networkd facts" = "systemd_networkd/facts.md" },
+    { "systemd_networkd responses" = "systemd_networkd/responses.md" },
+    { "systemd_networkd internals" = "systemd_networkd/internals.md" },
+  ]},
+  { "tailscale" = [
+    { "tailscale operations" = "tailscale/operations.md" },
+    { "tailscale facts" = "tailscale/facts.md" },
+    { "tailscale responses" = "tailscale/responses.md" },
+    { "tailscale internals" = "tailscale/internals.md" },
+  ]},
+  { "ufw" = [
+    { "ufw operations" = "ufw/operations.md" },
+    { "ufw facts" = "ufw/facts.md" },
+    { "ufw responses" = "ufw/responses.md" },
+    { "ufw internals" = "ufw/internals.md" },
+  ]},
+  { "uv" = [
+    { "uv operations" = "uv/operations.md" },
+    { "uv facts" = "uv/facts.md" },
+    { "uv responses" = "uv/responses.md" },
+    { "uv internals" = "uv/internals.md" },
+  ]},
+  { "wireguard" = [
+    { "wireguard operations" = "wireguard/operations.md" },
+    { "wireguard facts" = "wireguard/facts.md" },
+    { "wireguard responses" = "wireguard/responses.md" },
+    { "wireguard internals" = "wireguard/internals.md" },
+  ]},
+  { "zfs" = [
+    { "zfs operations" = "zfs/operations.md" },
+    { "zfs facts" = "zfs/facts.md" },
+    { "zfs responses" = "zfs/responses.md" },
+    { "zfs internals" = "zfs/internals.md" },
   ]},
 ]
 
@@ -76,6 +422,7 @@ docstring_style = "google"
 show_root_heading = false
 show_root_toc_entry = false
 heading_level = 2
+members_order = "alphabetical"
   # Developer documentation shows every implementation written in source, so
   # docstring implementation notes and code are also visible in "Source code".
   # ``scripts/hide_implementation_details.py`` is deliberately NOT registered
@@ -91,7 +438,7 @@ merge_init_into_class = false
 separate_signature = true
 show_signature_annotations = true
 signature_crossrefs = false
-show_bases = true
+show_bases = false
 show_symbol_type_heading = true
   # TypedDict fields and command-descriptor fields are documented once in the
   # class docstring's Attributes table or signature; drop their duplicate

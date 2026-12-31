@@ -8,52 +8,24 @@
 # wave (which check ``host.family`` themselves), not by these facts and
 # operations.
 #
-# Fact side: ``SEBoolean``, ``FileContext``, ``FileContextMapping``,
-# ``SEPorts`` and ``SEPort`` are ports of five established SELinux facts --
-# the on/off string of one boolean (``getsebool``), the four-component
-# context of one path (``stat -c %C``), the persistent fcontext mapping of
-# one target expression (``semanage fcontext -n -l`` grepped), the
-# protocol -> port -> type label map (``semanage port -ln``, ranges
-# expanded) and the type of one protocol/port pair (``sepolicy network``).
-# Eight reemote originals widen the visibility that set leaves missing:
-# ``Booleans`` (every boolean at once, ``getsebool -a``), ``Mode`` (the
-# runtime mode plus the config-file mode and loaded policy, ``sestatus``),
-# ``KernelEnabled`` (whether every boot entry enables SELinux, ``grubby``),
-# ``SELogin`` (Linux user -> SELinux user mappings, ``semanage login -ln``),
-# ``SEUser`` (SELinux user definitions, ``semanage user -ln``), ``Modules``
-# (the installed policy modules with priority, format and enabled state,
-# ``semodule -lfull``), ``PermissiveDomains`` (the domains exempted from
-# enforcement, ``semanage permissive -l``) and ``SelinuxConfigFile`` (the
-# verbatim text of ``/etc/selinux/config``, the raw-content fact
-# ``selinux.config`` computes its spooled content from). Like every fact
-# they are phase-unaware: their ``process`` coroutine just gathers the raw
-# value. The six that read the policy store (``FileContextMapping``,
-# ``SEPorts``, ``SELogin``, ``SEUser``, ``Modules``, ``PermissiveDomains``)
-# escalate through ``_store_stdout``: an enforcing host denies the
-# unprivileged ``semanage``/``semodule`` listing outright, so the helper
-# re-runs the same command elevated when the output carries the denial
-# marker, keeping the store facts (and every idempotence gate that reads
-# them) truthful.
+# Fact side: ``SEBoolean``, ``FileContext``, ``FileContextMapping``, ``SEPorts`` and
+# ``SEPort`` are ports of five established SELinux facts -- the on/off string of one
+# boolean (``getsebool``), the four-component context of one path (``stat -c %C``), the
+# persistent fcontext mapping of one target expression (``semanage fcontext -n -l``
+# grepped), the protocol -> port -> type label map (``semanage port -ln``, ranges
+# expanded) and the type of one protocol/port pair (``sepolicy network``). Like every
+# fact they are phase-unaware: their ``process`` coroutine just gathers the raw value.
+# The six that read the policy store (``FileContextMapping``, ``SEPorts``, ``SELogin``,
+# ``SEUser``, ``Modules``, ``PermissiveDomains``) escalate through ``_store_stdout``: an
+# enforcing host denies the unprivileged ``semanage``/``semodule`` listing outright, so
+# the helper re-runs the same command elevated when the output carries the denial
+# marker, keeping the store facts (and every idempotence gate that reads them) truthful.
 #
 # Operation side: ``selinux.boolean``, ``selinux.file_context``,
-# ``selinux.file_context_mapping`` and ``selinux.port`` port four
-# SELinux operations through typed command descriptors, reading the facts
-# above for idempotence; ``file_context`` gains optional full-context
-# components (user, role, level beside the type) and ``port`` keeps
-# the ``-m`` modify branch. Eight reemote originals complete the
-# toolchain: ``selinux.mode`` (runtime ``setenforce``, idempotent on
-# ``Mode``), ``selinux.kernel_enabled`` (``grubby`` boot arguments,
-# idempotent on ``KernelEnabled``), ``selinux.login`` (``semanage login -a/-m/-d``),
-# ``selinux.module``
-# (``semodule -i/-r/-e/-d`` with present/absent/enabled/disabled states),
-# ``selinux.permissive_domain`` (``semanage permissive -a/-d``),
-# ``selinux.restorecon`` (stateless relabel of a path tree),
-# ``selinux.autorelabel`` (the ``/.autorelabel`` boot flag, idempotent on
-# the selinux-local ``_AutorelabelPending`` existence probe -- the
-# zero-cross-module-import invariant forbids reaching into ``files`` for
-# its ``FileExists`` fact, the ``git._DirectoryExists`` pattern) and
-# ``selinux.config`` (the persistent ``SELINUX``/``SELINUXTYPE`` boot
-# settings, a spool-and-install rewrite of ``/etc/selinux/config``).
+# ``selinux.file_context_mapping`` and ``selinux.port`` port four SELinux operations
+# through typed command descriptors, reading the facts above for idempotence;
+# ``file_context`` gains optional full-context components (user, role, level beside the
+# type) and ``port`` keeps the ``-m`` modify branch.
 #
 # Deliberately absent: an ``audit2allow`` operation -- generating policy
 # from the audit log is a stateless, non-idempotent workflow whose output
@@ -62,7 +34,6 @@
 # Operations are async generators that receive an ``OpContext``, await
 # facts, set ``ctx.changed``/``ctx.reason``, and yield command descriptors;
 # they never touch the host directly.
-
 
 import hashlib
 import io
@@ -96,7 +67,11 @@ _MAPPING_CONTEXT_REGEX = re.compile(r"^.*\s+(\w+):(\w+):(\w+):(\w+)")
 
 
 def _kernel_enabled(entries: Iterable[bool | None]) -> bool | None:
-    """Project per-boot-entry states to one all-kernel answer."""
+    """Project per-boot-entry states to one all-kernel answer.
+
+    Args:
+        entries (Iterable[bool | None]): The ``entries`` parameter.
+    """
     states = tuple(entries)
     if not states:
         return None
@@ -111,12 +86,17 @@ def _filter_ports(
     protocol: str | None,
     se_type: str | None,
 ) -> dict[str, dict[int, str]]:
-    """Project a port-label map through the optional ``SEPorts`` filters.
+    """Project a port-label map through the optional [`SEPorts`][reemote.modules.selinux.selinux.SEPorts] filters.
 
-    ``protocol`` keeps only that protocol's entry; ``se_type`` keeps only
-    the ports carrying that type. A protocol left empty by the type filter
-    is dropped, so a filtered read never reports an empty protocol dict.
-    Pure; shared by the parse path and the SimulatedHost seam projection.
+    ``protocol`` keeps only that protocol's entry; ``se_type`` keeps only the ports carrying
+      that type. A protocol left empty by the type filter is dropped, so a filtered read
+      never reports an empty protocol dict. Pure; shared by the parse path and the
+      SimulatedHost seam projection.
+
+    Args:
+        labels (dict[str, dict[int, str]]): The ``labels`` parameter.
+        protocol (str | None): The ``protocol`` parameter.
+        se_type (str | None): The ``se_type`` parameter.
     """
     result: dict[str, dict[int, str]] = {}
     for proto, ports in labels.items():
@@ -146,19 +126,24 @@ _DENIAL_MARKERS = ("cannot be accessed", "could not read")
 async def _store_stdout(host: Host, command: str) -> str:
     """Run one policy-store read, escalating to root when it is denied.
 
-    First answers with an unprivileged ``run_shell_result(tolerated_exit=True)``
-    (an expected store-denial exit traces as tolerated rather than a failure):
-    exit 127 still raises ``CommandNotFoundError`` (the missing-binary contract
-    every store fact documents). When the combined output carries a denial
-    marker, the same read runs elevated through
-    ``run_shell_privileged_auto`` -- self-wrapped in ``sh -c`` so sudo
-    wraps the whole compound command, not just its first token -- and a
-    host with no usable privilege degrades to the empty answer
-    (``PrivilegeUnavailableError``). Any other result returns its plain
-    stdout. The escalation makes the store facts (and the idempotence
-    gates and restore passes that read them) truthful on enforcing hosts,
-    where the unprivileged listing is blind. The file facts need no such
-    treatment; ``KernelEnabled`` escalates separately when its read is empty.
+    First answers with an unprivileged ``run_shell_result(tolerated_exit=True)`` (an expected store-denial exit traces
+      as tolerated rather than a failure): exit 127 still raises ``CommandNotFoundError`` (the
+      missing-binary contract every store fact documents). When the combined output
+      carries a denial marker, the same read runs elevated through ``run_shell_privileged_auto`` --
+      self-wrapped in ``sh -c`` so sudo wraps the whole compound command, not just its
+      first token -- and a host with no usable privilege degrades to the empty answer
+      (``PrivilegeUnavailableError``). Any other result returns its plain stdout. The escalation makes the
+      store facts (and the idempotence gates and restore passes that read them) truthful
+      on enforcing hosts, where the unprivileged listing is blind. The file facts need
+      no such treatment; [`KernelEnabled`][reemote.modules.selinux.selinux.KernelEnabled] escalates separately when its read is empty.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
     """
     result = await host.run_shell_result(command, tolerated_exit=True)
     if result.exit_status == 127:
@@ -178,6 +163,8 @@ async def _store_stdout(host: Host, command: str) -> str:
 class SEBoolean:
     """The status of one SELinux boolean as ``on`` or ``off``.
 
+    Pass ``boolean`` to ``process`` (``ctx.facts.get(SEBoolean, <boolean>)``).
+
     **Commands:**
 
     ```bash
@@ -186,15 +173,26 @@ class SEBoolean:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [`selinux.SEBoolean`][reemote.modules.selinux.selinux.SEBoolean]: ``getsebool <boolean>`` prints one ``name --> on|off`` row and the fact keeps the value word. An
+          unknown boolean makes getsebool exit non-zero with empty stdout, which reads
+          as the empty string (an empty-string default); the parser stays total where a
+          naive ``output[0]`` split would raise. The boolean name is ``shlex``-quoted (shell
+          quoting in the sibling operation), so a name carrying shell metacharacters is
+          looked up literally. There is no command-existence gate: a host without
+          getsebool exits 127 and surfaces as ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``selinux_booleans`` field stores every boolean as a name ->
+          bool mapping ([`Booleans`][reemote.modules.selinux.selinux.Booleans]' shape); this fact projects the one requested name to
+          "on"/"off", an absent name to "".
+
+        Transport uses ``run_shell`` transport.
     """
 
     # ``selinux.SEBoolean``: ``getsebool <boolean>``
@@ -213,16 +211,17 @@ class SEBoolean:
 
     @classmethod
     def command(cls, boolean: str) -> str:
-        """Shell reporting one boolean's value over SSH."""
+        """Shell reporting one boolean's value over SSH.
+
+        """
         return f"getsebool {shlex.quote(boolean)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str:
         """Parse the ``getsebool`` row into its value word.
 
-        The first non-blank line's ``--> `` suffix is the answer ("on" or
-        "off"); empty or malformed output reads as the empty string. Pure
-        and testable.
+        The first non-blank line's ``-->`` suffix is the answer ("on" or "off"); empty or
+          malformed output reads as the empty string. Pure and testable.
         """
         for raw in output:
             line = raw.strip()
@@ -255,15 +254,24 @@ class Booleans:
 
     **Returns:**
 
-    ```python
-    dict[str, bool]
-    ```
+    `dict[str, ```bool```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``getsebool -a`` prints every boolean as a ``name --> on|off`` row; the fact keeps them all as name
+          -> bool entries (True for "on"), the lossless view a boolean audit reads. A
+          host with SELinux disabled prints its error to stderr and exits non-zero with
+          empty stdout, which reads as {} (check is off in run_shell); a host without
+          getsebool exits 127 and surfaces as ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``selinux_booleans`` field stores this exact shape and is
+          copied on read; [`SEBoolean`][reemote.modules.selinux.selinux.SEBoolean] projects from the same store, so one lossless field
+          backs both facts.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: the single-boolean ``SEBoolean`` alone leaves
@@ -287,9 +295,8 @@ class Booleans:
     def parse(cls, output: Iterable[str]) -> dict[str, bool]:
         """Parse ``getsebool -a`` rows into name -> on-bool entries.
 
-        Every ``name --> on|off`` row contributes one entry (True only for
-        "on"); blank or malformed lines contribute nothing. Pure and
-        testable.
+        Every ``name --> on|off`` row contributes one entry (True only for "on"); blank or malformed
+          lines contribute nothing. Pure and testable.
         """
         booleans: dict[str, bool] = {}
         for raw in output:
@@ -313,12 +320,22 @@ class Booleans:
 
 
 class SeContext(TypedDict):
-    """
+    """``SeContext`` response fields.
+
+    Returned by [`FileContext`][reemote.modules.selinux.selinux.FileContext] and [`FileContextMapping`][reemote.modules.selinux.selinux.FileContextMapping].
+
     Attributes:
         user (str): The SELinux user component (e.g. ``system_u``).
         role (str): The SELinux role component (e.g. ``object_r``).
         type (str): The SELinux type component (e.g. ``httpd_sys_content_t``).
         level (str): The MLS/MCS level component (e.g. ``s0``).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     user: str
@@ -336,6 +353,8 @@ class SeContext(TypedDict):
 class FileContext:
     """The SELinux context of one path, or ``None`` when unreadable.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(FileContext, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -344,15 +363,28 @@ class FileContext:
 
     **Returns:**
 
-    ```python
-    SeContext | None
-    ```
+    [`SeContext`][reemote.modules.selinux.selinux.SeContext] | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        [`selinux.FileContext`][reemote.modules.selinux.selinux.FileContext]: ``stat -c %C`` prints the path's context as ``user:role:type:level`` and the fact splits it
+          into the four components. A path on a filesystem without SELinux labels prints
+          ``?`` (fewer than four components) and a missing path prints nothing (the
+          ``|| exit 0`` guard swallows stat's error), both reading as None -- the documented
+          None-on-absent convention. The guard masks every non-zero exit including 127,
+          so only ``HostConnectionError`` can escape the gather. The path is ``shlex``-quoted (a
+          deliberate hardening over bare interpolation; the fixture paths are
+          unaffected).
+        SimulatedHost seam note: the ``selinux_file_contexts`` field stores path -> SeContext entries;
+          an absent path reads as None. The chcon mutator edits the same store, so a
+          relabel is observable through this fact on the next step.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # ``selinux.FileContext``: ``stat -c %C`` prints the
@@ -373,16 +405,18 @@ class FileContext:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing the path's context, tolerating its absence."""
+        """Shell printing the path's context, tolerating its absence.
+
+        """
         return f"stat -c %C {shlex.quote(path)} || exit 0"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> SeContext | None:
         """Parse the ``stat -c %C`` line into a context, or None.
 
-        The first line is split on ``:``; fewer than four components (the
-        ``?`` of an unlabelled filesystem, or empty output for a missing
-        path) reads as None. Pure and testable.
+        The first line is split on ``:``; fewer than four components (the ``?`` of an
+          unlabelled filesystem, or empty output for a missing path) reads as None. Pure and
+          testable.
         """
         for raw in output:
             components = raw.strip().split(":")
@@ -412,6 +446,8 @@ class FileContext:
 class FileContextMapping:
     """The persistent fcontext mapping of one target, or ``None``.
 
+    Pass ``target`` to ``process`` (``ctx.facts.get(FileContextMapping, <target>)``).
+
     **Commands:**
 
     ```bash
@@ -420,15 +456,36 @@ class FileContextMapping:
 
     **Returns:**
 
-    ```python
-    SeContext | None
-    ```
+    [`SeContext`][reemote.modules.selinux.selinux.SeContext] | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [`selinux.FileContextMapping`][reemote.modules.selinux.selinux.FileContextMapping]: the local-only fcontext database (``semanage fcontext -n -l``) is grepped for rows
+          starting with the target expression and the trailing ``user:role:type:level`` of the single
+          matching row is split into the same [`SeContext`][reemote.modules.selinux.selinux.SeContext] shape [`FileContext`][reemote.modules.selinux.selinux.FileContext] returns. Equivalence
+          rows (``/etc/systemd/system = /usr/lib/systemd/system``) carry no context and match nothing. ``set -o pipefail`` propagates
+          semanage's exit status through the pipeline (the ``|| true`` guards only grep), so
+          a host without semanage exits 127 and surfaces as ``CommandNotFoundError``; the pipefail option
+          needs a bash/zsh login shell, the stock shell on every SELinux distribution.
+          The grep pattern is ``shlex``-quoted (rather than wrapped in bare single quotes;
+          the fixture targets render identically).
+        Deliberate design choice: no mapping reads as ``None`` rather than ``{}`` --
+          the house None-on-absent convention (``ApkPackage``, [`FileContext`][reemote.modules.selinux.selinux.FileContext]), so an absent mapping
+          stays distinguishable from a context with empty components.
+        SimulatedHost seam note: the ``selinux_fcontext_mappings`` field stores target -> SeContext entries
+          keyed by the exact target expression; the semanage fcontext mutator edits the
+          same store.
+        Store-read note: the listing is privileged on enforcing hosts, so ``process``
+          reads through ``_store_stdout``, which re-runs the command elevated when the
+          unprivileged attempt reports the store is not accessible (the ``sh -c`` wrap
+          there keeps the pipefail pipeline intact under sudo).
+
+        Transport uses fact composition over sibling reads. ``parse`` works by matching
+          rows with ``_MAPPING_CONTEXT_REGEX``, returning ``None`` when input is empty or unmatched.
     """
 
     # ``selinux.FileContextMapping``: the local-only
@@ -462,7 +519,9 @@ class FileContextMapping:
 
     @classmethod
     def command(cls, target: str) -> str:
-        """Shell grepping the local fcontext database for the target."""
+        """Shell grepping the local fcontext database for the target.
+
+        """
         return (
             "set -o pipefail && semanage fcontext -n -l | "
             f"(grep {shlex.quote('^' + target)} || true)"
@@ -472,10 +531,9 @@ class FileContextMapping:
     def parse(cls, output: Iterable[str]) -> SeContext | None:
         """Parse the single grepped mapping row into a context, or None.
 
-        Exactly one output line carrying a trailing four-component context
-        is a mapping; zero lines (no match) or several (a prefix shared by
-        longer targets) read as None, the ``len(output) != 1`` gate.
-        Pure and testable.
+        Exactly one output line carrying a trailing four-component context is a mapping;
+          zero lines (no match) or several (a prefix shared by longer targets) read as None,
+          the ``len(output) != 1`` gate. Pure and testable.
         """
         lines = list(output)
         if len(lines) != 1:
@@ -507,6 +565,9 @@ class FileContextMapping:
 class SEPorts:
     """The SELinux type labels of every defined port, by protocol.
 
+    Pass ``protocol`` (``str | None``), default ``None`` and ``se_type`` (``str | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -515,15 +576,34 @@ class SEPorts:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[int, str]]
-    ```
+    ``dict[str, dict[int, str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [`selinux.SEPorts`][reemote.modules.selinux.selinux.SEPorts]: ``semanage port -ln`` prints one ``type protocol ports`` row per label, the port list mixing single
+          ports and ``start-stop`` ranges; every range is expanded into its individual port
+          numbers under the protocol key. Rows of the ``unreserved_port_t`` type are skipped (they
+          cover the whole unreserved space and would drown the specific labels), and
+          lines matching nothing (headers, noise) are ignored -- the parser stays total.
+          There is no command-existence gate: a host without semanage exits 127 and
+          surfaces as ``CommandNotFoundError``.
+        reemote extension: the optional ``protocol`` and ``se_type`` arguments filter the
+          parsed map (one protocol's ports, or only the ports carrying one type), for
+          port-audit scenarios; the shell is unchanged -- one command serves every
+          filter, applied after parsing on both transports. A protocol left empty by the
+          type filter is dropped from the result.
+        SimulatedHost seam note: the ``selinux_ports`` field stores this exact protocol -> port
+          -> type shape (deep-copied on read); the semanage port mutator edits the same
+          store and [`SEPort`][reemote.modules.selinux.selinux.SEPort] projects from it.
+        Store-read note: ``semanage port -ln`` fails unprivileged on enforcing hosts, so ``process``
+          reads through ``_store_stdout``, which re-runs the listing elevated on a denial marker.
+
+        Transport uses fact composition over sibling reads. ``parse`` works by matching
+          rows with ``_PORT_LINE_REGEX``.
     """
 
     # ``selinux.SEPorts``: ``semanage port -ln`` prints
@@ -564,11 +644,10 @@ class SEPorts:
     ) -> dict[str, dict[int, str]]:
         """Parse ``semanage port -ln`` rows into protocol -> port -> type.
 
-        Each matching row expands its comma-separated port list (single
-        ports and ``start-stop`` ranges) into individual int keys;
-        ``unreserved_port_t`` rows and non-matching lines contribute
-        nothing. The optional filters keep one protocol and/or one type.
-        Pure and testable.
+        Each matching row expands its comma-separated port list (single ports and ``start-stop``
+          ranges) into individual int keys; ``unreserved_port_t`` rows and non-matching lines contribute
+          nothing. The optional filters keep one protocol and/or one type. Pure and
+          testable.
         """
         labels: dict[str, dict[int, str]] = {}
         for line in output:
@@ -611,6 +690,8 @@ class SEPorts:
 class SEPort:
     """The SELinux type of one protocol/port pair, or the empty string.
 
+    Pass ``protocol`` (``str``) and ``port`` (``int | str``) to ``process``.
+
     **Commands:**
 
     ```bash
@@ -619,15 +700,26 @@ class SEPort:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        [`selinux.SEPort`][reemote.modules.selinux.selinux.SEPort]: ``sepolicy network -p <port>`` prints the specific label row first and the generic range row
+          second (``22: tcp ssh_port_t 22`` then ``22: tcp reserved_port_t 1-511``); the fact keeps the type of the first row only
+          when BOTH rows are present -- a port covered by a generic range alone reads as
+          the empty string, the ``len(output) > 1`` gate. The ``|| true`` inside the subshell swallows
+          sepolicy's failure (including its absence: policycoreutils-dev is not stock),
+          and the outer pipeline reports grep's exit, so only ``HostConnectionError`` can escape the
+          gather. The protocol is ``shlex``-quoted and the port rendered through ``str``
+          (a name like "portname" is accepted in the fixtures, which reads as "").
+        SimulatedHost seam note: the ``selinux_ports`` field stores the semanage view (specific
+          labels only), so the seam projection cannot distinguish a generic-range-only
+          port from an unlabelled one -- both read as "", which is the answer the
+          operation's idempotence needs.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # ``selinux.SEPort``: ``sepolicy network -p <port>``
@@ -650,7 +742,9 @@ class SEPort:
 
     @classmethod
     def command(cls, protocol: str, port: int | str) -> str:
-        """Shell querying one port's labels, filtered to the protocol."""
+        """Shell querying one port's labels, filtered to the protocol.
+
+        """
         return (
             f"(sepolicy network -p {shlex.quote(str(port))} 2>/dev/null || true)"
             f" | grep {shlex.quote(protocol)}"
@@ -660,10 +754,9 @@ class SEPort:
     def parse(cls, output: Iterable[str]) -> str:
         """Parse the ``sepolicy network`` rows into the specific type.
 
-        Two or more rows mean the first is the specific label and its
-        third whitespace-separated field is the type; fewer rows (no
-        label, or the generic range alone) read as the empty string. Pure
-        and testable.
+        Two or more rows mean the first is the specific label and its third
+          whitespace-separated field is the type; fewer rows (no label, or the generic range
+          alone) read as the empty string. Pure and testable.
         """
         lines = list(output)
         if len(lines) > 1:
@@ -687,15 +780,24 @@ class SEPort:
 
 
 class ModeInfo(TypedDict):
-    """
+    """``ModeInfo`` response fields.
+
+    Returned by [`Mode`][reemote.modules.selinux.selinux.Mode].
+
     Attributes:
-        mode (str): The runtime mode -- ``enforcing``, ``permissive`` or
-            ``disabled`` (empty when sestatus reports nothing).
-        config_mode (str): The mode configured in ``/etc/selinux/config``
-            for the next boot (empty when SELinux is disabled, which
-            sestatus then reports alone).
-        policy (str): The loaded policy name, e.g. ``targeted`` or ``mls``
-            (empty when SELinux is disabled).
+        mode (str): The runtime mode -- ``enforcing``, ``permissive`` or ``disabled`` (empty when
+            sestatus reports nothing).
+        config_mode (str): The mode configured in ``/etc/selinux/config`` for the next boot (empty
+            when SELinux is disabled, which sestatus then reports alone).
+        policy (str): The loaded policy name, e.g. ``targeted`` or ``mls`` (empty when
+            SELinux is disabled).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     mode: str
@@ -720,15 +822,31 @@ class Mode:
 
     **Returns:**
 
-    ```python
-    ModeInfo
-    ```
+    [`ModeInfo`][reemote.modules.selinux.selinux.ModeInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``sestatus`` answers the whole question in one command -- the ``Current mode`` line is the
+          runtime state, ``Mode from config file`` the persistent one and ``Loaded policy name`` the policy type -- so
+          the fact needs no second read of /etc/selinux/config. A disabled subsystem
+          prints only ``SELinux status: disabled``: the mode reads "disabled" and the config/policy fields
+          stay empty (sestatus reports neither in that state; read the config file with
+          [`SelinuxConfigFile`][reemote.modules.selinux.selinux.SelinuxConfigFile] when the boot setting matters on a disabled host). Empty output reads
+          as an empty mode rather than guessing. There is no command-existence gate: a
+          host without sestatus (policycoreutils absent, or a non-SELinux distribution)
+          exits 127 and surfaces as ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``selinux_mode`` field stores this exact ModeInfo shape
+          (defaulting to an enforcing/targeted host) and is copied on read; the
+          setenforce mutator edits the runtime ``mode`` key only, mirroring setenforce's
+          runtime-only effect, while the [`selinux.config`][reemote.modules.selinux.selinux.config] install mutator edits ``config_mode`` from the
+          installed file's SELINUX assignment (sestatus reads the file live). : Shell
+          reporting the SELinux status summary over SSH.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: the ``selinux`` namespace ships no mode
@@ -760,10 +878,9 @@ class Mode:
     def parse(cls, output: Iterable[str]) -> ModeInfo:
         """Parse ``sestatus`` key/value lines into the mode record.
 
-        The ``Current mode`` and ``Mode from config file`` values are
-        lowercased; ``Loaded policy name`` is kept verbatim. A disabled
-        subsystem (or empty output) yields empty config/policy fields.
-        Pure and testable.
+        The ``Current mode`` and ``Mode from config file`` values are lowercased; ``Loaded policy name`` is kept verbatim. A
+          disabled subsystem (or empty output) yields empty config/policy fields. Pure and
+          testable.
         """
         fields: dict[str, str] = {}
         for raw in output:
@@ -807,19 +924,17 @@ class KernelEnabled:
 
     **Returns:**
 
-    ```python
-    bool | None
-    ```
+    ``bool`` | None
 
-    ``True`` means no boot entry carries ``selinux=0``; ``False`` means
-    every entry carries it; ``None`` means the entries are mixed, incomplete,
-    or too malformed to determine their SELinux state.
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    **Raises:**
-
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses ``run_shell`` transport.
     """
 
     COMMAND = "grubby --info=ALL"
@@ -828,7 +943,9 @@ class KernelEnabled:
 
     @classmethod
     def _entries(cls, output: Iterable[str]) -> tuple[bool | None, ...]:
-        """Parse one state per complete, ``index=``-delimited boot record."""
+        """Parse one state per complete, ``index=``-delimited boot record.
+
+        """
         entries: list[bool | None] = []
         in_entry = False
         args_seen = False
@@ -875,7 +992,9 @@ class KernelEnabled:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool | None:
-        """Return the all-kernel state, or ``None`` when it is inconsistent."""
+        """Return the all-kernel state, or ``None`` when it is inconsistent.
+
+        """
         return _kernel_enabled(cls._entries(output))
 
     @classmethod
@@ -908,6 +1027,8 @@ class KernelEnabled:
 class SelinuxConfigFile:
     """The current content of the SELinux config file, or None when absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(SelinuxConfigFile, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -916,15 +1037,31 @@ class SelinuxConfigFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The raw-content fact of this namespace (the ``OpenrcConfigFile``/ ``ApkRepositoriesFile``/``AptSourcesFile`` pattern):
+          [`selinux.config`][reemote.modules.selinux.selinux.config] reads the managed file's *text* through it to compute the content it
+          spools back, and the fact never interprets that text. The stock
+          /etc/selinux/config is mostly comments -- rebuilding it from a parsed setting
+          ([`Mode`][reemote.modules.selinux.selinux.Mode]'s config_mode reports only the SELINUX value, and nothing at all on a
+          disabled host) would destroy the comments, blank lines and ordering the distro
+          ships -- so the operation rewrites the verbatim text instead. Absence is
+          reported as ``None`` -- never the empty string -- so a file that exists but is
+          empty stays distinguishable from one that is missing.
+        The path is an argument, not a constant, like ``OpenrcConfigFile``: the operation passes
+          the fixed ``/etc/selinux/config``. No ``|| true`` fallback is needed -- the ``test -e`` guard already
+          prints nothing at all for an absent file (and an empty stdout reads as
+          ``None``, not an error: ``run_shell`` only raises on exit 127). : Marker printed
+          before the ``cat``'d content, only when ``test -e`` : passes, so ``process`` can tell
+          an existing (possibly empty) file from : a missing one (no marker on stdout).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The raw-content fact of this namespace (the ``OpenrcConfigFile``/
@@ -954,9 +1091,9 @@ class SelinuxConfigFile:
     def command(cls, path: str) -> str:
         """Shell printing ``MARKER`` then the file's content, only if it exists.
 
-        The ``test -e`` guard means a missing file produces no output at all
-        (not even the marker), while an existing one -- empty or not -- always
-        leads with the marker line (``OpenrcConfigFile.command``'s form).
+        The ``test -e`` guard means a missing file produces no output at all (not even the
+          marker), while an existing one -- empty or not -- always leads with the marker
+          line (``OpenrcConfigFile.command``'s form).
         """
         quoted = shlex.quote(path)
         return f"test -e {quoted} && {{ printf '{cls.MARKER}\\n'; cat -- {quoted}; }}"
@@ -982,14 +1119,22 @@ class SelinuxConfigFile:
 
 
 class SeLogin(TypedDict):
-    """
+    """``SeLogin`` response fields.
+
+    Returned by [`SELogin`][reemote.modules.selinux.selinux.SELogin].
+
     Attributes:
-        seuser (str): The SELinux user the login maps to (e.g.
-            ``staff_u``).
-        mls_range (str): The MLS/MCS range of the mapping (e.g. ``s0`` or
-            ``s0-s0:c0.c1023``).
-        service (str): The PAM service column of newer semanage releases;
-            ``*`` when the column is absent (older releases) or universal.
+        seuser (str): The SELinux user the login maps to (e.g. ``staff_u``).
+        mls_range (str): The MLS/MCS range of the mapping (e.g. ``s0`` or ``s0-s0:c0.c1023``).
+        service (str): The PAM service column of newer semanage releases; ``*``
+            when the column is absent (older releases) or universal.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     seuser: str
@@ -1013,15 +1158,26 @@ class SELogin:
 
     **Returns:**
 
-    ```python
-    dict[str, SeLogin]
-    ```
+    `dict[str, `[`SeLogin`][reemote.modules.selinux.selinux.SeLogin]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``semanage login -ln`` prints one ``login seuser range [service]`` row per mapping (the ``-n`` drops the header); the
+          fact keys them by the Linux login name, keeping the SELinux user, the MLS/MCS
+          range and the Service column newer releases add (``*`` when the column is
+          absent). The ``__default__`` row is kept like any other -- it is the fallback mapping
+          unlisted logins inherit. Rows with fewer than three fields contribute nothing
+          (the parser stays total). A host without semanage exits 127 and surfaces as
+          ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``selinux_logins`` field stores this exact login -> SeLogin
+          shape (per-entry copied on read); the semanage login mutator edits the same
+          store.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # A reemote original: the ``selinux`` namespace ships no login
@@ -1046,10 +1202,9 @@ class SELogin:
     def parse(cls, output: Iterable[str]) -> dict[str, SeLogin]:
         """Parse ``semanage login -ln`` rows into login-keyed entries.
 
-        Each row's first three fields are the login name, SELinux user and
-        MLS/MCS range; a fourth field is the Service column (``*`` when
-        absent). Short or blank lines contribute nothing. Pure and
-        testable.
+        Each row's first three fields are the login name, SELinux user and MLS/MCS range;
+          a fourth field is the Service column (``*`` when absent). Short or blank lines
+          contribute nothing. Pure and testable.
         """
         logins: dict[str, SeLogin] = {}
         for raw in output:
@@ -1077,15 +1232,24 @@ class SELogin:
 
 
 class SeUser(TypedDict):
-    """
+    """``SeUser`` response fields.
+
+    Returned by [`SEUser`][reemote.modules.selinux.selinux.SEUser].
+
     Attributes:
-        prefix (str): The labeling prefix SELinux user files are created
-            with (e.g. ``user``).
+        prefix (str): The labeling prefix SELinux user files are created with (e.g.
+            ``user``).
         mls_level (str): The MLS/MCS level of the user (e.g. ``s0``).
-        mls_range (str): The MLS/MCS range the user may enter (e.g.
-            ``s0-s0:c0.c1023``).
-        roles (list[str]): The SELinux roles the user may assume, in
-            listing order (e.g. ``["staff_r", "sysadm_r"]``).
+        mls_range (str): The MLS/MCS range the user may enter (e.g. ``s0-s0:c0.c1023``).
+        roles (list[str]): The SELinux roles the user may assume, in listing order
+            (e.g. ``["staff_r", "sysadm_r"]``).
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     prefix: str
@@ -1109,15 +1273,23 @@ class SEUser:
 
     **Returns:**
 
-    ```python
-    dict[str, SeUser]
-    ```
+    `dict[str, `[`SeUser`][reemote.modules.selinux.selinux.SeUser]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The fact keys the rows by the SELinux user name and splits the tail into a
+          roles list. Rows with fewer than five fields contribute nothing (the parser
+          stays total). A host without semanage exits 127 and surfaces as ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``selinux_users`` field stores this exact user -> SeUser
+          shape; entries are copied on read with their roles lists rebuilt, so callers
+          never mutate simulated state. This seam is read-only -- no operation edits SELinux user definitions (``semanage user`` management is left to the ``Shell``
+          action).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # A reemote original complementing ``SELogin``: the login mapping
@@ -1144,9 +1316,9 @@ class SEUser:
     def parse(cls, output: Iterable[str]) -> dict[str, SeUser]:
         """Parse ``semanage user -ln`` rows into user-keyed entries.
 
-        Each row's first four fields are the user name, labeling prefix,
-        MLS level and MLS range; the remaining fields are the allowed
-        roles. Short or blank lines contribute nothing. Pure and testable.
+        Each row's first four fields are the user name, labeling prefix, MLS level and MLS
+          range; the remaining fields are the allowed roles. Short or blank lines contribute
+          nothing. Pure and testable.
         """
         users: dict[str, SeUser] = {}
         for raw in output:
@@ -1184,15 +1356,25 @@ class SEUser:
 
 
 class Module(TypedDict):
-    """
+    """``Module`` response fields.
+
+    Returned by [`Modules`][reemote.modules.selinux.selinux.Modules].
+
     Attributes:
         name (str): The policy module name (e.g. ``myhttpd``).
-        priority (int): The module's priority in the store (400 is the
-            default; higher priorities win when names collide).
-        format (str): The module's language format -- ``pp`` (HLL policy
-            package) or ``cil``.
-        enabled (bool): Whether the module is enabled; ``semodule -lfull``
-            marks disabled instances with a trailing ``disabled`` word.
+        priority (int): The module's priority in the store (400 is the default;
+            higher priorities win when names collide).
+        format (str): The module's language format -- ``pp`` (HLL policy package)
+            or ``cil``.
+        enabled (bool): Whether the module is enabled; ``semodule -lfull`` marks disabled
+            instances with a trailing ``disabled`` word.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -1217,15 +1399,28 @@ class Modules:
 
     **Returns:**
 
-    ```python
-    list[Module]
-    ```
+    `list[`[`Module`][reemote.modules.selinux.selinux.Module]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``semodule -lfull`` lists *every* module instance in the store as a ``priority name format [disabled]`` row -- unlike
+          ``semodule -l``, which hides disabled instances and lower-priority duplicates -- so
+          the fact can answer both "is it installed" and "is it enabled", the two
+          questions [`selinux.module`][reemote.modules.selinux.selinux.module]'s state machine needs.
+        The entry shape is name-and-priority rather than name-and-version:
+          modern semodule (policycoreutils >= 2.7) no longer prints module versions in
+          its listings; the priority, format and enabled state are the modern
+          equivalents and what the module operation actually compares. Rows whose first
+          field is not a number (headers, notices) contribute nothing -- the parser
+          stays total. A host without semodule exits 127 and surfaces as ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``selinux_modules`` field stores this exact list-of-instances
+          shape (per-entry copied on read); the semodule mutators edit the same store.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # A reemote original: the ``selinux`` namespace ships no module
@@ -1255,10 +1450,9 @@ class Modules:
     def parse(cls, output: Iterable[str]) -> list[Module]:
         """Parse ``semodule -lfull`` rows into module instances.
 
-        Each ``priority name format [disabled]`` row contributes one
-        entry in listing order; a trailing ``disabled`` word reads as
-        ``enabled=False``. Non-numeric-priority lines contribute nothing.
-        Pure and testable.
+        Each ``priority name format [disabled]`` row contributes one entry in listing order; a trailing ``disabled`` word
+          reads as ``enabled=False``. Non-numeric-priority lines contribute nothing. Pure and
+          testable.
         """
         modules: list[Module] = []
         for raw in output:
@@ -1299,15 +1493,24 @@ class PermissiveDomains:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``semanage permissive -l`` lists the built-in permissive types and the customized ones under two
+          section headers; the fact keeps every domain name from both sections (a
+          built-in domain is permissive too -- [`selinux.permissive_domain`][reemote.modules.selinux.selinux.permissive_domain] reads the same list for its
+          idempotence), dropping the headers and blank lines and deduping while
+          preserving listing order. A host without semanage exits 127 and surfaces as
+          ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``selinux_permissive_domains`` field stores this exact list of domain
+          names (copied on read); the semanage permissive mutator edits the same store.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # A reemote original: the ``selinux`` namespace ships no
@@ -1332,10 +1535,9 @@ class PermissiveDomains:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``semanage permissive -l`` output into domain names.
 
-        The two section headers (``Built-in Permissive Types`` and
-        ``Customized Permissive Types``) and blank lines contribute
-        nothing; every other line is one domain, kept in listing order
-        with duplicates dropped. Pure and testable.
+        The two section headers (``Built-in Permissive Types`` and ``Customized Permissive Types``) and blank lines contribute nothing;
+          every other line is one domain, kept in listing order with duplicates dropped.
+          Pure and testable.
         """
         domains: list[str] = []
         for raw in output:
@@ -1368,16 +1570,23 @@ AUTORELABEL_PATH = "/.autorelabel"
 
 
 class _Which:
-    """The path of a command per ``command -v``, or None (selinux-local ``server.Which``).
+    """The path of a command per ``command -v``, or None (selinux-local [`server.Which`][reemote.modules.server.server.Which]).
 
-    A private, in-namespace stand-in for ``server.Which``: ``selinux.port``
-    must learn whether ``sepolicy`` is installed to pick its fact (a
-    ``Which`` dispatch), but the zero-cross-module-import invariant forbids
-    reaching into the ``server`` namespace -- the ``git._DirectoryExists``
-    pattern. It reads the *same* ``command_paths`` seam ``server.Which``
-    reads (name -> resolved path, an absent name None) and runs the same
-    ``command -v <name> || true`` on the real transport, whose swallowed
-    failure means only ``HostConnectionError`` can escape the probe.
+    A private, in-namespace stand-in for [`server.Which`][reemote.modules.server.server.Which]: [`selinux.port`][reemote.modules.selinux.selinux.port] must learn whether ``sepolicy``
+      is installed to pick its fact (a ``Which`` dispatch), but the
+      zero-cross-module-import invariant forbids reaching into the ``server`` namespace --
+      the ``git._DirectoryExists`` pattern. It reads the *same* ``command_paths`` seam [`server.Which`][reemote.modules.server.server.Which] reads (name ->
+      resolved path, an absent name None) and runs the same ``command -v <name> || true`` on the real
+      transport, whose swallowed failure means only ``HostConnectionError`` can escape the probe.
+
+    Pass ``command`` to ``process`` (``ctx.facts.get(_Which, <command>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     @classmethod
@@ -1398,16 +1607,23 @@ class _Which:
 
 
 class _AutorelabelPending:
-    """Whether ``/.autorelabel`` exists (selinux-local ``files.FileExists``).
+    """Whether ``/.autorelabel`` exists (selinux-local [`files.FileExists`][reemote.modules.files.files.FileExists]).
 
-    A private, in-namespace stand-in for ``files.FileExists``:
-    ``selinux.autorelabel`` must learn whether the relabel boot flag is
-    already set, but the zero-cross-module-import invariant forbids reaching
-    into the ``files`` namespace -- the ``git._DirectoryExists`` pattern. It
-    reads the *same* ``existing_files`` seam ``files.FileExists`` reads (the
-    store of existing paths) and runs the same ``test -e`` probe on the real
-    transport, whose non-zero exit on a missing flag maps to False, so only
-    ``HostConnectionError`` can escape it.
+    A private, in-namespace stand-in for [`files.FileExists`][reemote.modules.files.files.FileExists]: [`selinux.autorelabel`][reemote.modules.selinux.selinux.autorelabel] must learn whether the
+      relabel boot flag is already set, but the zero-cross-module-import invariant
+      forbids reaching into the ``files`` namespace -- the ``git._DirectoryExists`` pattern. It reads the
+      *same* ``existing_files`` seam [`files.FileExists`][reemote.modules.files.files.FileExists] reads (the store of existing paths) and runs the same
+      ``test -e`` probe on the real transport, whose non-zero exit on a missing flag maps to
+      False, so only ``HostConnectionError`` can escape it.
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     @classmethod
@@ -1431,11 +1647,16 @@ class _AutorelabelPending:
 class SetseboolCommand(Command):
     """``setsebool [-P] <boolean> on|off``: one boolean change.
 
-    The descriptor ``selinux.boolean`` yields. ``persistent`` inserts ``-P``
-    (the ``setsebool -P`` form), which writes the value into the policy so
-    it survives reboot; without it the change is runtime-only. The boolean
-    name is ``shlex``-quoted; the value word is
-    the validated ``on``/``off`` literal, never user text.
+    The descriptor [`selinux.boolean`][reemote.modules.selinux.selinux.boolean] yields. ``persistent`` inserts ``-P`` (the ``setsebool -P`` form), which
+      writes the value into the policy so it survives reboot; without it the change is
+      runtime-only. The boolean name is ``shlex``-quoted; the value word is the validated
+      ``on``/``off`` literal, never user text.
+
+    Yielded by [`boolean`][reemote.modules.selinux.selinux.boolean] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``boolean``, ``value``, ``persistent``.
     """
 
     boolean: str
@@ -1458,24 +1679,30 @@ async def boolean(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        bool_name (str): Name of the SELinux boolean (e.g.
-            ``httpd_can_network_connect``).
+        bool_name (str): Name of the SELinux boolean (e.g. ``httpd_can_network_connect``).
         value (str): Desired state of the boolean -- ``on`` or ``off``.
-        persistent (bool, optional): Whether to write the updated policy
-            (``setsebool -P``) so the value survives reboot. Defaults to
-            False.
+        persistent (bool, optional): Whether to write the updated policy (``setsebool -P``)
+            so the value survives reboot. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated setsebool commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    setsebool -P
     ```
 
+    Generated setsebool commands.
+
+    Descriptor types yielded on changes: ``SetseboolCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -1498,6 +1725,13 @@ async def boolean(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SEBoolean`][reemote.modules.selinux.selinux.SEBoolean].
+        Descriptors are constructed in code order (``SetseboolCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``selinux.boolean``. Idempotent on ``SEBoolean``:
@@ -1532,12 +1766,16 @@ async def boolean(
 class ChconCommand(Command):
     """``chcon [-u user] [-r role] [-t type] [-l level] <path>``: relabel one path.
 
-    The descriptor ``selinux.file_context`` yields. Only the requested
-    components render their flags, in chcon(1)'s ``-u -r -t -l`` order; a
-    type-only request renders the exact ``chcon -t <type> <path>``.
-    Every component and the path are ``shlex``-quoted, so a value
-    carrying shell metacharacters reaches
-    chcon literally.
+    The descriptor [`selinux.file_context`][reemote.modules.selinux.selinux.file_context] yields. Only the requested components render their flags,
+      in chcon(1)'s ``-u -r -t -l`` order; a type-only request renders the exact ``chcon -t <type> <path>``. Every
+      component and the path are ``shlex``-quoted, so a value carrying shell
+      metacharacters reaches chcon literally.
+
+    Yielded by [`file_context`][reemote.modules.selinux.selinux.file_context] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``se_type``, ``se_user``, ``se_role``, ``se_level``.
     """
 
     path: str
@@ -1574,26 +1812,30 @@ async def file_context(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The existing file or directory to relabel.
-        se_type (str | None, optional): The SELinux type component (e.g.
-            ``httpd_sys_content_t``). Defaults to None.
-        se_user (str | None, optional): The SELinux user component (e.g.
-            ``system_u``). Defaults to None.
-        se_role (str | None, optional): The SELinux role component (e.g.
-            ``object_r``). Defaults to None.
-        se_level (str | None, optional): The MLS/MCS level component (e.g.
-            ``s0``). Defaults to None.
+        se_type (str | None, optional): The SELinux type component (e.g. ``httpd_sys_content_t``).
+            Defaults to None.
+        se_user (str | None, optional): The SELinux user component (e.g. ``system_u``).
+            Defaults to None.
+        se_role (str | None, optional): The SELinux role component (e.g. ``object_r``).
+            Defaults to None.
+        se_level (str | None, optional): The MLS/MCS level component (e.g. ``s0``).
+            Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated chcon commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated chcon commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``ChconCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -1618,6 +1860,13 @@ async def file_context(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FileContext`][reemote.modules.selinux.selinux.FileContext].
+        Descriptors are constructed in code order (``ChconCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``selinux.file_context`` (``chcon -t`` on a type
@@ -1683,13 +1932,17 @@ async def file_context(
 class SemanageFcontextCommand(Command):
     """``semanage fcontext -a|-m|-d [-t type] <target>``: one mapping change.
 
-    The single present-flagged descriptor ``selinux.file_context_mapping``
-    yields, following the ``RcUpdateCommand`` precedent -- all three
-    directions are the same tool. ``present=False`` renders ``-d`` (delete
-    the rule, no type); ``present=True`` renders ``-a`` (add) or, with
-    ``modify=True``, ``-m`` (change the type of an existing rule), both
-    carrying ``-t <type>``. The type and target expression are
-    ``shlex``-quoted.
+    The single present-flagged descriptor [`selinux.file_context_mapping`][reemote.modules.selinux.selinux.file_context_mapping] yields, following the ``RcUpdateCommand``
+      precedent -- all three directions are the same tool. ``present=False`` renders ``-d``
+      (delete the rule, no type); ``present=True`` renders ``-a`` (add) or, with ``modify=True``,
+      ``-m`` (change the type of an existing rule), both carrying ``-t <type>``. The type and
+      target expression are ``shlex``-quoted.
+
+    Yielded by [`file_context_mapping`][reemote.modules.selinux.selinux.file_context_mapping] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``target``, ``se_type``, ``present``, ``modify``.
     """
 
     target: str
@@ -1718,25 +1971,27 @@ async def file_context_mapping(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        target (str): The target path expression the mapping matches (e.g.
-            ``/web(/.*)?``).
-        se_type (str | None, optional): The SELinux type for the target
-            (e.g. ``httpd_sys_content_t``); required when ``present`` is
-            True. Defaults to None.
-        present (bool, optional): Whether the mapping should exist (added
-            or modified) or be removed. Defaults to True.
+        target (str): The target path expression the mapping matches (e.g. ``/web(/.*)?``).
+        se_type (str | None, optional): The SELinux type for the target (e.g.
+            ``httpd_sys_content_t``); required when ``present`` is True. Defaults to None.
+        present (bool, optional): Whether the mapping should exist (added or
+            modified) or be removed. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated semanage fcontext commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated semanage fcontext commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SemanageFcontextCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -1760,6 +2015,13 @@ async def file_context_mapping(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FileContextMapping`][reemote.modules.selinux.selinux.FileContextMapping].
+        Descriptors are constructed in code order (``SemanageFcontextCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``selinux.file_context_mapping``: the
@@ -1807,13 +2069,17 @@ async def file_context_mapping(
 class SemanagePortCommand(Command):
     """``semanage port -a|-m|-d [-t type] -p <proto> <port>``: one port label.
 
-    The single present-flagged descriptor ``selinux.port`` yields,
-    following the ``RcUpdateCommand`` precedent. ``present=False`` renders
-    ``-d`` (delete the label, no type); ``present=True`` renders ``-a``
-    (add) or, with ``modify=True``, ``-m`` (retype an existing label --
-    the update capability the port enhancement asked for, an
-    established branch). The type, protocol and port are
-    ``shlex``-quoted.
+    The single present-flagged descriptor [`selinux.port`][reemote.modules.selinux.selinux.port] yields, following the ``RcUpdateCommand``
+      precedent. ``present=False`` renders ``-d`` (delete the label, no type); ``present=True`` renders
+      ``-a`` (add) or, with ``modify=True``, ``-m`` (retype an existing label -- the update
+      capability the port enhancement asked for, an established branch). The type,
+      protocol and port are ``shlex``-quoted.
+
+    Yielded by [`port`][reemote.modules.selinux.selinux.port] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``protocol``, ``port``, ``se_type``, ``present``, ``modify``.
     """
 
     protocol: str
@@ -1846,26 +2112,28 @@ async def port(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        protocol (str): The protocol -- ``tcp``, ``udp``, ``sctp`` or
-            ``dccp``.
+        protocol (str): The protocol -- ``tcp``, ``udp``, ``sctp`` or ``dccp``.
         port_num (int): The port number to label.
-        se_type (str | None, optional): The SELinux port type (e.g.
-            ``http_port_t``); required when ``present`` is True. Defaults
-            to None.
-        present (bool, optional): Whether the label should exist (added or
-            modified) or be removed. Defaults to True.
+        se_type (str | None, optional): The SELinux port type (e.g. ``http_port_t``);
+            required when ``present`` is True. Defaults to None.
+        present (bool, optional): Whether the label should exist (added or modified)
+            or be removed. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated semanage port commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated semanage port commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SemanagePortCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -1890,6 +2158,13 @@ async def port(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_Which``, [`SEPort`][reemote.modules.selinux.selinux.SEPort], [`SEPorts`][reemote.modules.selinux.selinux.SEPorts].
+        Descriptors are constructed in code order (``SemanagePortCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``selinux.port`` including its fact dispatch: when
@@ -1946,11 +2221,16 @@ async def port(
 class SetenforceCommand(Command):
     """``setenforce 1|0``: one runtime mode switch.
 
-    The descriptor ``selinux.mode`` yields: ``enforcing`` renders ``1``,
-    ``permissive`` renders ``0`` (setenforce(8)'s numeric arguments). The
-    switch is runtime-only -- it never touches ``/etc/selinux/config``, so
-    the boot mode is untouched and a disabled subsystem cannot be enabled
-    this way.
+    The descriptor [`selinux.mode`][reemote.modules.selinux.selinux.mode] yields: ``enforcing`` renders ``1``, ``permissive`` renders ``0``
+      (setenforce(8)'s numeric arguments). The switch is runtime-only -- it never
+      touches ``/etc/selinux/config``, so the boot mode is untouched and a disabled subsystem cannot be
+      enabled this way.
+
+    Yielded by [`mode`][reemote.modules.selinux.selinux.mode] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``mode``.
     """
 
     mode: str
@@ -1968,20 +2248,24 @@ async def mode(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        mode (str, optional): The runtime mode -- ``enforcing`` or
-            ``permissive``. Defaults to "enforcing".
+        mode (str, optional): The runtime mode -- ``enforcing`` or ``permissive``. Defaults to
+            'enforcing'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated setenforce commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated setenforce commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SetenforceCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -1994,6 +2278,13 @@ async def mode(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Mode`][reemote.modules.selinux.selinux.Mode].
+        Descriptors are constructed in code order (``SetenforceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original: there is no other mode operation. Idempotent on
@@ -2036,8 +2327,14 @@ async def mode(
 class GrubbyCommand(Command):
     """``grubby --update-kernel=ALL``: reconcile SELinux on every boot entry.
 
-    Enabling removes ``selinux=0``; disabling adds it. The change affects the
-    next boot only and never changes the running SELinux mode.
+    Enabling removes ``selinux=0``; disabling adds it. The change affects the next boot only
+      and never changes the running SELinux mode.
+
+    Yielded by [`kernel_enabled`][reemote.modules.selinux.selinux.kernel_enabled] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``enabled``.
     """
 
     enabled: bool
@@ -2057,20 +2354,29 @@ async def kernel_enabled(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        enabled (bool, optional): Whether boot entries should enable SELinux.
-            True removes ``selinux=0``; False adds it. Defaults to True.
+        enabled (bool, optional): Whether boot entries should enable SELinux. True
+            removes ``selinux=0``; False adds it. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated grubby commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError
+    ```bash
+    grubby --update-kernel=ALL --args selinux=0
+    grubby --update-kernel=ALL --remove-args selinux=0
     ```
 
+    Generated grubby commands.
+
+    Descriptor types yielded on changes: ``GrubbyCommand``.
+
+    Raises:
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -2090,6 +2396,15 @@ async def kernel_enabled(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`KernelEnabled`][reemote.modules.selinux.selinux.KernelEnabled].
+        Early-return gates skip yielding when ``current is enabled`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``GrubbyCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``grubby --info=ALL`` reads every boot entry. A mixed result (None) is
@@ -2125,12 +2440,16 @@ async def kernel_enabled(
 class SemanageLoginCommand(Command):
     """``semanage login -a|-m|-d [-s seuser] [-r range] <login>``: one mapping.
 
-    The single present-flagged descriptor ``selinux.login`` yields,
-    following the ``RcUpdateCommand`` precedent. ``present=False`` renders
-    ``-d`` (delete the mapping, no user or range); ``present=True`` renders
-    ``-a`` (add) or, with ``modify=True``, ``-m`` (change an existing
-    mapping), both carrying ``-s <seuser> -r <range>``. The login name,
-    SELinux user and range are ``shlex``-quoted.
+    The single present-flagged descriptor [`selinux.login`][reemote.modules.selinux.selinux.login] yields, following the ``RcUpdateCommand``
+      precedent. ``present=False`` renders ``-d`` (delete the mapping, no user or range); ``present=True``
+      renders ``-a`` (add) or, with ``modify=True``, ``-m`` (change an existing mapping), both
+      carrying ``-s <seuser> -r <range>``. The login name, SELinux user and range are ``shlex``-quoted.
+
+    Yielded by [`login`][reemote.modules.selinux.selinux.login] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``login``, ``seuser``, ``mls_range``, ``present``, ``modify``.
     """
 
     login: str
@@ -2161,27 +2480,30 @@ async def login(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        user (str): The Linux login name to map (e.g. ``deploy``); the
-            ``__default__`` fallback mapping is managed the same way.
-        seuser (str | None, optional): The SELinux user to map to (e.g.
-            ``staff_u``, ``sysadm_u``, ``unconfined_u``); required when
-            ``present`` is True. Defaults to None.
-        mls_range (str, optional): The MLS/MCS range of the mapping (e.g.
-            ``s0`` or ``s0-s0:c0.c1023``). Defaults to "s0".
-        present (bool, optional): Whether the mapping should exist (added
-            or modified) or be removed. Defaults to True.
+        user (str): The Linux login name to map (e.g. ``deploy``); the ``__default__`` fallback
+            mapping is managed the same way.
+        seuser (str | None, optional): The SELinux user to map to (e.g. ``staff_u``,
+            ``sysadm_u``, ``unconfined_u``); required when ``present`` is True. Defaults to None.
+        mls_range (str, optional): The MLS/MCS range of the mapping (e.g. ``s0`` or
+            ``s0-s0:c0.c1023``). Defaults to 's0'.
+        present (bool, optional): Whether the mapping should exist (added or
+            modified) or be removed. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated semanage login commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated semanage login commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SemanageLoginCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -2205,6 +2527,13 @@ async def login(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SELogin`][reemote.modules.selinux.selinux.SELogin].
+        Descriptors are constructed in code order (``SemanageLoginCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original: there is no other login operation, so confined
@@ -2259,11 +2588,16 @@ async def login(
 class SemoduleInstallCommand(Command):
     """``semodule -X <priority> -i <source>``: install one policy module.
 
-    The install direction of ``selinux.module``. ``source`` is the path of
-    the compiled policy package on the target host (a ``.pp`` or ``.cil``
-    file already delivered there, e.g. by ``files.put``); ``priority``
-    renders ``-X`` (semodule(8)'s module priority, default 400). The source
-    path is ``shlex``-quoted.
+    The install direction of [`selinux.module`][reemote.modules.selinux.selinux.module]. ``source`` is the path of the compiled policy
+      package on the target host (a ``.pp`` or ``.cil`` file already delivered there,
+      e.g. by [`files.put`][reemote.modules.files.files.put]); ``priority`` renders ``-X`` (semodule(8)'s module priority, default
+      400). The source path is ``shlex``-quoted.
+
+    Yielded by [`module`][reemote.modules.selinux.selinux.module] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``source``, ``priority``.
     """
 
     source: str
@@ -2277,10 +2611,15 @@ class SemoduleInstallCommand(Command):
 class SemoduleRemoveCommand(Command):
     """``semodule -X <priority> -r <name>``: remove one module instance.
 
-    The removal direction of ``selinux.module``. ``priority`` selects which
-    instance of the name to remove (semodule keeps one module per
-    priority), so removing every instance yields one command per priority.
-    The module name is ``shlex``-quoted.
+    The removal direction of [`selinux.module`][reemote.modules.selinux.selinux.module]. ``priority`` selects which instance of the name to
+      remove (semodule keeps one module per priority), so removing every instance yields
+      one command per priority. The module name is ``shlex``-quoted.
+
+    Yielded by [`module`][reemote.modules.selinux.selinux.module] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``name``, ``priority``.
     """
 
     name: str
@@ -2294,11 +2633,16 @@ class SemoduleRemoveCommand(Command):
 class SemoduleEnableCommand(Command):
     """``semodule -e|-d <name>``: enable or disable a policy module.
 
-    The single present-flagged descriptor the enable/disable directions of
-    ``selinux.module`` yield, following the ``RcUpdateCommand`` precedent --
-    both directions are the same tool. ``present=True`` renders ``-e``,
-    ``present=False`` renders ``-d``; the name is ``shlex``-quoted. A
-    disabled module stays installed but its rules stop applying.
+    The single present-flagged descriptor the enable/disable directions of [`selinux.module`][reemote.modules.selinux.selinux.module]
+      yield, following the ``RcUpdateCommand`` precedent -- both directions are the same tool.
+      ``present=True`` renders ``-e``, ``present=False`` renders ``-d``; the name is ``shlex``-quoted. A
+      disabled module stays installed but its rules stop applying.
+
+    Yielded by [`module`][reemote.modules.selinux.selinux.module] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``name``, ``present``.
     """
 
     name: str
@@ -2321,32 +2665,37 @@ async def module(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        module_name (str): The policy module name (e.g.
-            ``my_custom_policy``). Named ``module_name`` rather than
-            ``name`` because ``op()`` reserves ``name`` for the request
-            label (the ``bool_name`` precedent).
-        state (str, optional): The wanted state -- ``present`` (installed
-            and enabled), ``absent`` (every instance removed), ``enabled``
-            or ``disabled`` (installed, rules applying or not). Defaults
-            to "present".
-        source (str | None, optional): Path of the compiled policy package
-            on the target host (``.pp``/``.cil``, delivered e.g. by
-            ``files.put``); required to install an absent module. Defaults
-            to None.
-        priority (int, optional): The module priority for installation
-            (``semodule -X``). Defaults to 400.
+        module_name (str): The policy module name (e.g. ``my_custom_policy``). Named ``module_name``
+            rather than ``name`` because ``op()`` reserves ``name`` for the request label
+            (the ``bool_name`` precedent).
+        state (str, optional): The wanted state -- ``present`` (installed and enabled),
+            ``absent`` (every instance removed), ``enabled`` or ``disabled`` (installed, rules
+            applying or not). Defaults to 'present'.
+        source (str | None, optional): Path of the compiled policy package on the
+            target host (``.pp``/``.cil``, delivered e.g. by [`files.put`][reemote.modules.files.files.put]); required to
+            install an absent module. Defaults to None.
+        priority (int, optional): The module priority for installation (``semodule -X``).
+            Defaults to 400.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated semodule commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    semodule -X
     ```
 
+    Generated semodule commands.
+
+    Descriptor types yielded on changes: ``SemoduleInstallCommand``, ``SemoduleEnableCommand``, ``SemoduleRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -2378,6 +2727,14 @@ async def module(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Modules`][reemote.modules.selinux.selinux.Modules].
+        Descriptors are constructed in code order (``SemoduleInstallCommand`` then ``SemoduleEnableCommand`` then ``SemoduleRemoveCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # A reemote original: there is no other module operation, so custom
@@ -2457,10 +2814,15 @@ async def module(
 class SemanagePermissiveCommand(Command):
     """``semanage permissive -a|-d <domain>``: one permissive-domain change.
 
-    The single present-flagged descriptor ``selinux.permissive_domain``
-    yields, following the ``RcUpdateCommand`` precedent. ``present=True``
-    renders ``-a`` (exempt the domain from enforcement), ``present=False``
-    renders ``-d`` (enforce it again). The domain name is ``shlex``-quoted.
+    The single present-flagged descriptor [`selinux.permissive_domain`][reemote.modules.selinux.selinux.permissive_domain] yields, following the ``RcUpdateCommand``
+      precedent. ``present=True`` renders ``-a`` (exempt the domain from enforcement), ``present=False``
+      renders ``-d`` (enforce it again). The domain name is ``shlex``-quoted.
+
+    Yielded by [`permissive_domain`][reemote.modules.selinux.selinux.permissive_domain] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``domain``, ``present``.
     """
 
     domain: str
@@ -2481,22 +2843,24 @@ async def permissive_domain(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        domain (str): The SELinux domain type to exempt (e.g.
-            ``cupsd_t`` or ``my_custom_daemon_t``).
-        present (bool, optional): Whether the domain should be permissive
-            (added) or enforcing again (removed). Defaults to True.
+        domain (str): The SELinux domain type to exempt (e.g. ``cupsd_t`` or ``my_custom_daemon_t``).
+        present (bool, optional): Whether the domain should be permissive (added) or
+            enforcing again (removed). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated semanage permissive commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated semanage permissive commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``SemanagePermissiveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -2517,6 +2881,13 @@ async def permissive_domain(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PermissiveDomains`][reemote.modules.selinux.selinux.PermissiveDomains].
+        Descriptors are constructed in code order (``SemanagePermissiveCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original: there is no other permissive-domain operation.
@@ -2553,10 +2924,15 @@ async def permissive_domain(
 class RestoreconCommand(Command):
     """``restorecon [-R] [-F] <path>``: relabel a path from the database.
 
-    The descriptor ``selinux.restorecon`` yields. ``recurse`` renders
-    ``-R`` (relabel the directory tree, the default), ``force`` renders
-    ``-F`` (reset even the user-customized parts of a context, not just
-    the type). The path is ``shlex``-quoted.
+    The descriptor [`selinux.restorecon`][reemote.modules.selinux.selinux.restorecon] yields. ``recurse`` renders ``-R`` (relabel the directory
+      tree, the default), ``force`` renders ``-F`` (reset even the user-customized parts
+      of a context, not just the type). The path is ``shlex``-quoted.
+
+    Yielded by [`restorecon`][reemote.modules.selinux.selinux.restorecon] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``recurse``, ``force``.
     """
 
     path: str
@@ -2584,22 +2960,25 @@ async def restorecon(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The file or directory to relabel.
-        recurse (bool, optional): Relabel the whole directory tree
-            (``restorecon -R``). Defaults to True.
-        force (bool, optional): Reset even user-customized context parts
-            (``restorecon -F``), not just the type. Defaults to False.
+        recurse (bool, optional): Relabel the whole directory tree (``restorecon -R``).
+            Defaults to True.
+        force (bool, optional): Reset even user-customized context parts (``restorecon -F``),
+            not just the type. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated restorecon commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    None
+    ```bash
+    restorecon -R
+    restorecon -F
     ```
 
+    Generated restorecon commands.
+
+    Descriptor types yielded on changes: ``RestoreconCommand``.
+
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -2623,6 +3002,12 @@ async def restorecon(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``RestoreconCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original: there is no other restorecon operation, though
@@ -2652,10 +3037,13 @@ async def restorecon(
 class AutorelabelCommand(Command):
     """``touch /.autorelabel``: request a full relabel at the next boot.
 
-    The descriptor ``selinux.autorelabel`` yields -- the selinux-local
-    counterpart of ``files.file``'s touch, since the zero-cross-module-
-    import invariant forbids reusing ``files.FileCommand``. The path is
-    the fixed ``AUTORELABEL_PATH`` constant, never user text.
+    The descriptor [`selinux.autorelabel`][reemote.modules.selinux.selinux.autorelabel] yields -- the selinux-local counterpart of [`files.file`][reemote.modules.files.files.file]'s touch,
+      since the zero-cross-module-import invariant forbids reusing ``files.FileCommand``. The path is
+      the fixed ``AUTORELABEL_PATH`` constant, never user text.
+
+    Yielded by [`autorelabel`][reemote.modules.selinux.selinux.autorelabel] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
     """
 
     def shell(self) -> str:
@@ -2669,16 +3057,19 @@ async def autorelabel(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated autorelabel flag commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated autorelabel flag commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``AutorelabelCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -2690,6 +3081,13 @@ async def autorelabel(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_AutorelabelPending``.
+        Descriptors are constructed in code order (``AutorelabelCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original: there is no other autorelabel operation.
@@ -2725,32 +3123,34 @@ async def autorelabel(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
 def _config_key_pattern(key: str) -> str:
     """The anchored regex matching every assignment line of ``key``.
 
-    Matches an active assignment (``SELINUX=enforcing``) and a
-    commented-out one (``# SELINUX=permissive``), with optional surrounding
-    whitespace and spaces around the ``=`` -- the pattern the original
-    ``config_edit`` recipe used. ``key`` is only
-    ever one of the two fixed setting names, so ``re.escape`` is
-    belt-and-braces for the regex, not a security boundary.
+    Matches an active assignment (``SELINUX=enforcing``) and a commented-out one (``# SELINUX=permissive``), with
+      optional surrounding whitespace and spaces around the ``=`` -- the pattern the
+      original ``config_edit`` recipe used. ``key`` is only ever one of the two fixed setting
+      names, so ``re.escape`` is belt-and-braces for the regex, not a security boundary.
+
+    Args:
+        key (str): The ``key`` parameter.
     """
     return rf"^[ \t]*#?[ \t]*{re.escape(key)}[ \t]*="
 
 
 def _config_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``selinux.config`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`selinux.config`][reemote.modules.selinux.selinux.config] uploads to.
 
-    Derived from the managed file's sha1 (``openrc.config``'s
-    ``_config_spool_path``, itself ``files.install``'s ``_install_spool_path``
-    pattern): the derived name is exactly as deterministic across the two
-    deploy phases as a fixed constant, and it keeps the house rule that
-    every spool-and-install operation names its spool after the managed
-    path even when it manages exactly one file (the ``apk.repository``
-    precedent). The content is spooled to a fixed ``config`` file *inside*
-    that sha1-derived directory rather than at the top level of ``/tmp``, and
-    the elevated install ``rm -rf``s the whole directory afterwards, so no
-    leftover lands in ``/tmp``. The name avoids *collisions*, not a hostile
-    local user: it is predictable, so on a multi-tenant host the ``/tmp`` spool
-    is still a symlink-race exposure (the trade-off every spool-and-install
-    operation here makes).
+    Derived from the managed file's sha1 ([`openrc.config`][reemote.modules.openrc.openrc.config]'s ``_config_spool_path``, itself [`files.install`][reemote.modules.files.files.install]'s ``_install_spool_path``
+      pattern): the derived name is exactly as deterministic across the two deploy
+      phases as a fixed constant, and it keeps the house rule that every
+      spool-and-install operation names its spool after the managed path even when it
+      manages exactly one file (the [`apk.repository`][reemote.modules.apk.apk.repository] precedent). The content is spooled to a
+      fixed ``config`` file *inside* that sha1-derived directory rather than at the top
+      level of ``/tmp``, and the elevated install ``rm -rf``s the whole directory
+      afterwards, so no leftover lands in ``/tmp``. The name avoids *collisions*, not a
+      hostile local user: it is predictable, so on a multi-tenant host the ``/tmp`` spool
+      is still a symlink-race exposure (the trade-off every spool-and-install operation
+      here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-selinux-config-{digest}/config"
@@ -2759,21 +3159,24 @@ def _config_spool_path(dest: str) -> str:
 def _set_config_value(content: str | None, key: str, value: str) -> str:
     """The pure set transform: ``content`` carrying exactly one ``key=value``.
 
-    ``selinux.config``'s edit of the file's current text, one setting at a
-    time: every line assigning ``key`` is dropped -- commented-out ones
-    included, the recipe's replacement semantics, because leaving
-    contradictory commented assignments around invites confusion -- then
-    ``key=value`` is appended (unquoted, the stock /etc/selinux/config
-    convention: libselinux parses the file, no shell sources it). An
-    absent file (``None``) becomes the single line. When the wanted line
-    is already the file's *only* assignment of the key the content comes
-    back byte-for-byte unchanged -- dropping and re-appending it would
-    move the line to the end of the file and report a spurious change on
-    a stock config whose values already match. A rewritten result always
-    ends in one trailing newline, and the edit is a fixpoint: the appended
-    line matches the drop pattern, so a second pass reproduces the same
-    content. Idempotent (``f(f(x)) == f(x)``) and side-effect free, so both
-    deploy phases compute the same content from the same fact value.
+    [`selinux.config`][reemote.modules.selinux.selinux.config]'s edit of the file's current text, one setting at a time: every line
+      assigning ``key`` is dropped -- commented-out ones included, the recipe's
+      replacement semantics, because leaving contradictory commented assignments around
+      invites confusion -- then ``key=value`` is appended (unquoted, the stock
+      /etc/selinux/config convention: libselinux parses the file, no shell sources it).
+      An absent file (``None``) becomes the single line. When the wanted line is already
+      the file's *only* assignment of the key the content comes back byte-for-byte
+      unchanged -- dropping and re-appending it would move the line to the end of the
+      file and report a spurious change on a stock config whose values already match. A
+      rewritten result always ends in one trailing newline, and the edit is a fixpoint:
+      the appended line matches the drop pattern, so a second pass reproduces the same
+      content. Idempotent (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases compute
+      the same content from the same fact value.
+
+    Args:
+        content (str | None): The ``content`` parameter.
+        key (str): The ``key`` parameter.
+        value (str): The ``value`` parameter.
     """
     pattern = re.compile(_config_key_pattern(key))
     matched = [line for line in (content or "").splitlines() if pattern.match(line)]
@@ -2789,19 +3192,20 @@ def _set_config_value(content: str | None, key: str, value: str) -> str:
 class SelinuxConfigUploadCommand(TransferCommand):
     """Spool the transformed SELinux config content to a ``/tmp`` path on the target.
 
-    The first half of ``selinux.config``'s write and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel
-    via ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``OpenrcConfigUploadCommand`` the
-    content is not a caller-supplied stream but the whole configuration
-    text the operation just derived from the file's current content, so
-    the field is a plain ``str`` -- hashable and identical across phases --
-    wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides
-    as the login user (transfers are unprivileged, so the request's
-    ``sudo`` does not apply to it), which is why the spool path is
-    world-writable ``/tmp`` rather than the root-owned ``/etc/selinux``
-    directory.
+    The first half of [`selinux.config`][reemote.modules.selinux.selinux.config]'s write and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. Like ``OpenrcConfigUploadCommand`` the content is not a caller-supplied stream but the
+      whole configuration text the operation just derived from the file's current
+      content, so the field is a plain ``str`` -- hashable and identical across phases
+      -- wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login
+      user (transfers are unprivileged, so the request's ``sudo`` does not apply to it),
+      which is why the spool path is world-writable ``/tmp`` rather than the root-owned
+      ``/etc/selinux`` directory.
+
+    Yielded by [`config`][reemote.modules.selinux.selinux.config] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the whole transformed /etc/selinux/config text
@@ -2824,19 +3228,22 @@ class SelinuxConfigUploadCommand(TransferCommand):
 class SelinuxConfigInstallCommand(Command):
     """Install the spooled SELinux config file ``0644``, then remove the spool file.
 
-    The second half of ``selinux.config``'s write and the elevated one:
-    writing ``/etc/selinux/config`` needs root, so the request is flagged
-    ``sudo=True`` and the whole sequence is wrapped in ``sh -c`` -- a bare
-    ``sudo`` prefix would elevate only the first command of the ``&&``
-    chain and leave the cleanup running as the login user. The sequence
-    creates the destination directory, copies the spooled content over
-    the target file, chmods it ``0644`` and removes the spool -- the
-    ``OpenrcConfigInstallCommand`` pattern. ``cp`` (never ``mv``) is the
-    overlay verb deliberately: it preserves an existing file's root
-    ownership, and a file it creates belongs to the elevated step's root
-    -- a bare ``mv`` would carry the login-user spool's owner and mode
-    onto the config, which breaks sestatus/semanage host-wide. All paths
-    are shell-quoted.
+    The second half of [`selinux.config`][reemote.modules.selinux.selinux.config]'s write and the elevated one: writing ``/etc/selinux/config`` needs
+      root, so the request is flagged ``sudo=True`` and the whole sequence is wrapped in
+      ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command of the
+      ``&&`` chain and leave the cleanup running as the login user. The sequence
+      creates the destination directory, copies the spooled content over the target
+      file, chmods it ``0644`` and removes the spool -- the ``OpenrcConfigInstallCommand`` pattern. ``cp``
+      (never ``mv``) is the overlay verb deliberately: it preserves an existing file's
+      root ownership, and a file it creates belongs to the elevated step's root -- a
+      bare ``mv`` would carry the login-user spool's owner and mode onto the config,
+      which breaks sestatus/semanage host-wide. All paths are shell-quoted.
+
+    Yielded by [`config`][reemote.modules.selinux.selinux.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where SelinuxConfigUploadCommand wrote the content
@@ -2867,25 +3274,28 @@ async def config(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        SELINUX (str | None, optional): The boot-time mode to ensure --
-            ``enforcing``, ``permissive`` or ``disabled``; ``None`` leaves
-            the file's ``SELINUX`` setting untouched. Defaults to None.
-        SELINUXTYPE (str | None, optional): The policy type to ensure
-            (e.g. ``targeted``, ``minimum``, ``mls`` -- any installed
-            policy's name); ``None`` leaves the file's ``SELINUXTYPE``
-            setting untouched. Defaults to None.
+        SELINUX (str | None, optional): The boot-time mode to ensure -- ``enforcing``,
+            ``permissive`` or ``disabled``; ``None`` leaves the file's ``SELINUX`` setting untouched.
+            Defaults to None.
+        SELINUXTYPE (str | None, optional): The policy type to ensure (e.g. ``targeted``,
+            ``minimum``, ``mls`` -- any installed policy's name); ``None`` leaves the file's
+            ``SELINUXTYPE`` setting untouched. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated selinux config spool-and-install commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated selinux config spool-and-install commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``SelinuxConfigUploadCommand``, ``SelinuxConfigInstallCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, selinux
 
@@ -2907,6 +3317,16 @@ async def config(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SelinuxConfigFile`][reemote.modules.selinux.selinux.SelinuxConfigFile].
+        Early-return gates skip yielding when ``new == (current or '')`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``SelinuxConfigUploadCommand`` then ``SelinuxConfigInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # A reemote original: the ``selinux`` namespace ships boolean/

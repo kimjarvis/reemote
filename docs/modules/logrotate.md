@@ -48,12 +48,12 @@ first when the binary is absent.
     options:
       show_root_heading: false
       members:
-        - LogrotateVersion
         - LogrotateConfig
         - LogrotateRule
         - LogrotateStatus
         - LogrotateStatusEntry
-        - rule
-        - validate
+        - LogrotateVersion
         - rotate
+        - rule
         - service
+        - validate

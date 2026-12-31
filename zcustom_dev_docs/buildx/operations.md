@@ -1,12 +1,9 @@
-<!-- Developer view of the exported buildx operations and command descriptors. -->
+<!-- Developer view of the exported buildx operations. -->
 
 ::: reemote.modules.buildx.buildx
     options:
       members:
-        - builder
-        - use
-        - prune
         - build
-        - BuildxBuilderCommand
-        - BuildxPruneCommand
-        - BuildxBuildCommand
+        - builder
+        - prune
+        - use

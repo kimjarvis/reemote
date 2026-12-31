@@ -3,8 +3,7 @@
 
 """Provision or deprovision the rustup toolchain manager on supported families.
 
-This is the wave form of ``examples/modules/rustup/provision_rustup.py``. The
-wave reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`RustupProvisionVars` role variables and yields the family's package
 request and follow-up shell actions. On Ubuntu it first gathers the
 ``LinuxDistribution`` fact because the archive only carries the ``rustup`` deb

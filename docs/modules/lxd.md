@@ -17,10 +17,10 @@ compose package-manager and [`systemd`](systemd.md) operations for those tasks.
         - LxdImages
         - LxdInstance
         - LxdInstanceConfig
+        - LxdInstances
         - LxdInstanceSnapshots
         - LxdInstanceState
         - LxdInstanceStateData
-        - LxdInstances
         - LxdNetwork
         - LxdNetworks
         - LxdOperation
@@ -53,6 +53,7 @@ compose package-manager and [`systemd`](systemd.md) operations for those tasks.
         - project
         - storage_pool
         - storage_volume
+
 
 
 

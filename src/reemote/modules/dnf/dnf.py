@@ -45,81 +45,65 @@
 # ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never touch
 # the host directly.
 #
-# ``dnf.packages`` covers the usual option set (``present``, ``latest``,
-# ``update``, ``clean``, ``nobest``, ``extra_install_args``,
-# ``extra_uninstall_args``) with the same names and semantics, plus a
-# first-class ``repos`` scope (``--disablerepo='*' --enablerepo=<id>``) on the
-# install/remove it yields, a first-class ``disable_repos`` (bare
-# ``--disablerepo=<id>`` per id, distinct from ``repos``' disable-all-then-
-# enable-named) so the ansible-datadog role's ``disablerepo: appstream`` does
-# not have to be smuggled through ``extra_install_args``, a first-class
-# ``enable_repos`` (bare ``--enablerepo=<id>`` per id, the additive mirror of
-# ``disable_repos`` -- Ansible's ``yum: enablerepo=``, the postgresql role's
-# ``postgresql_enablerepo``), a first-class
-# ``exclude`` (one ``--exclude=<pkg>`` per name on the install/downgrade/
-# update transactions -- Ansible's ``yum: exclude=``, the postgresql role's
-# ``exclude: python-unversioned-command``), a first-class ``allowerasing``
-# (``--allowerasing`` on the install -- Ansible's ``yum: allowerasing``, dnf's
-# own suggestion for a ``conflicts with`` depsolve abort, so a closure whose
-# members collide -- the EL9 ``flatpak`` pull of both ``pulseaudio-daemon`` and
-# ``pipewire-pulseaudio`` -- is swapped rather than refused), and an
-# ``update_cache`` flag that yields a scoped ``DnfMakecacheCommand`` ahead of
-# the install/remove work -- the role's ``update_cache: true`` -- so a
-# metadata refresh is first-class rather than a separate ``dnf.makecache``
-# request. A pinned ``<pkg>=<version>`` is present only when
-# that *exact* version is installed (the ``DnfPackages`` fact already reports
-# each name's versions -- the ``apt.packages`` precedent -- so the comparison
-# is version-aware rather than name-only), and ``allow_downgrade`` renders
-# ``dnf downgrade --allowerasing`` for a pinned package whose name is already
-# installed at a different version, since ``dnf install`` alone will not cross
-# from a newer installed version to an older requested one. A requested name
-# the installed-packages index does not carry is still present when an
-# installed package *provides* it (the ``RpmProvides`` read, resolved only for
-# the residual misses), so a RedHat package list inherited from a distro that
-# renamed subpackages converges rather than reinstalling on every run -- and
-# ``present=False`` removes such a name through its provider. ``dnf.repo``
-# constructs a repo file for the manual-construction case (``present``,
-# ``baseurl``, ``description``, ``enabled``, ``gpgcheck``, ``gpgkey``) and
-# extends it with the ansible-datadog role's ``yum_repository`` fields
-# (``includepkgs``, ``repo_gpgcheck``, ``proxy``, ``proxy_username``,
-# ``proxy_password``) plus the packagecloud pair ``module_hotfixes``/
-# ``priority`` the varnish role's repo file needs; a URL source is
-# dropped, since ``dnf.repo`` constructs the file -- place a vendor's
-# ``.repo`` byte-for-byte with ``files.download_url`` instead. ``dnf.makecache``
-# and ``dnf.clean`` are reemote
-# originals: stateless metadata refresh/cache removal,
-# optionally scoped to named repos with ``--disablerepo='*' --enablerepo=<id>``
-# -- the role's scoped ``makecache``/``clean metadata`` steps, which
-# ``dnf.packages(update=True)`` (a full system upgrade) and ``clean=True``
-# (``dnf clean all``) cannot express.
-# ``dnf.rpm`` (``src``, ``present``) installs a ``.rpm``
-# file already on the target host; a URL source -- which downloads the
-# file mid-deploy -- is dropped for the same reason, so a URL ``src`` raises
-# ``ValueError``. ``dnf.key`` takes the GPG key content as an IO-like
-# *stream* -- reemote has no controller-side file locations -- spooling it to
-# a ``/tmp`` path over scp and running an elevated ``rpm --import`` on it, so
-# a ``str`` ``src`` raises ``ValueError``. The import direction is idempotent
-# when ``keyid`` names the key (the ``gpg.import_key`` precedent, Ansible's
-# ``rpm_key state=present`` parity): it reads ``RpmGpgKeys`` and skips the
-# upload/import pair when a matching ``gpg-pubkey`` entry is already
-# imported; without ``keyid`` it stays stateless (the stream's key id is
-# unknown controller-side). ``dnf.key``'s ``present=False`` direction is a
-# reemote extension (import alone would not cover removal), mirroring
-# Ansible's ``rpm_key state=absent``: it reads ``RpmGpgKeys`` and erases the
-# named key's ``gpg-pubkey`` pseudo-package with an elevated ``rpm -e`` only
-# when the key is present. ``dnf.update`` is non-idempotent:
-# it reads no fact and always runs ``dnf update -y`` over every package.
-# ``dnf.group`` is the group-side companion (the reason ``DnfGroups`` exists): it
-# reads ``DnfGroups`` and yields ``dnf group install -y
-# --setopt=group_package_types=<types> '<name>'`` only when the named group is
-# absent -- a group is not a package, so ``dnf.packages`` can neither see nor
-# install one. Removal is two commands on dnf 4 and ``remove_packages`` picks
-# between them: ``dnf group remove -y '<name>'`` (the default) erases the group
-# and the packages that came with it, ``dnf group mark remove -y '<name>'``
-# erases only the group record and leaves every package installed. There is no
-# ``--remove-packages`` flag to render; dnf 4's ``group`` subcommand rejects it
-# as an unrecognized argument (issue #85).
-# """
+# ``dnf.packages`` covers the usual option set (``present``, ``latest``, ``update``,
+# ``clean``, ``nobest``, ``extra_install_args``, ``extra_uninstall_args``) with the same
+# names and semantics, plus a first-class ``repos`` scope (``--disablerepo='*'
+# --enablerepo=<id>``) on the install/remove it yields, a first-class ``disable_repos``
+# (bare ``--disablerepo=<id>`` per id, distinct from ``repos``' disable-all-then-
+# enable-named) so the ansible-datadog role's ``disablerepo: appstream`` does not have
+# to be smuggled through ``extra_install_args``, a first-class ``enable_repos`` (bare
+# ``--enablerepo=<id>`` per id, the additive mirror of ``disable_repos`` -- Ansible's
+# ``yum: enablerepo=``, the postgresql role's ``postgresql_enablerepo``), a first-class
+# ``exclude`` (one ``--exclude=<pkg>`` per name on the install/downgrade/ update
+# transactions -- Ansible's ``yum: exclude=``, the postgresql role's ``exclude:
+# python-unversioned-command``), a first-class ``allowerasing`` (``--allowerasing`` on
+# the install -- Ansible's ``yum: allowerasing``, dnf's own suggestion for a ``conflicts
+# with`` depsolve abort, so a closure whose members collide -- the EL9 ``flatpak`` pull
+# of both ``pulseaudio-daemon`` and ``pipewire-pulseaudio`` -- is swapped rather than
+# refused), and an ``update_cache`` flag that yields a scoped ``DnfMakecacheCommand``
+# ahead of the install/remove work -- the role's ``update_cache: true`` -- so a metadata
+# refresh is first-class rather than a separate ``dnf.makecache`` request. A pinned
+# ``<pkg>=<version>`` is present only when that *exact* version is installed (the
+# ``DnfPackages`` fact already reports each name's versions -- the ``apt.packages``
+# precedent -- so the comparison is version-aware rather than name-only), and
+# ``allow_downgrade`` renders ``dnf downgrade --allowerasing`` for a pinned package
+# whose name is already installed at a different version, since ``dnf install`` alone
+# will not cross from a newer installed version to an older requested one. A requested
+# name the installed-packages index does not carry is still present when an installed
+# package *provides* it (the ``RpmProvides`` read, resolved only for the residual
+# misses), so a RedHat package list inherited from a distro that renamed subpackages
+# converges rather than reinstalling on every run -- and ``present=False`` removes such
+# a name through its provider. ``dnf.repo`` constructs a repo file for the
+# manual-construction case (``present``, ``baseurl``, ``description``, ``enabled``,
+# ``gpgcheck``, ``gpgkey``) and extends it with the ansible-datadog role's
+# ``yum_repository`` fields (``includepkgs``, ``repo_gpgcheck``, ``proxy``,
+# ``proxy_username``, ``proxy_password``) plus the packagecloud pair
+# ``module_hotfixes``/ ``priority`` the varnish role's repo file needs; a URL source is
+# dropped, since ``dnf.repo`` constructs the file -- place a vendor's ``.repo``
+# byte-for-byte with ``files.download_url`` instead. ``dnf.rpm`` (``src``, ``present``)
+# installs a ``.rpm`` file already on the target host; a URL source -- which downloads
+# the file mid-deploy -- is dropped for the same reason, so a URL ``src`` raises
+# ``ValueError``. ``dnf.key`` takes the GPG key content as an IO-like *stream* --
+# reemote has no controller-side file locations -- spooling it to a ``/tmp`` path over
+# scp and running an elevated ``rpm --import`` on it, so a ``str`` ``src`` raises
+# ``ValueError``. The import direction is idempotent when ``keyid`` names the key (the
+# ``gpg.import_key`` precedent, matching Ansible's ``rpm_key state=present``): it reads
+# ``RpmGpgKeys`` and skips the upload/import pair when a matching ``gpg-pubkey`` entry
+# is already imported; without ``keyid`` it stays stateless (the stream's key id is
+# unknown controller-side). ``dnf.key``'s ``present=False`` direction is a reemote
+# extension (import alone would not cover removal), mirroring Ansible's ``rpm_key
+# state=absent``: it reads ``RpmGpgKeys`` and erases the named key's ``gpg-pubkey``
+# pseudo-package with an elevated ``rpm -e`` only when the key is present.
+# ``dnf.update`` is non-idempotent: it reads no fact and always runs ``dnf update -y``
+# over every package. ``dnf.group`` is the group-side companion (the reason
+# ``DnfGroups`` exists): it reads ``DnfGroups`` and yields ``dnf group install -y
+# --setopt=group_package_types=<types> '<name>'`` only when the named group is absent --
+# a group is not a package, so ``dnf.packages`` can neither see nor install one. Removal
+# is two commands on dnf 4 and ``remove_packages`` picks between them: ``dnf group
+# remove -y '<name>'`` (the default) erases the group and the packages that came with
+# it, ``dnf group mark remove -y '<name>'`` erases only the group record and leaves
+# every package installed. There is no ``--remove-packages`` flag to render; dnf 4's
+# ``group`` subcommand rejects it as an unrecognized argument (). """
 
 import hashlib
 import io
@@ -145,15 +129,23 @@ async def _dnf_listing_stdout(host: Host, command: str) -> str:
     """Run a dnf listing unprivileged, re-reading elevated on non-zero exit.
 
     Unprivileged ``dnf`` exits non-zero when cached metadata or a repository's
-    metadata GPG check needs root (for example a root-owned cache or a
-    packagecloud signing-key prompt). Parsing that empty stdout as ``[]`` hides
-    installed groups and pending upgrades, breaking operation idempotence and
-    teardown. A non-zero login-tier exit therefore gets one elevated re-read via
-    ``run_shell_privileged_auto`` (wrapped in ``sh -c`` so sudo/doas elevates a
-    compound command whole), which raises ``CommandError`` or ``PrivilegeError``
-    on failure. Exit 127 raises ``CommandNotFoundError`` without retrying, and
-    a host with no escalation tool raises ``CommandError`` for the original
-    non-zero exit rather than returning a false empty listing.
+      metadata GPG check needs root (for example a root-owned cache or a packagecloud
+      signing-key prompt). Parsing that empty stdout as ``[]`` hides installed groups
+      and pending upgrades, breaking operation idempotence and teardown. A non-zero
+      login-tier exit therefore gets one elevated re-read via ``run_shell_privileged_auto`` (wrapped in
+      ``sh -c`` so sudo/doas elevates a compound command whole), which raises ``CommandError`` or
+      ``PrivilegeError`` on failure. Exit 127 raises ``CommandNotFoundError`` without retrying, and a host with no
+      escalation tool raises ``CommandError`` for the original non-zero exit rather than
+      returning a false empty listing.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        CommandError: When a yielded command exits with a non-zero status.
     """
     result = await host.run_shell_result(command, tolerated_exit=True)
     if result.exit_status == 127:
@@ -167,7 +159,11 @@ async def _dnf_listing_stdout(host: Host, command: str) -> str:
 
 
 def _split_rpm_version(version: str) -> tuple[int, str, str]:
-    """Split an RPM version string into epoch, version and release."""
+    """Split an RPM version string into epoch, version and release.
+
+    Args:
+        version (str): The ``version`` parameter.
+    """
     epoch = 0
     if ":" in version:
         candidate, remainder = version.split(":", 1)
@@ -182,7 +178,12 @@ def _split_rpm_version(version: str) -> tuple[int, str, str]:
 
 
 def _rpmvercmp(left: str, right: str) -> int:
-    """Compare two RPM version/release segments using rpm's ordering rules."""
+    """Compare two RPM version/release segments using rpm's ordering rules.
+
+    Args:
+        left (str): The ``left`` parameter.
+        right (str): The ``right`` parameter.
+    """
     left_index = right_index = 0
     while left_index < len(left) or right_index < len(right):
         while (
@@ -258,7 +259,12 @@ def _rpmvercmp(left: str, right: str) -> int:
 
 
 def _compare_rpm_versions(left: str, right: str) -> int:
-    """Compare complete RPM ``[epoch:]version-release`` strings."""
+    """Compare complete RPM ``[epoch:]version-release`` strings.
+
+    Args:
+        left (str): The ``left`` parameter.
+        right (str): The ``right`` parameter.
+    """
     left_epoch, left_version, left_release = _split_rpm_version(left)
     right_epoch, right_version, right_release = _split_rpm_version(right)
     if left_epoch != right_epoch:
@@ -270,23 +276,49 @@ def _compare_rpm_versions(left: str, right: str) -> int:
 
 
 def _sort_rpm_versions(versions: Iterable[str]) -> list[str]:
-    """Return unique versions in deterministic RPM ascending order."""
+    """Return unique versions in deterministic RPM ascending order.
+
+    Args:
+        versions (Iterable[str]): The ``versions`` parameter.
+    """
     return sorted(sorted(set(versions)), key=cmp_to_key(_compare_rpm_versions))
 
 
 def _newest_rpm_version(versions: Iterable[str]) -> str:
-    """Return the newest version using RPM ordering, with a stable tie-break."""
+    """Return the newest version using RPM ordering, with a stable tie-break.
+
+    Args:
+        versions (Iterable[str]): The ``versions`` parameter.
+    """
     return max(sorted(set(versions)), key=cmp_to_key(_compare_rpm_versions))
 
 
 class DnfPackageInfo(TypedDict):
-    """
+    """``DnfPackageInfo`` response fields.
+
+    Returned by [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages].
+
     Attributes:
-        name: The package name, exactly as ``rpm -qa`` prints it.
-        versions: The package's installed versions (rpm's
-            ``VERSION-RELEASE``), de-duplicated and sorted in RPM version order --
-            every version groups under one name, so a multi-version package
-            (``kernel``) carries all its installed versions here.
+        name (str): The package name, exactly as ``rpm -qa`` prints it.
+        versions (list[str]): The package's installed versions (rpm's ``VERSION-RELEASE``),
+            de-duplicated and sorted in RPM version order -- every version groups under
+            one name, so a multi-version package (``kernel``) carries all its installed
+            versions here.
+
+    Note: Implementation details
+        The package entry of [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages] -- the dnf counterpart of apt's ``AptPackageInfo``: one
+          shape grouping every installed version under one name, where apk's ``ApkPackageVersion``
+          entries carry one name-and-version pair each.
+
+        A TypedDict rather than a class instance, like ``AptPackageInfo``: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. The ``Info`` suffix follows the ``AptPackageInfo`` / ``ApkPackageInfo`` precedent.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The package entry of ``DnfPackages`` -- the dnf counterpart of apt's
@@ -304,7 +336,7 @@ class DnfPackageInfo(TypedDict):
 
 
 class DnfPackages:
-    """The installed dnf packages, as a sorted list of ``DnfPackageInfo`` dicts.
+    """The installed dnf packages, as a sorted list of [`DnfPackageInfo`][reemote.modules.dnf.dnf.DnfPackageInfo] dicts.
 
     **Commands:**
 
@@ -314,15 +346,24 @@ class DnfPackages:
 
     **Returns:**
 
-    ```python
-    list[DnfPackageInfo]
-    ```
+    `list[`[`DnfPackageInfo`][reemote.modules.dnf.dnf.DnfPackageInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The installed-package listing, with one deliberate extension: a names-only
+          query drops versions, while the query format here also prints each package's
+          ``VERSION-RELEASE`` (the same version string [`RpmPackage`][reemote.modules.dnf.dnf.RpmPackage] reports), so every installed version
+          is kept in the entry's ``versions`` list rather than dropped. Names are
+          de-duplicated and sorted, versions grouped per name in RPM version order
+          rather than lexical order, so multi-digit releases sort correctly and reads
+          stay deterministic and JSON-printable for ``gather_fact``.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results,
+          deduplicating entries.
     """
 
     # The installed-package listing, with one deliberate extension:
@@ -341,10 +382,9 @@ class DnfPackages:
     def parse(cls, output: Iterable[str]) -> list[DnfPackageInfo]:
         """Parse ``rpm -qa`` rows into sorted, unique entries.
 
-        Each non-blank line carries one package name and its
-        ``VERSION-RELEASE``, whitespace-separated; versions group under
-        their name, de-duplicated and sorted in RPM version order, and the
-        entries are sorted by name. Pure and testable.
+        Each non-blank line carries one package name and its ``VERSION-RELEASE``,
+          whitespace-separated; versions group under their name, de-duplicated and sorted in
+          RPM version order, and the entries are sorted by name. Pure and testable.
         """
         versions_by_name: dict[str, set[str]] = {}
         for line in output:
@@ -376,12 +416,22 @@ class DnfPackages:
 
 
 class DnfPackageUpgrade(TypedDict):
-    """
+    """``DnfPackageUpgrade`` response fields.
+
+    Returned by [`DnfUpgradable`][reemote.modules.dnf.dnf.DnfUpgradable].
+
     Attributes:
-        name: The package name, without dnf's architecture suffix.
-        installed: The currently installed rpm ``VERSION-RELEASE``.
-        candidate: The version ``dnf update`` would move the package to,
-            including an epoch prefix when one is present.
+        name (str): The package name, without dnf's architecture suffix.
+        installed (str): The currently installed rpm ``VERSION-RELEASE``.
+        candidate (str): The version ``dnf update`` would move the package to, including an
+            epoch prefix when one is present.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -390,26 +440,34 @@ class DnfPackageUpgrade(TypedDict):
 
 
 class DnfUpgradable:
-    """Packages with a pending upgrade, as ``DnfPackageUpgrade`` dicts.
+    """Packages with a pending upgrade, as [`DnfPackageUpgrade`][reemote.modules.dnf.dnf.DnfPackageUpgrade] dicts.
 
     **Commands:**
 
     ```bash
-    LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"
-    rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'
+        LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"
+        rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}
+    '
     ```
 
     **Returns:**
 
-    ```python
-    list[DnfPackageUpgrade]
-    ```
+    `list[`[`DnfPackageUpgrade`][reemote.modules.dnf.dnf.DnfPackageUpgrade]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``dnf check-update`` exits 100 when upgrades are available, unlike most read-only commands.
+          Normalize that one status to success while preserving genuine errors, then
+          join the candidate rows with [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages] for the installed side of each jump.
+          Entries sort by name and omit architecture, matching the package-operation
+          request vocabulary.
+
+        Transport uses fact composition over sibling reads. ``parse`` works by matching
+          rows with ``PACKAGE_REGEX``, sorting results.
     """
 
     # ``dnf check-update`` exits 100 when upgrades are available, unlike most
@@ -430,12 +488,10 @@ class DnfUpgradable:
     def parse(cls, output: Iterable[str]) -> list[DnfPackageUpgrade]:
         """Parse dnf's ``check-update`` rows into sorted entries.
 
-        DNF 4 prints bare ``name.arch candidate-version repository`` rows; some
-        versions wrap them in an ``Available Upgrades:`` section. The
-        architecture is dropped, duplicate names keep the last row, and the
-        installed version remains blank until ``process`` joins ``DnfPackages``.
-        Other sections, such as ``Obsoleting Packages:``, and dnf's progress
-        output are ignored.
+        DNF 4 prints bare ``name.arch candidate-version repository`` rows; some versions wrap them in an ``Available Upgrades:`` section. The
+          architecture is dropped, duplicate names keep the last row, and the installed
+          version remains blank until ``process`` joins [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages]. Other sections, such as
+          ``Obsoleting Packages:``, and dnf's progress output are ignored.
         """
         upgrades: dict[str, DnfPackageUpgrade] = {}
         # ``check-update`` is headerless on DNF 4, so rows are eligible until a
@@ -489,17 +545,34 @@ class DnfUpgradable:
 
 
 class DnfRepository(TypedDict):
-    """
+    """``DnfRepository`` response fields.
+
+    Returned by [`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories].
+
     Attributes:
-        repoid: The repository id (the ``[section]`` header).
-        name: The human-readable repository name (the ``name=`` option,
+        repoid (str): The repository id (the ``[section]`` header).
+        name (str): The human-readable repository name (the ``name=`` option,
             defaulting to the section id).
-        filename: The config/``.repo`` file the section was read from;
-            absent when no filename marker preceded it.
-        options: The section's remaining ``key=value`` options
-            (``baseurl``, ``enabled``, ``gpgcheck``, ...) verbatim --
-            repo options are open-ended, so they ride in a sub-dict
-            rather than as fixed fields (the ``AptSource`` precedent).
+        filename (str): The config/``.repo`` file the section was read from; absent
+            when no filename marker preceded it.
+        options (dict[str, str]): The section's remaining ``key=value`` options (``baseurl``,
+            ``enabled``, ``gpgcheck``, ...) verbatim -- repo options are open-ended, so they ride
+            in a sub-dict rather than as fixed fields (the ``AptSource`` precedent).
+
+    Note: Implementation details
+        One configured repository ([`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories]' entry).
+
+        A TypedDict rather than a class instance, like ``AptSource``: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. The identifying fields are fixed; the open-ended ``key=value`` config
+          lines a closed TypedDict cannot express stay verbatim in ``options``.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``filename``) are only present when the source
+          output reports them.
     """
 
     # One configured repository (``DnfRepositories``' entry).
@@ -517,7 +590,7 @@ class DnfRepository(TypedDict):
 
 
 class DnfRepositories:
-    """The configured dnf repositories, as a list of ``DnfRepository`` dicts.
+    """The configured dnf repositories, as a list of [`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository] dicts.
 
     **Commands:**
 
@@ -527,15 +600,19 @@ class DnfRepositories:
 
     **Returns:**
 
-    ```python
-    list[DnfRepository]
-    ```
+    `list[`[`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Every ``[section]`` of the dnf config and ``.repo`` files becomes one [`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository] entry
+          with ``repoid``/``name`` (both defaulting to the section id), the source ``filename``,
+          and each remaining ``key=value`` option in ``options``. : Marker prefixing each cat'd
+          file in ``COMMAND``'s output, naming the : source file so ``parse`` can attribute a
+          repository to its ``.repo`` : file.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Every ``[section]`` of the dnf
@@ -562,11 +639,10 @@ class DnfRepositories:
     def parse(cls, output: Iterable[str]) -> list[DnfRepository]:
         """Parse INI-style repo config lines into a list of repository dicts.
 
-        A ``[section]`` header starts a new repository whose ``repoid`` and
-        ``name`` default to the section id; a preceding filename-marker line
-        supplies its ``filename``; ``key=value`` lines fill in ``options``
-        (a ``name=`` line overrides the default name); ``#`` comments and
-        blank lines are ignored.
+        A ``[section]`` header starts a new repository whose ``repoid`` and ``name`` default to the
+          section id; a preceding filename-marker line supplies its ``filename``; ``key=value`` lines
+          fill in ``options`` (a ``name=`` line overrides the default name); ``#`` comments and
+          blank lines are ignored.
         """
         repos: list[DnfRepository] = []
         current: DnfRepository | None = None
@@ -628,6 +704,8 @@ class DnfRepositories:
 class DnfRepoFile:
     """The current content of one ``.repo`` file, or None when it is absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(DnfRepoFile, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -636,15 +714,24 @@ class DnfRepoFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The fact [`dnf.repo`][reemote.modules.dnf.dnf.repo] reads to make its write idempotent: where [`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories] parses
+          *every* configured repository into option dicts, this reports the raw text of
+          a *single* file so the operation can compare it against the content it would
+          write. Absence is reported as ``None`` -- never the empty string -- so a file
+          that exists but is empty stays distinguishable from one that is missing, which
+          is what lets ``dnf.repo(present=False)`` remove an empty leftover. : Marker printed before the
+          ``cat``'d content, only when ``test -e`` : passes, so ``process`` can tell an existing
+          (possibly empty) file from : a missing one (no marker on stdout).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The fact ``dnf.repo`` reads to make its write idempotent: where
@@ -664,9 +751,9 @@ class DnfRepoFile:
     def command(cls, path: str) -> str:
         """Shell printing ``MARKER`` then the file's content, only if it exists.
 
-        The ``test -e`` guard means a missing file produces no output at all
-        (not even the marker), while an existing one -- empty or not -- always
-        leads with the marker line.
+        The ``test -e`` guard means a missing file produces no output at all (not even the
+          marker), while an existing one -- empty or not -- always leads with the marker
+          line.
         """
         quoted = shlex.quote(path)
         return f"test -e {quoted} && {{ printf '{cls.MARKER}\\n'; cat -- {quoted}; }}"
@@ -691,14 +778,33 @@ class DnfRepoFile:
 
 
 class DnfModule(TypedDict):
-    """
+    """``DnfModule`` response fields.
+
+    Returned by [`DnfDisabledModules`][reemote.modules.dnf.dnf.DnfDisabledModules], [`DnfEnabledModules`][reemote.modules.dnf.dnf.DnfEnabledModules] and [`DnfInstalledModules`][reemote.modules.dnf.dnf.DnfInstalledModules].
+
     Attributes:
-        name: The dnf module name (an application-stream family).
-        stream: The module stream the row's flag applies to. For
-            ``DnfDisabledModules`` a simulated whole-module disable
-            carries ``""`` -- ``dnf module disable`` names no stream, so
-            the simulation has none to report (the real listing's rows
-            always carry one).
+        name (str): The dnf module name (an application-stream family).
+        stream (str): The module stream the row's flag applies to. For [`DnfDisabledModules`][reemote.modules.dnf.dnf.DnfDisabledModules] a
+            simulated whole-module disable carries ``""`` -- ``dnf module disable`` names no stream,
+            so the simulation has none to report (the real listing's rows always carry
+            one).
+
+    Note: Implementation details
+        One module-and-stream row -- the shared entry of every dnf module fact:
+          [`DnfEnabledModules`][reemote.modules.dnf.dnf.DnfEnabledModules], [`DnfDisabledModules`][reemote.modules.dnf.dnf.DnfDisabledModules] and [`DnfInstalledModules`][reemote.modules.dnf.dnf.DnfInstalledModules] all return ``list[DnfModule]``, so one typed shape answers
+          every module-state question the namespace asks (the ``ApkPackageVersion`` shared-entry
+          precedent).
+
+        A TypedDict rather than a class instance: entries are ordinary dicts, so
+          equality against a literal dict works and ``json.dumps`` serializes them directly. A
+          module disabled across several streams contributes one entry per flagged row,
+          keeping each stream rather than collapsing to the bare name.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One module-and-stream row -- the shared entry of every dnf module
@@ -718,7 +824,7 @@ class DnfModule(TypedDict):
 
 
 class DnfEnabledModules:
-    """The enabled dnf modules, as a sorted list of ``DnfModule`` dicts.
+    """The enabled dnf modules, as a sorted list of [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] dicts.
 
     **Commands:**
 
@@ -728,15 +834,20 @@ class DnfEnabledModules:
 
     **Returns:**
 
-    ```python
-    list[DnfModule]
-    ```
+    `list[`[`DnfModule`][reemote.modules.dnf.dnf.DnfModule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Every row of the ``dnf module list --enabled`` table carrying an ``[e]`` flag becomes a [`DnfModule`][reemote.modules.dnf.dnf.DnfModule]
+          entry naming the module and its enabled stream; headers, blank lines and the
+          trailing hint line are ignored.
+
+        Transport uses fact composition over sibling reads. ``parse`` works by sorting
+          results, deduplicating entries.
     """
 
     # Every row of the
@@ -755,10 +866,9 @@ class DnfEnabledModules:
     def parse(cls, output: Iterable[str]) -> list[DnfModule]:
         """Parse ``dnf module list --enabled`` rows into sorted entries.
 
-        Only lines carrying the ``[e]`` flag are kept; the first two
-        whitespace-separated tokens of such a line are the module name and
-        its enabled stream. Entries are de-duplicated and sorted by name,
-        then stream.
+        Only lines carrying the ``[e]`` flag are kept; the first two whitespace-separated
+          tokens of such a line are the module name and its enabled stream. Entries are
+          de-duplicated and sorted by name, then stream.
         """
         seen: set[tuple[str, str]] = set()
         for line in output:
@@ -787,7 +897,7 @@ class DnfEnabledModules:
 
 
 class DnfDisabledModules:
-    """The disabled dnf modules, as a sorted list of ``DnfModule`` dicts.
+    """The disabled dnf modules, as a sorted list of [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] dicts.
 
     **Commands:**
 
@@ -797,15 +907,22 @@ class DnfDisabledModules:
 
     **Returns:**
 
-    ```python
-    list[DnfModule]
-    ```
+    `list[`[`DnfModule`][reemote.modules.dnf.dnf.DnfModule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Every row of the ``dnf module list --disabled`` table carrying an ``[x]`` flag becomes a [`DnfModule`][reemote.modules.dnf.dnf.DnfModule]
+          entry naming the module and the flagged stream; a module disabled across
+          several streams contributes one entry per row, and the entries are
+          de-duplicated and sorted by name, then stream. Headers, blank lines and the
+          trailing hint line are ignored.
+
+        Transport uses fact composition over sibling reads. ``parse`` works by sorting
+          results, deduplicating entries.
     """
 
     # Every row of the
@@ -826,10 +943,9 @@ class DnfDisabledModules:
     def parse(cls, output: Iterable[str]) -> list[DnfModule]:
         """Parse ``dnf module list --disabled`` rows into sorted entries.
 
-        Only lines carrying the ``[x]`` flag are kept; the first two
-        whitespace-separated tokens of such a line are the module name and
-        the flagged stream. Entries are de-duplicated across repeated rows
-        and sorted by name, then stream.
+        Only lines carrying the ``[x]`` flag are kept; the first two whitespace-separated
+          tokens of such a line are the module name and the flagged stream. Entries are
+          de-duplicated across repeated rows and sorted by name, then stream.
         """
         seen: set[tuple[str, str]] = set()
         for line in output:
@@ -859,7 +975,7 @@ class DnfDisabledModules:
 
 
 class DnfInstalledModules:
-    """The installed dnf modules, as a sorted list of ``DnfModule`` dicts.
+    """The installed dnf modules, as a sorted list of [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] dicts.
 
     **Commands:**
 
@@ -869,15 +985,24 @@ class DnfInstalledModules:
 
     **Returns:**
 
-    ```python
-    list[DnfModule]
-    ```
+    `list[`[`DnfModule`][reemote.modules.dnf.dnf.DnfModule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The counterpart of [`DnfEnabledModules`][reemote.modules.dnf.dnf.DnfEnabledModules]: where that fact reports the streams dnf has
+          *enabled* (``[e]``), this one reports the streams that actually have packages
+          *installed* (``[i]``) out of the ``dnf module list --installed`` table. A module can be enabled
+          without any of its packages installed, or installed on a stream that is not
+          the enabled default, so the two facts answer different questions. Every
+          ``[i]``-flagged row becomes a [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] entry naming the module and its
+          installed stream; headers, blank lines and the trailing hint line are ignored.
+
+        Transport uses fact composition over sibling reads. ``parse`` works by sorting
+          results, deduplicating entries.
     """
 
     # The counterpart of ``DnfEnabledModules``: where that fact reports the
@@ -900,10 +1025,9 @@ class DnfInstalledModules:
     def parse(cls, output: Iterable[str]) -> list[DnfModule]:
         """Parse ``dnf module list --installed`` rows into sorted entries.
 
-        Only lines carrying the ``[i]`` flag are kept; the first two
-        whitespace-separated tokens of such a line are the module name and its
-        installed stream. Entries are de-duplicated and sorted by name,
-        then stream.
+        Only lines carrying the ``[i]`` flag are kept; the first two whitespace-separated
+          tokens of such a line are the module name and its installed stream. Entries are
+          de-duplicated and sorted by name, then stream.
         """
         seen: set[tuple[str, str]] = set()
         for line in output:
@@ -932,10 +1056,27 @@ class DnfInstalledModules:
 
 
 class DnfGroup(TypedDict):
-    """
+    """``DnfGroup`` response fields.
+
+    Returned by [`DnfAvailableGroups`][reemote.modules.dnf.dnf.DnfAvailableGroups] and [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups].
+
     Attributes:
-        name: The package-group name, exactly as ``dnf group list``
-            prints it (environment groups and regular groups alike).
+        name (str): The package-group name, exactly as ``dnf group list`` prints it
+            (environment groups and regular groups alike).
+
+    Note: Implementation details
+        One package group -- the shared entry of [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups] and [`DnfAvailableGroups`][reemote.modules.dnf.dnf.DnfAvailableGroups]: one typed shape
+          answers both group-list questions (the [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] shared-entry precedent).
+
+        A TypedDict rather than a class instance: entries are ordinary dicts, so
+          equality against a literal dict works and ``json.dumps`` serializes them directly.
+          ``dnf group list`` prints names only, so the entry carries just the name.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One package group -- the shared entry of ``DnfGroups`` and
@@ -953,17 +1094,19 @@ class DnfGroup(TypedDict):
 def _parse_group_list(output: Iterable[str], *, section: str) -> list[DnfGroup]:
     """Collect the group names listed under ``section`` headers.
 
-    ``dnf group list`` prints its section headers at column 0, each ending in a
-    colon (``Installed Groups:``, ``Available Environment Groups:``, ...), and
-    lists every group name on its own *indented* line beneath the header it
-    belongs to. A group name is kept only while the current header starts with
-    ``section`` (``"Installed"`` for ``DnfGroups``, ``"Available"`` for
-    ``DnfAvailableGroups``); any other header -- or a blank line, or a stray
-    non-indented prompt line -- switches collection off, so environment-group
-    and regular-group names are gathered together while names from the unwanted
-    sections are not. Names are de-duplicated and returned as ``DnfGroup``
-    entries sorted by name (the apt-side determinism/JSON convention, not
-    a runtime set).
+    ``dnf group list`` prints its section headers at column 0, each ending in a colon (``Installed Groups:``,
+      ``Available Environment Groups:``, ...), and lists every group name on its own *indented* line beneath the
+      header it belongs to. A group name is kept only while the current header starts
+      with ``section`` (``"Installed"`` for [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups], ``"Available"`` for [`DnfAvailableGroups`][reemote.modules.dnf.dnf.DnfAvailableGroups]); any other header -- or a
+      blank line, or a stray non-indented prompt line -- switches collection off, so
+      environment-group and regular-group names are gathered together while names from
+      the unwanted sections are not. Names are de-duplicated and returned as [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup]
+      entries sorted by name (the apt-side determinism/JSON convention, not a runtime
+      set).
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        section (str): The ``section`` parameter.
     """
     names: set[str] = set()
     in_section = False
@@ -982,7 +1125,7 @@ def _parse_group_list(output: Iterable[str], *, section: str) -> list[DnfGroup]:
 
 
 class DnfGroups:
-    """The installed dnf groups, as a sorted list of ``DnfGroup`` dicts.
+    """The installed dnf groups, as a sorted list of [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] dicts.
 
     **Commands:**
 
@@ -992,15 +1135,21 @@ class DnfGroups:
 
     **Returns:**
 
-    ```python
-    list[DnfGroup]
-    ```
+    `list[`[`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Fills a gap: there is no other way to ask which package *groups* are already
+          installed, so a ``dnf group install`` cannot be made idempotent. This fact parses ``dnf group list --installed``
+          and returns the installed group names -- both environment groups (``Installed Environment Groups:``) and
+          regular groups (``Installed Groups:``) -- as sorted [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] entries, so a later group
+          operation can skip the ones already present.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # Fills a gap: there is no other way to ask which package
@@ -1018,9 +1167,8 @@ class DnfGroups:
     def parse(cls, output: Iterable[str]) -> list[DnfGroup]:
         """Parse ``dnf group list --installed`` into sorted entries.
 
-        Only the names indented under an ``Installed ... Groups:`` header are
-        kept; the ``Available`` sections (and any prompt or blank line) are
-        ignored. Pure and testable.
+        Only the names indented under an ``Installed ... Groups:`` header are kept; the ``Available`` sections
+          (and any prompt or blank line) are ignored. Pure and testable.
         """
         return _parse_group_list(output, section="Installed")
 
@@ -1038,7 +1186,7 @@ class DnfGroups:
 
 
 class DnfAvailableGroups:
-    """The available (not-yet-installed) dnf groups, as ``DnfGroup`` dicts.
+    """The available (not-yet-installed) dnf groups, as [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] dicts.
 
     **Commands:**
 
@@ -1048,15 +1196,20 @@ class DnfAvailableGroups:
 
     **Returns:**
 
-    ```python
-    list[DnfGroup]
-    ```
+    `list[`[`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The counterpart of [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups]: parses ``dnf group list --available`` and returns the group names dnf
+          could install -- both environment groups (``Available Environment Groups:``) and regular groups
+          (``Available Groups:``) -- as sorted [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] entries. Useful to check that a group name is
+          valid before installing it, and to decide whether an install is needed at all.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # The counterpart of ``DnfGroups``: parses ``dnf group list --available`` and
@@ -1073,9 +1226,8 @@ class DnfAvailableGroups:
     def parse(cls, output: Iterable[str]) -> list[DnfGroup]:
         """Parse ``dnf group list --available`` into sorted entries.
 
-        Only the names indented under an ``Available ... Groups:`` header are
-        kept; the ``Installed`` sections (and any prompt or blank line) are
-        ignored. Pure and testable.
+        Only the names indented under an ``Available ... Groups:`` header are kept; the ``Installed`` sections
+          (and any prompt or blank line) are ignored. Pure and testable.
         """
         return _parse_group_list(output, section="Available")
 
@@ -1093,12 +1245,31 @@ class DnfAvailableGroups:
 
 
 class DnfRepoListEntry(TypedDict):
-    """
+    """``DnfRepoListEntry`` response fields.
+
+    Returned by [`DnfRepoList`][reemote.modules.dnf.dnf.DnfRepoList].
+
     Attributes:
-        repoid: The repository id (the row's first column).
-        name: The human-readable repository name (possibly multi-word).
-        status: ``"enabled"`` or ``"disabled"`` when the listing carries a
-            status column; absent for a two-column ``dnf repolist``.
+        repoid (str): The repository id (the row's first column).
+        name (str): The human-readable repository name (possibly multi-word).
+        status (str): ``"enabled"`` or ``"disabled"`` when the listing carries a status column;
+            absent for a two-column ``dnf repolist``.
+
+    Note: Implementation details
+        One runtime repository row ([`DnfRepoList`][reemote.modules.dnf.dnf.DnfRepoList]'s entry), as a plain dict.
+
+        A TypedDict rather than a class instance, like ``AptSource``: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly. ([`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories]' entries are [`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository] dicts: their open-ended ``key=value`` config
+          options ride in an ``options`` sub-dict a closed TypedDict expresses only that
+          way.)
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``status``) are only present when the source
+          output reports them.
     """
 
     # One runtime repository row (``DnfRepoList``'s entry), as a plain dict.
@@ -1116,7 +1287,7 @@ class DnfRepoListEntry(TypedDict):
 
 
 class DnfRepoList:
-    """The runtime dnf repositories, as a list of ``DnfRepoListEntry`` dicts.
+    """The runtime dnf repositories, as a list of [`DnfRepoListEntry`][reemote.modules.dnf.dnf.DnfRepoListEntry] dicts.
 
     **Commands:**
 
@@ -1126,15 +1297,22 @@ class DnfRepoList:
 
     **Returns:**
 
-    ```python
-    list[DnfRepoListEntry]
-    ```
+    `list[`[`DnfRepoListEntry`][reemote.modules.dnf.dnf.DnfRepoListEntry]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Where [`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories] parses the ``.repo`` *configuration* files -- and so cannot tell
+          which repositories dnf actually has loaded, or whether a configured repo is
+          enabled -- this fact reports the *runtime* list from ``dnf repolist --all``: every repository
+          dnf knows about, enabled or disabled. Each row becomes a dict with the
+          ``repoid``, its human-readable ``name`` and, when the listing carries one, its
+          ``status`` (``enabled`` or ``disabled``).
+
+        Transport uses fact composition over sibling reads.
     """
 
     # Where ``DnfRepositories`` parses the ``.repo`` *configuration* files -- and
@@ -1157,10 +1335,9 @@ class DnfRepoList:
     def parse(cls, output: Iterable[str]) -> list[DnfRepoListEntry]:
         """Parse ``dnf repolist --all`` rows into a list of repository dicts.
 
-        The first whitespace-separated token is the ``repoid`` and the last --
-        when it is one of ``STATUSES`` -- is the ``status``; everything in
-        between is the (possibly multi-word) ``name``. The ``repo id`` header
-        row and blank lines are skipped. Pure and testable.
+        The first whitespace-separated token is the ``repoid`` and the last -- when it is one
+          of ``STATUSES`` -- is the ``status``; everything in between is the (possibly multi-word)
+          ``name``. The ``repo id`` header row and blank lines are skipped. Pure and testable.
         """
         repos: list[DnfRepoListEntry] = []
         for raw in output:
@@ -1197,10 +1374,27 @@ class DnfRepoList:
 
 
 class RpmPackageInfo(TypedDict):
-    """
+    """``RpmPackageInfo`` response fields.
+
+    Returned by [`RpmPackage`][reemote.modules.dnf.dnf.RpmPackage].
+
     Attributes:
-        name: The package name rpm reports for the queried name/file.
-        version: The package's version -- rpm's ``VERSION-RELEASE``.
+        name (str): The package name rpm reports for the queried name/file.
+        version (str): The package's version -- rpm's ``VERSION-RELEASE``.
+
+    Note: Implementation details
+        The name-and-version detail of one queried package ([`RpmPackage`][reemote.modules.dnf.dnf.RpmPackage]'s answer). The
+          ``Info`` suffix follows the ``ApkPackageInfo`` / ``DebPackageInfo`` precedent: the bare singular slot
+          is taken by the fact class itself.
+
+        A TypedDict rather than a class instance: the entry is an ordinary dict, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The name-and-version detail of one queried package (``RpmPackage``'s
@@ -1219,6 +1413,8 @@ class RpmPackageInfo(TypedDict):
 class RpmPackage:
     """The name and version of a ``.rpm`` file or an installed package.
 
+    Pass ``package`` to ``process`` (``ctx.facts.get(RpmPackage, <package>)``).
+
     **Commands:**
 
     ```bash
@@ -1227,15 +1423,23 @@ class RpmPackage:
 
     **Returns:**
 
-    ```python
-    RpmPackageInfo | None
-    ```
+    [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Given a package *name* or a ``.rpm`` file *path*, returns a [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] entry
+          (``version`` is rpm's ``VERSION-RELEASE``), or None when the name is not installed and the
+          path is not an existing file. [`dnf.rpm`][reemote.modules.dnf.dnf.rpm] reads it twice -- once for the ``.rpm``
+          file, once for the installed package of that file's name -- and compares the
+          two versions to decide whether the file's package is already installed at that
+          version. : rpm query format printing ``NAME VERSION-RELEASE`` on one line.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``RPM_REGEX``,
+          returning ``None`` when input is empty or unmatched.
     """
 
     # Given a package *name* or a ``.rpm``
@@ -1256,11 +1460,10 @@ class RpmPackage:
     def command(cls, package: str) -> str:
         """Shell reporting ``package``'s name and version.
 
-        Queries the *installed* package ``package`` by name first (``rpm -q``);
-        if that fails and ``package`` is an existing file, queries the *file*
-        (``rpm -qp``). A name that is neither installed nor an existing file
-        produces no output -- the ``! test -e`` guard short-circuits the chain
-        -- so ``process`` reports None rather than empty metadata.
+        Queries the *installed* package ``package`` by name first (``rpm -q``); if that fails and
+          ``package`` is an existing file, queries the *file* (``rpm -qp``). A name that is neither
+          installed nor an existing file produces no output -- the ``! test -e`` guard
+          short-circuits the chain -- so ``process`` reports None rather than empty metadata.
         """
         query_format = shlex.quote(cls.QUERY_FORMAT)
         quoted = shlex.quote(package)
@@ -1274,8 +1477,8 @@ class RpmPackage:
     def parse(cls, output: Iterable[str]) -> RpmPackageInfo | None:
         """Parse ``rpm``'s ``NAME VERSION-RELEASE`` output into an entry.
 
-        Returns the first matching line as a ``RpmPackageInfo`` dict, or None
-        when no line matches (an unknown name, or an absent ``.rpm`` file).
+        Returns the first matching line as a [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] dict, or None when no line matches
+          (an unknown name, or an absent ``.rpm`` file).
         """
         for line in output:
             match = cls.RPM_REGEX.match(line.strip())
@@ -1301,15 +1504,29 @@ class RpmPackage:
 
 
 class RpmProvide(TypedDict):
-    """
+    """``RpmProvide`` response fields.
+
+    Returned by [`RpmProvides`][reemote.modules.dnf.dnf.RpmProvides].
+
     Attributes:
-        capability: The capability that was queried, verbatim -- the
-            *requested* name (``clamav-update``), which is not necessarily a
-            package name.
-        name: The installed package carrying that capability, as rpm's real
+        capability (str): The capability that was queried, verbatim -- the
+            *requested* name (``clamav-update``), which is not necessarily a package name.
+        name (str): The installed package carrying that capability, as rpm's real
             ``NAME`` (``clamav-freshclam``).
-        version: The providing package's ``VERSION-RELEASE`` -- the same
-            version string ``RpmPackageInfo`` reports.
+        version (str): The providing package's ``VERSION-RELEASE`` -- the same version string
+            [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] reports.
+
+    Note: Implementation details
+        One provider row of [`RpmProvides`][reemote.modules.dnf.dnf.RpmProvides]. A TypedDict rather than a class instance, like
+          [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo]: rows are ordinary dicts, so equality against a literal dict works and
+          ``json.dumps`` serializes them directly. The singular of the plural fact ([`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys] ->
+          [`RpmGpgKey`][reemote.modules.dnf.dnf.RpmGpgKey]) leaves the bare slot free, so no ``Info`` suffix is needed.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One provider row of ``RpmProvides``. A TypedDict rather than a class
@@ -1325,7 +1542,9 @@ class RpmProvide(TypedDict):
 
 
 class RpmProvides:
-    """The installed package behind each queried capability, as ``RpmProvide`` dicts.
+    """The installed package behind each queried capability, as [`RpmProvide`][reemote.modules.dnf.dnf.RpmProvide] dicts.
+
+    Pass ``capabilities`` to ``process`` (``ctx.facts.get(RpmProvides, <capabilities>)``).
 
     **Commands:**
 
@@ -1335,15 +1554,34 @@ class RpmProvides:
 
     **Returns:**
 
-    ```python
-    list[RpmProvide]
-    ```
+    `list[`[`RpmProvide`][reemote.modules.dnf.dnf.RpmProvide]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The provides-side companion to the names-only [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages] read. ``rpm -qa`` lists
+          real RPM names, so a distro subpackage that was renamed and survives only as a
+          ``Provides:`` value -- on EPEL9, ``clamav-update`` carried by ``clamav-freshclam`` and ``clamav-scanner-systemd`` carried by
+          ``clamd`` -- is invisible to it even though ``dnf install`` accepts the spec. This fact
+          asks rpm the same question dnf asks it and reports the provider's name and
+          ``VERSION-RELEASE``, so an operation can settle a virtual spec (pinned or not) against the
+          package that actually carries it. ``--whatprovides`` matches an installed *name* too, so
+          one query answers both spellings.
+        One shell answers the whole batch, each capability echoed behind a marker line
+          ([`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories]' filename-marker precedent): the query prints only the provider, so a
+          package carrying two requested capabilities cannot otherwise be attributed to
+          both. A list-everything-in-one-query rewrite is deliberately unavailable --
+          ``%{NAMES}`` is not an rpm tag on EL9, and mixing the single-value ``%{NAME}`` with the
+          multivalue ``%{PROVIDES}`` in one array iterator fails with "array iterator used with
+          different sized arrays". ``2> /dev/null`` drops rpm's ``no package provides <name>`` complaint and the
+          trailing ``|| true`` keeps the last query's non-zero exit from failing the gather,
+          so an unresolvable capability simply yields no row. : Marker prefixing each
+          capability in ``command``'s output, so ``parse`` : attributes every provider row to
+          the capability it was queried for.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results,
+          deduplicating entries.
     """
 
     # The provides-side companion to the names-only ``DnfPackages`` read
@@ -1381,10 +1619,10 @@ class RpmProvides:
     def command(cls, capabilities: Iterable[str]) -> str:
         """Shell reporting the installed provider of each capability.
 
-        One loop iteration per capability so the marker line can name it; every
-        capability is shell-quoted, so a metacharacter in a name never reaches
-        the remote shell unescaped. Caller order is preserved, so the rendered
-        string is a deterministic function of the requested capabilities.
+        One loop iteration per capability so the marker line can name it; every capability
+          is shell-quoted, so a metacharacter in a name never reaches the remote shell
+          unescaped. Caller order is preserved, so the rendered string is a deterministic
+          function of the requested capabilities.
         """
         query_format = shlex.quote(cls.QUERY_FORMAT)
         names = " ".join(shlex.quote(capability) for capability in capabilities)
@@ -1400,11 +1638,10 @@ class RpmProvides:
     def parse(cls, output: Iterable[str]) -> list[RpmProvide]:
         """Parse the marker-and-row listing into sorted, unique entries.
 
-        A marker line names the capability every following ``NAME
-        VERSION-RELEASE`` row belongs to; blank lines, rpm noise and rows
-        appearing before the first marker are dropped, duplicate rows
-        collapse, and the entries sort by capability, then provider name, then
-        RPM version. Pure and testable.
+        A marker line names the capability every following ``NAME VERSION-RELEASE`` row belongs to; blank
+          lines, rpm noise and rows appearing before the first marker are dropped, duplicate
+          rows collapse, and the entries sort by capability, then provider name, then RPM
+          version. Pure and testable.
         """
         versions_by_provider: dict[tuple[str, str], set[str]] = {}
         capability = ""
@@ -1479,15 +1716,29 @@ class RpmProvides:
 
 
 class RpmGpgKey(TypedDict):
-    """
+    """``RpmGpgKey`` response fields.
+
+    Returned by [`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys].
+
     Attributes:
-        keyid: The key's short id -- the last 8 hex digits of its GPG key
-            id, lowercased exactly as rpm stores it in the pseudo-package's
-            ``VERSION``.
-        release: The pseudo-package's ``RELEASE`` -- the hex-encoded key
-            creation timestamp rpm recorded when the key was imported.
-        summary: The pseudo-package's ``SUMMARY`` -- rpm's ``gpg(<uid>)``
-            description of the imported key.
+        keyid (str): The key's short id -- the last 8 hex digits of its GPG key id,
+            lowercased exactly as rpm stores it in the pseudo-package's ``VERSION``.
+        release (str): The pseudo-package's ``RELEASE`` -- the hex-encoded key creation
+            timestamp rpm recorded when the key was imported.
+        summary (str): The pseudo-package's ``SUMMARY`` -- rpm's ``gpg(<uid>)`` description of
+            the imported key.
+
+    Note: Implementation details
+        One imported key ([`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys]' entry). A TypedDict rather than a class instance,
+          like [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo]: entries are ordinary dicts, so equality against a literal dict
+          works and ``json.dumps`` serializes them directly. The bare singular slot is free
+          (the fact is the plural [`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys]), so no ``Info`` suffix is needed.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One imported key (``RpmGpgKeys``' entry). A TypedDict rather than a
@@ -1502,7 +1753,7 @@ class RpmGpgKey(TypedDict):
 
 
 class RpmGpgKeys:
-    """The GPG keys imported into the rpm keyring, as ``RpmGpgKey`` dicts.
+    """The GPG keys imported into the rpm keyring, as [`RpmGpgKey`][reemote.modules.dnf.dnf.RpmGpgKey] dicts.
 
     **Commands:**
 
@@ -1512,15 +1763,24 @@ class RpmGpgKeys:
 
     **Returns:**
 
-    ```python
-    list[RpmGpgKey]
-    ```
+    `list[`[`RpmGpgKey`][reemote.modules.dnf.dnf.RpmGpgKey]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        There is no other rpm-keyring fact, so it fills the
+          observation gap both [`dnf.key`][reemote.modules.dnf.dnf.key] directions need. ``rpm --import`` stores each key in the
+          rpm database as a ``gpg-pubkey-<keyid>-<release>`` pseudo-package -- invisible to ``dnf list installed`` and to the
+          ``gpg`` namespace's keyring facts -- so the query selects that package name
+          and prints its VERSION (the lowercased short key id), RELEASE (hex creation
+          timestamp) and SUMMARY (``gpg(<uid>)``). Entries are de-duplicated and sorted by
+          keyid then release so reads stay deterministic and JSON-printable for the
+          ``gather_fact`` example scripts. Ansible's ``rpm_key state=absent`` consults the same pseudo-packages.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results.
     """
 
     # A reemote-original fact (there is no other rpm-keyring fact): it fills the
@@ -1543,10 +1803,9 @@ class RpmGpgKeys:
         """Parse ``rpm -qa gpg-pubkey`` rows into sorted, unique entries.
 
         Each non-blank line carries the key id, the release and the summary,
-        whitespace-separated; the summary may contain spaces, so the line
-        splits into at most three tokens. Key ids are lowercased, duplicate
-        rows collapse, and the entries sort by keyid then release. Pure and
-        testable.
+          whitespace-separated; the summary may contain spaces, so the line splits into at
+          most three tokens. Key ids are lowercased, duplicate rows collapse, and the
+          entries sort by keyid then release. Pure and testable.
         """
         summaries: dict[tuple[str, str], str] = {}
         for line in output:
@@ -1585,8 +1844,11 @@ class RpmGpgKeys:
 def _split_version(package: str) -> tuple[str, str | None]:
     """Split ``pkg=version`` into ``(name, version)``; version is None if absent.
 
-    Splitting on the *last* ``=`` (``rsplit``) keeps a version string
-    carrying ``=`` intact -- the same split ``apt.packages`` uses.
+    Splitting on the *last* ``=`` (``rsplit``) keeps a version string carrying ``=``
+      intact -- the same split [`apt.packages`][reemote.modules.apt.apt.packages] uses.
+
+    Args:
+        package (str): The ``package`` parameter.
     """
     name, sep, version = package.rpartition("=")
     return (name, version) if sep else (package, None)
@@ -1602,11 +1864,14 @@ _VERSION_GLOB_CHARS = "*?["
 
 
 def _is_version_glob(pin: str) -> bool:
-    """Whether a pinned version is a glob pattern (``16.*``) rather than a
-    literal version.
+    """Whether a pinned version is a glob pattern (``16.*``) rather than a literal
+      version.
 
-    Bracket classes count as glob too, so ``16.[0-9]`` is read as the pattern
-    it spells; a literal RPM version contains none of the three characters.
+    Bracket classes count as glob too, so ``16.[0-9]`` is read as the pattern it spells; a
+      literal RPM version contains none of the three characters.
+
+    Args:
+        pin (str): The ``pin`` parameter.
     """
     return any(char in pin for char in _VERSION_GLOB_CHARS)
 
@@ -1614,10 +1879,13 @@ def _is_version_glob(pin: str) -> bool:
 def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether one installed ``version`` satisfies a pinned ``pin``.
 
-    A literal pin must appear verbatim (issue #5's exact-match rule); a glob
-    pin is matched with :func:`fnmatch.fnmatchcase`, so ``16.*`` is satisfied
-    by ``16.20.2-1.el9``. Case-sensitive on purpose, so the comparison never
-    inherits the controller's path-case conventions.
+    A literal pin must appear verbatim ('s exact-match rule); a glob pin is matched
+      with ``fnmatch.fnmatchcase``, so ``16.*`` is satisfied by ``16.20.2-1.el9``. Case-sensitive on purpose, so
+      the comparison never inherits the controller's path-case conventions.
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        version (str): The ``version`` parameter.
     """
     if _is_version_glob(pin):
         return fnmatchcase(version, pin)
@@ -1627,11 +1895,14 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
     """Whether any of a package's installed ``versions`` satisfies a ``pin``.
 
-    The presence test ``dnf.packages`` runs against the per-name version lists
-    of the ``DnfPackages`` fact: an installed version satisfying a wildcard pin
-    makes the request present, which is what lets ``nodejs=16.*`` converge on
-    the second pass instead of reinstalling every run (issue #80, mirroring
-    the ``apt.packages`` fix for #41).
+    The presence test [`dnf.packages`][reemote.modules.dnf.dnf.packages] runs against the per-name version lists of the [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages]
+      fact: an installed version satisfying a wildcard pin makes the request present,
+      which is what lets ``nodejs=16.*`` converge on the second pass instead of reinstalling
+      every run (, mirroring the [`apt.packages`][reemote.modules.apt.apt.packages] fix for #41).
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        versions (Iterable[str]): The ``versions`` parameter.
     """
     return any(_pin_satisfied_by(pin, version) for version in versions)
 
@@ -1639,15 +1910,16 @@ def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
 def _dnf_package_spec(package: str) -> str:
     """Render a ``pkg=version`` pin as dnf's native ``pkg-version`` NEVRA spec.
 
-    reemote spells a version pin ``pkg=version`` across every package module
-    (the ``apt.packages`` convention, since apt-get's own CLI syntax is
-    ``pkg=version``); dnf's CLI has no ``=`` form and takes
-    ``name-[epoch:]version[-release]`` instead, so the pin is rewritten to a
-    dash-joined spec before it reaches the shell. An unpinned name passes
-    through unchanged. A wildcard pin (``nodejs=16.*``) renders as
-    ``nodejs-16.*`` -- dnf's own glob spec -- and the caller shell-quotes the
-    whole spec, so the ``*`` reaches dnf intact and dnf resolves the pattern
-    against its repo metadata (issue #80).
+    reemote spells a version pin ``pkg=version`` across every package module (the [`apt.packages`][reemote.modules.apt.apt.packages]
+      convention, since apt-get's own CLI syntax is ``pkg=version``); dnf's CLI has no ``=``
+      form and takes ``name-[epoch:]version[-release]`` instead, so the pin is rewritten to a dash-joined spec
+      before it reaches the shell. An unpinned name passes through unchanged. A wildcard
+      pin (``nodejs=16.*``) renders as ``nodejs-16.*`` -- dnf's own glob spec -- and the caller
+      shell-quotes the whole spec, so the ``*`` reaches dnf intact and dnf resolves
+      the pattern against its repo metadata.
+
+    Args:
+        package (str): The ``package`` parameter.
     """
     name, version = _split_version(package)
     return package if version is None else f"{name}-{version}"
@@ -1662,25 +1934,31 @@ def _repo_scope_args(
 
     Three orthogonal knobs, any of which may be empty:
 
-    * ``repos`` is enable-only-named scoping -- a non-empty tuple renders
-      ``--disablerepo='*'`` followed by one ``--enablerepo=<id>`` per id, the
-      ansible-datadog role's ``--disablerepo="*" --enablerepo=datadog`` shape,
-      so the command applies to *only* those repos.
-    * ``disable_repos`` is bare per-id disabling -- a non-empty tuple renders
-      one ``--disablerepo=<id>`` per id and nothing else, so the command
-      applies to every configured repo *except* those ids (the role's
-      ``disablerepo: appstream`` shape). Rendering the two together is
-      allowed but rarely useful: dnf processes the flags in order, so a name
-      appearing in both lists ends up disabled.
-    * ``enable_repos`` is bare per-id enabling -- a non-empty tuple renders
-      one ``--enablerepo=<id>`` per id and no ``--disablerepo='*``, so the
-      named repos join every already-enabled repo for the command (Ansible's
-      ``yum: enablerepo=<id>`` -- the additive mirror of ``disable_repos``).
-      Rendered last, so a name appearing in both bare lists ends up enabled.
+    * ``repos`` is enable-only-named scoping -- a non-empty tuple renders ``--disablerepo='*'``
+      followed by one ``--enablerepo=<id>`` per id, the ansible-datadog role's ``--disablerepo="*" --enablerepo=datadog`` shape, so the
+      command applies to *only* those repos.
 
-    Empty tuples on every side render nothing (the command applies to every
-    configured repo). Each flag is shell-quoted whole, so the remote shell
-    never globs the ``*``.
+    * ``disable_repos`` is bare per-id disabling -- a non-empty tuple renders one ``--disablerepo=<id>`` per id
+      and nothing else, so the command applies to every configured repo *except* those
+      ids (the role's ``disablerepo: appstream`` shape). Rendering the two together is allowed but rarely
+      useful: dnf processes the flags in order, so a name appearing in both lists ends
+      up disabled.
+
+    * ``enable_repos`` is bare per-id enabling -- a non-empty tuple renders one ``--enablerepo=<id>`` per id
+      and no ``--disablerepo='*``, so the named repos join every already-enabled repo for the command
+      (Ansible's ``yum: enablerepo=<id>`` -- the additive mirror of ``disable_repos``). Rendered last, so a name
+      appearing in both bare lists ends up enabled.
+
+    Empty tuples on every side render nothing (the command applies to every configured
+      repo). Each flag is shell-quoted whole, so the remote shell never globs the
+      ``*``.
+
+    Args:
+        repos (tuple[str, ...]): The ``repos`` parameter.
+        disable_repos (tuple[str, ...], optional): The ``disable_repos`` parameter. Defaults
+            to ().
+        enable_repos (tuple[str, ...], optional): The ``enable_repos`` parameter. Defaults to
+            ().
     """
     parts: list[str] = []
     if repos:
@@ -1694,10 +1972,13 @@ def _repo_scope_args(
 
 
 def _normalize_repos(repos: str | list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
-    """Normalize a repos-shaped argument: a bare string becomes a one-tuple,
-    None an empty tuple, anything else a tuple -- the ``dnf.packages``
-    normalization shape shared by ``repos``, ``disable_repos``,
-    ``enable_repos`` and ``exclude``."""
+    """Normalize a repos-shaped argument: a bare string becomes a one-tuple, None an
+      empty tuple, anything else a tuple -- the [`dnf.packages`][reemote.modules.dnf.dnf.packages] normalization shape shared by
+      ``repos``, ``disable_repos``, ``enable_repos`` and ``exclude``.
+
+    Args:
+        repos (str | list[str] | tuple[str, ...] | None): The ``repos`` parameter.
+    """
     if repos is None:
         return ()
     if isinstance(repos, str):
@@ -1707,6 +1988,13 @@ def _normalize_repos(repos: str | list[str] | tuple[str, ...] | None) -> tuple[s
 
 @dataclass(frozen=True)
 class DnfInstallCommand(Command):
+    """Command descriptor for [`packages`][reemote.modules.dnf.dnf.packages].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``nobest``, ``allowerasing``, ``extra_args``, ``repos``, ``disable_repos``, ``enable_repos``,
+      ``exclude``.
+    """
     packages: tuple[str, ...]
     nobest: bool = False
     allowerasing: bool = False
@@ -1734,19 +2022,22 @@ class DnfInstallCommand(Command):
 
 @dataclass(frozen=True)
 class DnfDowngradeCommand(Command):
-    """``dnf downgrade --allowerasing <packages>``: downgrade already-installed
-    packages to an explicitly requested older version.
+    """``dnf downgrade --allowerasing <packages>``: downgrade already-installed packages to an explicitly requested older
+      version.
 
-    ``dnf install`` will not cross from a newer installed version to an older
-    requested one; ``dnf downgrade`` is dnf's dedicated verb for that (there is
-    no ``--allow-downgrades`` install flag equivalent, unlike apt), and
-    ``--allowerasing`` lets it drop packages whose dependencies would
-    otherwise block the downgrade. ``dnf.packages(allow_downgrade=True)``
-    yields this for a pinned ``<pkg>=<version>`` whose *name* is already
-    installed at a different version; a name that is not installed at all
-    still goes through ``DnfInstallCommand``, since there is nothing to
-    downgrade from. ``nobest``/``extra_args``/``repos`` render exactly as they
-    do on the install descriptor.
+    ``dnf install`` will not cross from a newer installed version to an older requested one;
+      ``dnf downgrade`` is dnf's dedicated verb for that (there is no ``--allow-downgrades`` install flag
+      equivalent, unlike apt), and ``--allowerasing`` lets it drop packages whose dependencies
+      would otherwise block the downgrade. ``dnf.packages(allow_downgrade=True)`` yields this for a pinned ``<pkg>=<version>``
+      whose *name* is already installed at a different version; a name that is not
+      installed at all still goes through ``DnfInstallCommand``, since there is nothing to downgrade
+      from. ``nobest``/``extra_args``/``repos`` render exactly as they do on the install descriptor.
+
+    Yielded by [`packages`][reemote.modules.dnf.dnf.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``nobest``, ``extra_args``, ``repos``, ``disable_repos``, ``enable_repos``, ``exclude``.
     """
 
     packages: tuple[str, ...]
@@ -1773,6 +2064,12 @@ class DnfDowngradeCommand(Command):
 
 @dataclass(frozen=True)
 class DnfRemoveCommand(Command):
+    """Command descriptor for [`packages`][reemote.modules.dnf.dnf.packages], [`rpm`][reemote.modules.dnf.dnf.rpm].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``extra_args``, ``repos``, ``disable_repos``, ``enable_repos``.
+    """
     packages: tuple[str, ...]
     extra_args: str | None = None
     repos: tuple[str, ...] = ()
@@ -1792,12 +2089,17 @@ class DnfRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class DnfUpdateCommand(Command):
-    """``dnf update``: all packages when bare, just ``packages`` when given
-    (the ``latest`` upgrade path). The bare form is what both ``dnf.update``
-    and ``dnf.packages(update=True)`` yield. ``exclude`` renders one
-    ``--exclude=<pkg>`` per name ahead of the package list; only
-    ``dnf.packages`` sets it (the standalone ``dnf.update`` does not expose
-    it)."""
+    """``dnf update``: all packages when bare, just ``packages`` when given (the ``latest`` upgrade
+      path). The bare form is what both [`dnf.update`][reemote.modules.dnf.dnf.update] and ``dnf.packages(update=True)`` yield. ``exclude`` renders one
+      ``--exclude=<pkg>`` per name ahead of the package list; only [`dnf.packages`][reemote.modules.dnf.dnf.packages] sets it (the standalone
+      [`dnf.update`][reemote.modules.dnf.dnf.update] does not expose it).
+
+    Yielded by [`packages`][reemote.modules.dnf.dnf.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``exclude``.
+    """
 
     packages: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
@@ -1811,9 +2113,15 @@ class DnfUpdateCommand(Command):
 
 @dataclass(frozen=True)
 class DnfCleanCommand(Command):
-    """``dnf clean <what>``: ``all`` by default (the ``dnf.packages`` ``clean``
-    option), or one cache kind for ``dnf.clean`` -- optionally scoped to
-    ``repos`` with ``--disablerepo='*' --enablerepo=<id>`` flags."""
+    """``dnf clean <what>``: ``all`` by default (the [`dnf.packages`][reemote.modules.dnf.dnf.packages] ``clean`` option), or one cache kind for
+      [`dnf.clean`][reemote.modules.dnf.dnf.clean] -- optionally scoped to ``repos`` with ``--disablerepo='*' --enablerepo=<id>`` flags.
+
+    Yielded by [`packages`][reemote.modules.dnf.dnf.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``what``, ``repos``.
+    """
 
     what: str = "all"
     repos: tuple[str, ...] = ()
@@ -1845,135 +2153,123 @@ async def packages(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional): Packages
-            to ensure. Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. Versions can be
-            pinned as ``<pkg>=<version>``, and the pin may be a wildcard
-            pattern (``nodejs=16.*``, the glob spelling Ansible's ``yum``/``dnf``
-            modules document) -- any installed version matching the pattern
-            satisfies the request. A name that is not itself an
-            installed package still counts as present when an installed package
-            *provides* it (resolved with ``rpm -q --whatprovides``), so a
-            distro's renamed subpackage kept alive as a virtual name -- EPEL9's
-            ``clamav-update``, carried by ``clamav-freshclam`` -- converges
-            instead of being reinstalled on every run, and ``present=False``
-            removes it via that provider. Defaults to None.
-        present (bool, optional): Whether the packages should be installed.
-            Defaults to True.
-        latest (bool, optional): Upgrade installed, unpinned packages that have
-            a pending update according to ``DnfUpgradable`` and are not excluded.
-            A fully up-to-date package yields no command and does not report a
-            change. Defaults to False.
-        update (bool, optional): Run ``dnf update`` before installing packages.
+        packages (str | list[str] | tuple[str, ...] | None, optional): Packages to
+            ensure. Prefer tuples when building requests via ``op()``, since ``OperationRequest``
+            kwargs must stay hashable. Versions can be pinned as ``<pkg>=<version>``, and the pin
+            may be a wildcard pattern (``nodejs=16.*``, the glob spelling Ansible's
+            ``yum``/``dnf`` modules document) -- any installed version matching the
+            pattern satisfies the request. A name that is not itself an installed
+            package still counts as present when an installed package *provides* it
+            (resolved with ``rpm -q --whatprovides``), so a distro's renamed subpackage kept alive as a
+            virtual name -- EPEL9's ``clamav-update``, carried by ``clamav-freshclam`` -- converges instead of
+            being reinstalled on every run, and ``present=False`` removes it via that provider.
+            Defaults to None.
+        present (bool, optional): Whether the packages should be installed. Defaults
+            to True.
+        latest (bool, optional): Upgrade installed, unpinned packages that have a
+            pending update according to [`DnfUpgradable`][reemote.modules.dnf.dnf.DnfUpgradable] and are not excluded. A fully up-to-date
+            package yields no command and does not report a change. Defaults to False.
+        update (bool, optional): Run ``dnf update`` before installing packages. Defaults to
+            False.
+        clean (bool, optional): Run ``dnf clean all`` before installing packages. Defaults to
+            False.
+        update_cache (bool, optional): Refresh repository metadata with a scoped
+            ``dnf -y makecache`` before the install/remove work -- Ansible's ``update_cache: true`` spelling, and a
+            first-class alternative to a standalone [`dnf.makecache`][reemote.modules.dnf.dnf.makecache] request. Inherits the same
+            ``repos``/``disable_repos``/``enable_repos`` scoping as the transaction that follows, is
+            **non-idempotent** (always reports a change and always runs; dnf itself is
+            cheap on a warm cache), and yields ahead of ``update``/install/remove so the
+            metadata is fresh before dnf resolves anything. Defaults to False.
+        nobest (bool, optional): Add the ``--nobest`` option to the install command.
             Defaults to False.
-        clean (bool, optional): Run ``dnf clean all`` before installing
-            packages. Defaults to False.
-        update_cache (bool, optional): Refresh repository metadata with a
-            scoped ``dnf -y makecache`` before the install/remove work --
-            Ansible's ``update_cache: true`` spelling, and a first-class
-            alternative to a standalone ``dnf.makecache`` request. Inherits
-            the same ``repos``/``disable_repos``/``enable_repos`` scoping as
-            the transaction that follows, is **non-idempotent** (always reports a change and
-            always runs; dnf itself is cheap on a warm cache), and yields
-            ahead of ``update``/install/remove so the metadata is fresh
-            before dnf resolves anything. Defaults to False.
-        nobest (bool, optional): Add the ``--nobest`` option to the install
-            command. Defaults to False.
-        allowerasing (bool, optional): Add the ``--allowerasing`` option to the
-            install command so dnf may *replace* packages that conflict with the
-            requested dependency closure instead of aborting the transaction --
-            Ansible's ``yum: allowerasing``, and the remedy dnf itself suggests
-            for a ``conflicts with`` depsolve failure (``try to add
-            '--allowerasing' to command line to replace conflicting packages``).
-            The EL9 ``flatpak`` closure is the concrete case: it pulls both
-            ``pulseaudio-daemon`` and ``pipewire-pulseaudio``, which declare each
-            other conflicting, so a plain install stops with a depsolve error and
-            the flag lets dnf swap one for the other. Install-direction only --
-            like ``nobest`` it is a transaction flag, never a presence rule (the
-            ``DnfPackages``/``RpmProvides`` comparison decides changes), the
-            remove command takes no such flag, and the downgrade command already
-            renders ``--allowerasing`` itself. Defaults to False.
-        allow_downgrade (bool, optional): Allow a pinned ``<pkg>=<version>``
-            whose name is already installed at a *different* version to be
-            downgraded to the requested one, rendering ``dnf downgrade
-            --allowerasing`` instead of ``dnf install`` (dnf's own verb for
-            crossing from a newer installed version to an older requested one,
-            since ``dnf install`` will not do it and has no equivalent flag).
-            Without this, a version mismatch is treated as "not present" and
-            routed through ``DnfInstallCommand`` exactly like a missing name,
-            leaving dnf's own default behavior (which refuses the downgrade)
-            to decide the outcome -- the ``apt.packages(allow_downgrades=...)``
-            precedent. Defaults to False.
-        extra_install_args (str | None, optional): Additional arguments to the
-            dnf install command. Defaults to None.
-        extra_uninstall_args (str | None, optional): Additional arguments to
-            the dnf remove command. Defaults to None.
-        repos (str | list[str] | tuple[str, ...] | None, optional): Repository
-            ids to scope the install/remove to (``--disablerepo='*'`` plus one
-            ``--enablerepo`` per id), so packages resolve only from the named
-            repos. Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. Defaults to None
-            (every enabled repo).
+        allowerasing (bool, optional): Add the ``--allowerasing`` option to the install command
+            so dnf may *replace* packages that conflict with the requested dependency
+            closure instead of aborting the transaction -- Ansible's ``yum: allowerasing``, and the
+            remedy dnf itself suggests for a ``conflicts with`` depsolve failure (``try to add '--allowerasing' to command line to replace conflicting packages``). The EL9
+            ``flatpak`` closure is the concrete case: it pulls both ``pulseaudio-daemon`` and ``pipewire-pulseaudio``,
+            which declare each other conflicting, so a plain install stops with a
+            depsolve error and the flag lets dnf swap one for the other.
+            Install-direction only -- like ``nobest`` it is a transaction flag, never a
+            presence rule (the [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages]/[`RpmProvides`][reemote.modules.dnf.dnf.RpmProvides] comparison decides changes), the remove
+            command takes no such flag, and the downgrade command already renders
+            ``--allowerasing`` itself. Defaults to False.
+        allow_downgrade (bool, optional): Allow a pinned ``<pkg>=<version>`` whose name is
+            already installed at a *different* version to be downgraded to the requested
+            one, rendering ``dnf downgrade --allowerasing`` instead of ``dnf install`` (dnf's own verb for crossing from
+            a newer installed version to an older requested one, since ``dnf install`` will not
+            do it and has no equivalent flag). Without this, a version mismatch is
+            treated as "not present" and routed through ``DnfInstallCommand`` exactly like a missing
+            name, leaving dnf's own default behavior (which refuses the downgrade) to
+            decide the outcome -- the ``apt.packages(allow_downgrades=...)`` precedent. Defaults to False.
+        extra_install_args (str | None, optional): Additional arguments to the dnf
+            install command. Defaults to None.
+        extra_uninstall_args (str | None, optional): Additional arguments to the dnf
+            remove command. Defaults to None.
+        repos (str | list[str] | tuple[str, ...] | None, optional): Repository ids
+            to scope the install/remove to (``--disablerepo='*'`` plus one ``--enablerepo`` per id), so
+            packages resolve only from the named repos. Prefer tuples when building
+            requests via ``op()``, since ``OperationRequest`` kwargs must stay hashable. Defaults to
+            None.
         disable_repos (str | list[str] | tuple[str, ...] | None, optional):
-            Repository ids to disable *bare* on the install/downgrade/remove
-            this operation yields (one ``--disablerepo=<id>`` per id, no
-            ``--disablerepo='*'`` and no ``--enablerepo``), so packages
-            resolve from every configured repo *except* the named ones --
-            Ansible's ``disablerepo: <one>`` spelling and a first-class
-            alternative to smuggling ``--disablerepo=appstream`` through
-            ``extra_install_args``. Distinct from ``repos`` (which means
-            disable-all-then-enable-named); passing both is allowed but
-            rarely useful, since dnf processes the flags in order and a name
-            appearing in both ends up disabled. Prefer tuples when building
-            requests via ``op()``, since ``OperationRequest`` kwargs must
-            stay hashable. Defaults to None (no repo disabled).
+            Repository ids to disable *bare* on the install/downgrade/remove this
+            operation yields (one ``--disablerepo=<id>`` per id, no ``--disablerepo='*'`` and no ``--enablerepo``), so
+            packages resolve from every configured repo *except* the named ones --
+            Ansible's ``disablerepo: <one>`` spelling and a first-class alternative to smuggling
+            ``--disablerepo=appstream`` through ``extra_install_args``. Distinct from ``repos`` (which means
+            disable-all-then-enable-named); passing both is allowed but rarely useful,
+            since dnf processes the flags in order and a name appearing in both ends up
+            disabled. Prefer tuples when building requests via ``op()``, since ``OperationRequest``
+            kwargs must stay hashable. Defaults to None.
         enable_repos (str | list[str] | tuple[str, ...] | None, optional):
-            Repository ids to enable *additively* on the install/downgrade/
-            remove this operation yields (one bare ``--enablerepo=<id>`` per
-            id, no ``--disablerepo='*'``), so a configured-but-disabled repo
-            joins every already-enabled repo for the transaction --
-            Ansible's ``yum: enablerepo=<id>`` spelling (the postgresql
-            role's ``postgresql_enablerepo``) and the additive mirror of
-            ``disable_repos``, a first-class alternative to smuggling
-            ``--enablerepo=<id>`` through ``extra_install_args``. Distinct
-            from ``repos`` (which means disable-all-then-enable-named);
-            passing both is allowed, the bare enables simply widen the
-            named-only scope. Rendered after ``disable_repos``, so a name
-            appearing in both bare lists ends up enabled (dnf processes the
-            flags in order). Also threads into the ``update_cache``
-            makecache so the refresh sees the same repos. Prefer tuples
-            when building requests via ``op()``, since ``OperationRequest``
-            kwargs must stay hashable. Defaults to None (no additional
-            repo enabled).
-        exclude (str | list[str] | tuple[str, ...] | None, optional): Package
-            names (globs allowed, dnf's own syntax) to exclude from the
-            install/downgrade/update transactions this operation yields --
-            one ``--exclude=<pkg>`` per name, so dnf never pulls an excluded
-            name as a dependency side effect. Ansible's ``yum: exclude=``
-            spelling (the postgresql role's ``exclude:
-            python-unversioned-command``) and a first-class alternative to
-            smuggling ``--exclude=<pkg>`` through ``extra_install_args``.
-            Rides the ``update=True`` full upgrade and the ``latest``
-            per-package upgrades too, but not the remove (Ansible scopes
-            exclude to updates and installs) and not the ``update_cache``
-            makecache (metadata is refreshed for every package).
-            Command-scoping only: presence stays fact-based, so an
-            already-installed package is never reinstalled just because
-            ``exclude`` is set. Prefer tuples when building requests via
-            ``op()``, since ``OperationRequest`` kwargs must stay hashable.
-            Defaults to None (nothing excluded).
+            Repository ids to enable *additively* on the install/downgrade/ remove this
+            operation yields (one bare ``--enablerepo=<id>`` per id, no ``--disablerepo='*'``), so a
+            configured-but-disabled repo joins every already-enabled repo for the
+            transaction -- Ansible's ``yum: enablerepo=<id>`` spelling (the postgresql role's ``postgresql_enablerepo``)
+            and the additive mirror of ``disable_repos``, a first-class alternative to smuggling
+            ``--enablerepo=<id>`` through ``extra_install_args``. Distinct from ``repos`` (which means
+            disable-all-then-enable-named); passing both is allowed, the bare enables
+            simply widen the named-only scope. Rendered after ``disable_repos``, so a name
+            appearing in both bare lists ends up enabled (dnf processes the flags in
+            order). Also threads into the ``update_cache`` makecache so the refresh sees the same
+            repos. Prefer tuples when building requests via ``op()``, since ``OperationRequest``
+            kwargs must stay hashable. Defaults to None.
+        exclude (str | list[str] | tuple[str, ...] | None, optional): Package names
+            (globs allowed, dnf's own syntax) to exclude from the
+            install/downgrade/update transactions this operation yields -- one ``--exclude=<pkg>``
+            per name, so dnf never pulls an excluded name as a dependency side effect.
+            Ansible's ``yum: exclude=`` spelling (the postgresql role's ``exclude: python-unversioned-command``) and a first-class
+            alternative to smuggling ``--exclude=<pkg>`` through ``extra_install_args``. Rides the ``update=True`` full
+            upgrade and the ``latest`` per-package upgrades too, but not the remove
+            (Ansible scopes exclude to updates and installs) and not the ``update_cache``
+            makecache (metadata is refreshed for every package). Command-scoping only:
+            presence stays fact-based, so an already-installed package is never
+            reinstalled just because ``exclude`` is set. Prefer tuples when building
+            requests via ``op()``, since ``OperationRequest`` kwargs must stay hashable. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated dnf package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    rpm -q --whatprovides
+    dnf update
+    dnf clean all
+    dnf -y makecache
+    conflicts with
     ```
 
+    Generated dnf package commands.
+
+    Descriptor types yielded on changes: ``DnfCleanCommand``, ``DnfMakecacheCommand``, ``DnfUpdateCommand``, ``DnfRemoveCommand``, ``DnfInstallCommand``,
+      ``DnfDowngradeCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, dnf
 
@@ -2050,6 +2346,16 @@ async def packages(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages], [`RpmProvides`][reemote.modules.dnf.dnf.RpmProvides], [`DnfUpgradable`][reemote.modules.dnf.dnf.DnfUpgradable].
+        Early-return gates skip yielding when ``name in versions_by_name`` or ``version is None`` or ``version is not None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``DnfCleanCommand`` then ``DnfMakecacheCommand`` then ``DnfUpdateCommand``
+          then ``DnfRemoveCommand`` then ``DnfInstallCommand`` then ``DnfDowngradeCommand``) and their ``shell()``/``transfer()`` methods
+          render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``dnf.packages``: install, remove and update packages.
@@ -2353,22 +2659,28 @@ async def update(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The dnf update command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The dnf update command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``DnfUpdateCommand``.
 
     Examples:
+
         ```python
         from reemote import op, dnf
 
         # Upgrade every package on the host (stateless: always runs, needs root)
         yield op(dnf.update, name="Full system update", sudo=True)
         ```
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``dnf update``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``DnfUpdateCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``dnf.update``: upgrade every package.
@@ -2394,20 +2706,21 @@ _REPO_DIRECTORY = "/etc/yum.repos.d/"
 
 
 def _repo_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``dnf.repo`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`dnf.repo`][reemote.modules.dnf.dnf.repo] uploads to.
 
-    Derived from the managed ``.repo`` file's sha1 (``apt.repo``'s
-    ``_repo_spool_path``, itself ``files.install``'s ``_install_spool_path``
-    pattern) so two repository writes naming different files in one deploy
-    never clobber each other's spool, while the same ``dest`` always yields
-    the same name in both phases -- the request sequence stays deterministic.
-    The generated text is spooled to a fixed ``repo`` file inside that
-    directory rather than at the top level of ``/tmp``, and the elevated
-    install ``rm -rf``s the whole directory afterwards, so no leftover lands
-    in ``/tmp``. The name avoids *collisions*, not a hostile local user: it
-    is predictable, so on a multi-tenant host the ``/tmp`` spool is still a
-    symlink-race exposure (the trade-off every spool-and-install operation
-    here makes).
+    Derived from the managed ``.repo`` file's sha1 ([`apt.repo`][reemote.modules.apt.apt.repo]'s ``_repo_spool_path``, itself [`files.install`][reemote.modules.files.files.install]'s
+      ``_install_spool_path`` pattern) so two repository writes naming different files in one deploy
+      never clobber each other's spool, while the same ``dest`` always yields the same
+      name in both phases -- the request sequence stays deterministic. The generated
+      text is spooled to a fixed ``repo`` file inside that directory rather than at the
+      top level of ``/tmp``, and the elevated install ``rm -rf``s the whole directory
+      afterwards, so no leftover lands in ``/tmp``. The name avoids *collisions*, not a
+      hostile local user: it is predictable, so on a multi-tenant host the ``/tmp``
+      spool is still a symlink-race exposure (the trade-off every spool-and-install
+      operation here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-dnf-repo-{digest}/repo"
@@ -2417,18 +2730,19 @@ def _repo_spool_path(dest: str) -> str:
 class DnfRepoUploadCommand(TransferCommand):
     """Spool the generated ``.repo`` content to a ``/tmp`` path on the target.
 
-    The first half of ``dnf.repo``'s write direction and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``AptSourcesFileUploadCommand``
-    the content is not a caller-supplied stream but the repo text the
-    operation itself generates, so the field is a plain ``str`` -- hashable
-    and identical across phases -- wrapped in a fresh ``io.BytesIO`` only
-    at transfer time. The copy rides as the login user (transfers are
-    unprivileged, so the request's ``sudo`` does not apply to it), which is
-    why the spool path is world-writable ``/tmp`` rather than the
-    root-owned ``yum.repos.d`` directory.
+    The first half of [`dnf.repo`][reemote.modules.dnf.dnf.repo]'s write direction and a *non-shell* descriptor: it
+      copies the content over the connection's scp channel via ``Host.upload_file`` rather than
+      running shell text, so it has no ``shell()`` and its loggable form is the ``__str__``
+      rendering ``command_shell`` falls back to. Like ``AptSourcesFileUploadCommand`` the content is not a caller-supplied
+      stream but the repo text the operation itself generates, so the field is a plain
+      ``str`` -- hashable and identical across phases -- wrapped in a fresh ``io.BytesIO`` only
+      at transfer time. The copy rides as the login user (transfers are unprivileged, so
+      the request's ``sudo`` does not apply to it), which is why the spool path is
+      world-writable ``/tmp`` rather than the root-owned ``yum.repos.d`` directory.
+
+    Yielded by [`repo`][reemote.modules.dnf.dnf.repo] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the .repo text the operation generated
@@ -2451,19 +2765,22 @@ class DnfRepoUploadCommand(TransferCommand):
 class DnfRepoInstallCommand(Command):
     """Install the spooled ``.repo`` file, then remove the spool file.
 
-    The second half of ``dnf.repo``'s write direction and the elevated one:
-    writing under ``/etc/yum.repos.d/`` needs root, so the request is
-    flagged ``sudo=True`` and the whole sequence is wrapped in ``sh -c`` --
-    a bare ``sudo`` prefix would elevate only the first command of the
-    ``&&`` chain and leave the cleanup running as the login user, whereas
-    ``sudo sh -c '...'`` runs every step as root, which can always remove
-    the login-user spool file. The sequence creates the destination
-    directory, copies the spooled content over the target file, chmods it
-    to ``mode`` (``0644`` by default -- the mode a ``files.put``-style
-    route would use; ``dnf.repo`` tightens it to
-    ``0600`` when the content carries a ``proxy_password``) and removes the
-    spool file -- the ``AptSourcesFileInstallCommand`` pattern. All paths
-    are shell-quoted.
+    The second half of [`dnf.repo`][reemote.modules.dnf.dnf.repo]'s write direction and the elevated one: writing under
+      ``/etc/yum.repos.d/`` needs root, so the request is flagged ``sudo=True`` and the whole sequence is
+      wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
+      of the ``&&`` chain and leave the cleanup running as the login user, whereas
+      ``sudo sh -c '...'`` runs every step as root, which can always remove the login-user spool
+      file. The sequence creates the destination directory, copies the spooled content
+      over the target file, chmods it to ``mode`` (``0644`` by default -- the mode a
+      [`files.put`][reemote.modules.files.files.put]-style route would use; [`dnf.repo`][reemote.modules.dnf.dnf.repo] tightens it to ``0600`` when the content
+      carries a ``proxy_password``) and removes the spool file -- the ``AptSourcesFileInstallCommand`` pattern. All paths
+      are shell-quoted.
+
+    Yielded by [`repo`][reemote.modules.dnf.dnf.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``mode``.
     """
 
     spool: str  # where DnfRepoUploadCommand wrote the content
@@ -2489,10 +2806,15 @@ class DnfRepoInstallCommand(Command):
 class DnfRepoRemoveCommand(Command):
     """``rm -f <path>``: delete a ``.repo`` file.
 
-    The removal mutation ``dnf.repo(present=False)`` yields, only when the
-    ``DnfRepoFile`` fact reports the file present. ``rm -f`` tolerates an
-    absent path, and deleting under ``yum.repos.d`` needs root, so flag the
-    request ``sudo=True`` (or ``su=True``). The path is shell-quoted.
+    The removal mutation ``dnf.repo(present=False)`` yields, only when the [`DnfRepoFile`][reemote.modules.dnf.dnf.DnfRepoFile] fact reports the file
+      present. ``rm -f`` tolerates an absent path, and deleting under ``yum.repos.d`` needs root,
+      so flag the request ``sudo=True`` (or ``su=True``). The path is shell-quoted.
+
+    Yielded by [`repo`][reemote.modules.dnf.dnf.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -2524,69 +2846,58 @@ async def repo(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (str): The repository name; the file is
-            ``/etc/yum.repos.d/<src>.repo`` and ``<src>`` is its ``[section]``
-            id.
-        present (bool, optional): Whether the ``.repo`` file should exist.
+        src (str): The repository name; the file is ``/etc/yum.repos.d/<src>.repo`` and ``<src>`` is its
+            ``[section]`` id.
+        present (bool, optional): Whether the ``.repo`` file should exist. Defaults to
+            True.
+        baseurl (str | None, optional): The repository's ``baseurl``; required when
+            ``present=True``. Defaults to None.
+        description (str | None, optional): The ``name=`` line. Defaults to None.
+        enabled (bool, optional): Whether the repo is ``enabled=1`` (else ``enabled=0``).
             Defaults to True.
-        baseurl (str | None, optional): The repository's ``baseurl``; required
-            when ``present=True``. Defaults to None.
-        description (str | None, optional): The ``name=`` line. Defaults to
-            None, using ``src``.
-        enabled (bool, optional): Whether the repo is ``enabled=1`` (else
-            ``enabled=0``). Defaults to True.
-        gpgcheck (bool, optional): Whether to set ``gpgcheck=1`` (else
-            ``gpgcheck=0``) -- signature checking of the repo's *packages*.
-            Defaults to True.
-        gpgkey (str | None, optional): The ``gpgkey=`` value; each
-            whitespace-separated token must be a URL or an absolute path.
-            Defaults to None.
-        includepkgs (str | None, optional): The ``includepkgs=`` value -- a
-            space-separated list of package names/globs the repo may supply
-            (e.g. ``datadog-agent``), so it cannot provide system packages.
-            Defaults to None (the line is omitted).
-        repo_gpgcheck (bool | None, optional): The ``repo_gpgcheck=`` value --
-            signature checking of the repo's *metadata*, distinct from
-            ``gpgcheck``. Defaults to None (the line is omitted, leaving dnf's
-            own default of off).
-        module_hotfixes (bool | None, optional): The ``module_hotfixes=``
-            value -- when on, the modular solver does not filter this repo's
-            packages against enabled module streams (dnf >= 4.2.19), which is
-            why packagecloud emits the line in every repo file it generates.
-            Defaults to None (the line is omitted, leaving dnf's own default
-            of off).
-        priority (int | str | None, optional): The ``priority=`` value -- a
-            repository priority read by ``dnf-plugin-priorities``; must be a
-            non-negative integer (a ``str`` is accepted only when it is all
-            ASCII digits). Defaults to None (the line is omitted).
-        skip_if_unavailable (bool | None, optional): The
-            ``skip_if_unavailable=`` value -- when on, dnf skips this repo
-            instead of failing the whole transaction if its metadata cannot be
-            downloaded. This is what keeps a third-party repo (whose tree may
-            not publish the host's ``$releasever``/``$basearch``) from
-            breaking every unrelated install. Defaults to None (the line is
-            omitted, leaving dnf's own default of off).
-        proxy (str | None, optional): The ``proxy=`` value -- a proxy URL, or
-            ``_none_`` to disable a proxy inherited from ``dnf.conf``.
-            Defaults to None (the line is omitted).
-        proxy_username (str | None, optional): The ``proxy_username=`` value.
-            Defaults to None (the line is omitted).
-        proxy_password (str | None, optional): The ``proxy_password=`` value.
-            When set, the file is installed ``0600`` instead of ``0644`` so
-            the password is not world-readable. Defaults to None (the line
-            is omitted).
+        gpgcheck (bool, optional): Whether to set ``gpgcheck=1`` (else ``gpgcheck=0``) --
+            signature checking of the repo's *packages*. Defaults to True.
+        gpgkey (str | None, optional): The ``gpgkey=`` value; each whitespace-separated
+            token must be a URL or an absolute path. Defaults to None.
+        includepkgs (str | None, optional): The ``includepkgs=`` value -- a space-separated
+            list of package names/globs the repo may supply (e.g. ``datadog-agent``), so it cannot
+            provide system packages. Defaults to None.
+        repo_gpgcheck (bool | None, optional): The ``repo_gpgcheck=`` value -- signature
+            checking of the repo's *metadata*, distinct from ``gpgcheck``. Defaults to None.
+        module_hotfixes (bool | None, optional): The ``module_hotfixes=`` value -- when on, the
+            modular solver does not filter this repo's packages against enabled module
+            streams (dnf >= 4.2.19), which is why packagecloud emits the line in every
+            repo file it generates. Defaults to None.
+        priority (int | str | None, optional): The ``priority=`` value -- a repository
+            priority read by ``dnf-plugin-priorities``; must be a non-negative integer (a ``str`` is
+            accepted only when it is all ASCII digits). Defaults to None.
+        skip_if_unavailable (bool | None, optional): The ``skip_if_unavailable=`` value -- when on,
+            dnf skips this repo instead of failing the whole transaction if its metadata
+            cannot be downloaded. This is what keeps a third-party repo (whose tree may
+            not publish the host's ``$releasever``/``$basearch``) from breaking every unrelated
+            install. Defaults to None.
+        proxy (str | None, optional): The ``proxy=`` value -- a proxy URL, or ``_none_``
+            to disable a proxy inherited from ``dnf.conf``. Defaults to None.
+        proxy_username (str | None, optional): The ``proxy_username=`` value. Defaults to None.
+        proxy_password (str | None, optional): The ``proxy_password=`` value. When set, the file
+            is installed ``0600`` instead of ``0644`` so the password is not
+            world-readable. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated dnf repository file commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated dnf repository file commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``DnfRepoUploadCommand``, ``DnfRepoInstallCommand``, ``DnfRepoRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, dnf
 
@@ -2626,6 +2937,16 @@ async def repo(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`DnfRepoFile`][reemote.modules.dnf.dnf.DnfRepoFile].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``DnfRepoUploadCommand`` then ``DnfRepoInstallCommand`` then ``DnfRepoRemoveCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # ``dnf.repo``: add, remove or update a repository file.
@@ -2763,16 +3084,19 @@ _CLEAN_KINDS = ("all", "metadata", "packages", "dbcache", "expire-cache")
 
 @dataclass(frozen=True)
 class DnfMakecacheCommand(Command):
-    """``dnf -y makecache``: download/refresh repository metadata, optionally
-    scoped to ``repos`` with ``--disablerepo='*' --enablerepo=<id>`` flags
-    (the ansible-datadog role's repo-scoped cache refresh), bare
-    ``--disablerepo=<id>`` flags from ``disable_repos`` (the role's
-    ``disablerepo: appstream`` shape) and/or bare ``--enablerepo=<id>`` flags
-    from ``enable_repos`` (the additive mirror, Ansible's ``enablerepo``
-    shape) -- the latter two also reached from
-    ``dnf.packages(update_cache=True, ...)``. Never upgrades a
-    package -- unlike ``DnfUpdateCommand`` -- and never touches another
-    repo's cache when scoped."""
+    """``dnf -y makecache``: download/refresh repository metadata, optionally scoped to ``repos`` with
+      ``--disablerepo='*' --enablerepo=<id>`` flags (the ansible-datadog role's repo-scoped cache refresh), bare ``--disablerepo=<id>``
+      flags from ``disable_repos`` (the role's ``disablerepo: appstream`` shape) and/or bare ``--enablerepo=<id>`` flags from
+      ``enable_repos`` (the additive mirror, Ansible's ``enablerepo`` shape) -- the latter two also
+      reached from ``dnf.packages(update_cache=True, ...)``. Never upgrades a package -- unlike ``DnfUpdateCommand`` -- and never
+      touches another repo's cache when scoped.
+
+    Yielded by [`packages`][reemote.modules.dnf.dnf.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``repos``, ``disable_repos``, ``enable_repos``.
+    """
 
     repos: tuple[str, ...] = ()
     disable_repos: tuple[str, ...] = ()
@@ -2791,23 +3115,20 @@ async def makecache(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        repos (str | list[str] | tuple[str, ...] | None, optional): Repository
-            ids to scope the refresh to (``--disablerepo='*'`` plus one
-            ``--enablerepo`` per id). Prefer tuples when building requests via
-            ``op()``, since ``OperationRequest`` kwargs must stay hashable.
-            Defaults to None (every enabled repo).
+        repos (str | list[str] | tuple[str, ...] | None, optional): Repository ids
+            to scope the refresh to (``--disablerepo='*'`` plus one ``--enablerepo`` per id). Prefer tuples
+            when building requests via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
+            Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The makecache command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The makecache command, always (the operation is stateless).
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``DnfMakecacheCommand``.
 
     Examples:
+
         ```python
         from reemote import op, dnf
 
@@ -2823,6 +3144,12 @@ async def makecache(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``DnfMakecacheCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (there is no other makecache operation), mirroring the
@@ -2857,25 +3184,25 @@ async def clean(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        what (str, optional): The cache kind to remove: ``all``, ``metadata``,
-            ``packages``, ``dbcache`` or ``expire-cache``. Defaults to "all".
-        repos (str | list[str] | tuple[str, ...] | None, optional): Repository
-            ids to scope the removal to (``--disablerepo='*'`` plus one
-            ``--enablerepo`` per id). Prefer tuples when building requests via
-            ``op()``, since ``OperationRequest`` kwargs must stay hashable.
-            Defaults to None (every repo).
+        what (str, optional): The cache kind to remove: ``all``, ``metadata``, ``packages``,
+            ``dbcache`` or ``expire-cache``. Defaults to 'all'.
+        repos (str | list[str] | tuple[str, ...] | None, optional): Repository ids
+            to scope the removal to (``--disablerepo='*'`` plus one ``--enablerepo`` per id). Prefer tuples
+            when building requests via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
+            Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The clean command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The clean command, always (the operation is stateless).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``DnfCleanCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, dnf
 
@@ -2892,6 +3219,12 @@ async def clean(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``DnfCleanCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (there is no other clean operation), mirroring the
@@ -2926,16 +3259,20 @@ async def clean(
 class RpmInstallCommand(Command):
     """``rpm -i <src>``: install a ``.rpm`` file already on the target host.
 
-    ``src`` is shell-quoted. Unlike a defensive ``ensure_rpm`` -- which, for a
-    file it could not read at plan time (a URL downloaded mid-deploy), emitted
-    a defensive ``rpm -q \\`rpm -qp <src>\\` ... || rpm -i <src>`` runtime check
-    -- reemote always installs with a plain ``rpm -i``: it re-materializes the
-    operation at apply time against a fresh fact cache, so a ``.rpm`` created
-    earlier in the same deploy (e.g. by ``files.put``) is read then, and the
-    installed-version idempotence check applies normally. A plain command also
-    keeps elevation correct -- ``sudo rpm -i <src>`` elevates the whole install,
-    whereas a ``sudo``-prefixed ``|| ...`` chain would leave its fallback arm
-    unprivileged.
+    ``src`` is shell-quoted. Unlike a defensive ``ensure_rpm`` -- which, for a file it could
+      not read at plan time (a URL downloaded mid-deploy), emitted a defensive ``rpm -q \\`rpm -qp <src>\\` ... || rpm -i <src>``
+      runtime check -- reemote always installs with a plain ``rpm -i``: it re-materializes
+      the operation at apply time against a fresh fact cache, so a ``.rpm`` created
+      earlier in the same deploy (e.g. by [`files.put`][reemote.modules.files.files.put]) is read then, and the
+      installed-version idempotence check applies normally. A plain command also keeps
+      elevation correct -- ``sudo rpm -i <src>`` elevates the whole install, whereas a
+      ``sudo``-prefixed ``|| ...`` chain would leave its fallback arm unprivileged.
+
+    Yielded by [`rpm`][reemote.modules.dnf.dnf.rpm] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``.
     """
 
     src: str
@@ -2957,32 +3294,34 @@ async def rpm(
     Args:
         ctx (OpContext): Execution context for the operation.
         src (str): Path to the ``.rpm`` file on the *target host*.
-        present (bool, optional): Whether the package should be installed.
-            Defaults to True.
+        present (bool, optional): Whether the package should be installed. Defaults
+            to True.
         package (str | None, optional): The name the ``.rpm`` provides -- an
-            *identity hint* used only when the file itself answers nothing
-            (absent, unreadable or cleaned up), so presence falls back to the
-            installed rpm database instead of the artifact. Ignored when the
-            file is readable, which stays authoritative. Spelled ``package``
-            rather than ``name`` because ``op()`` consumes ``name`` as the
-            request label. Defaults to None.
-        version (str | None, optional): The version the ``package`` hint pins
-            to, rpm's ``VERSION-RELEASE`` compared verbatim (``8.1-1.el9``).
-            Without it any installed version of ``package`` satisfies the
-            request; with it only that version does. Requires ``package``.
-            Defaults to None.
+            *identity hint* used only when the file itself answers nothing (absent,
+            unreadable or cleaned up), so presence falls back to the installed rpm
+            database instead of the artifact. Ignored when the file is readable, which
+            stays authoritative. Spelled ``package`` rather than ``name`` because ``op()``
+            consumes ``name`` as the request label. Defaults to None.
+        version (str | None, optional): The version the ``package`` hint pins to, rpm's
+            ``VERSION-RELEASE`` compared verbatim (``8.1-1.el9``). Without it any installed version of
+            ``package`` satisfies the request; with it only that version does. Requires
+            ``package``. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated dnf rpm package commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated dnf rpm package commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``DnfRemoveCommand``, ``RpmInstallCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, dnf
 
@@ -3014,6 +3353,14 @@ async def rpm(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RpmPackage`][reemote.modules.dnf.dnf.RpmPackage].
+        Descriptors are constructed in code order (``DnfRemoveCommand`` then ``RpmInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # ``dnf.rpm``: install or remove a ``.rpm`` file package.
@@ -3132,16 +3479,17 @@ async def rpm(
 
 
 def _key_spool_path() -> str:
-    """The deterministic ``/tmp`` spool *file* path ``dnf.key`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`dnf.key`][reemote.modules.dnf.dnf.key] uploads to.
 
-    ``dnf.key`` imports the key into the rpm keyring rather than writing a
-    managed file, so there is no destination path to derive a name from; the
-    directory is keyed on a fixed constant instead, which keeps the value
-    identical across the prepare and apply phases (a per-materialization temp
-    name would diverge and trip the determinism guard). The stream is spooled
-    to a fixed ``key.gpg`` file inside that directory rather than at the top
-    level of ``/tmp``, and the elevated import ``rm -rf``s the whole directory
-    afterwards, so no leftover lands in ``/tmp``.
+    [`dnf.key`][reemote.modules.dnf.dnf.key] imports the key into the rpm keyring rather than writing a managed file,
+      so there is no destination path to derive a name from; the directory is keyed on a
+      fixed constant instead, which keeps the value identical across the prepare and
+      apply phases (a per-materialization temp name would diverge and trip the
+      determinism guard). The stream is spooled to a fixed ``key.gpg`` file inside that
+      directory rather than at the top level of ``/tmp``, and the elevated import
+      ``rm -rf``s the whole directory afterwards, so no leftover lands in ``/tmp``.
+
+    Args:
     """
     digest = hashlib.sha1(b"dnf.key").hexdigest()[:16]
     return f"/tmp/reemote-dnf-key-{digest}/key.gpg"
@@ -3151,18 +3499,19 @@ def _key_spool_path() -> str:
 class DnfKeyUploadCommand(TransferCommand):
     """Spool the GPG key stream to a ``/tmp`` path on the target host.
 
-    The first half of ``dnf.key`` and a *non-shell* descriptor: it copies the
-    IO-like key content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. The copy rides as the login user --
-    transfers are unprivileged, so the request's ``sudo`` does not apply to it
-    (and ``command_shell`` renders it without the prefix) -- which is why the
-    spool path is world-writable ``/tmp`` rather than a root-owned directory.
-    ``src`` is the IO-like object itself (never a path): ``OperationRequest``
-    compares it by identity, so a deploy must pass the *same* stream object in
-    every phase -- define it once (e.g. at module level), not inside the
-    generator.
+    The first half of [`dnf.key`][reemote.modules.dnf.dnf.key] and a *non-shell* descriptor: it copies the IO-like key
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. The copy rides as the login user -- transfers are unprivileged, so
+      the request's ``sudo`` does not apply to it (and ``command_shell`` renders it without the
+      prefix) -- which is why the spool path is world-writable ``/tmp`` rather than a
+      root-owned directory. ``src`` is the IO-like object itself (never a path): ``OperationRequest``
+      compares it by identity, so a deploy must pass the *same* stream object in every
+      phase -- define it once (e.g. at module level), not inside the generator.
+
+    Yielded by [`key`][reemote.modules.dnf.dnf.key] when a change is planned.
+
+    Dataclass fields: ``src``, ``dest``.
     """
 
     src: IO[Any]  # IO-like GPG key content on the control machine
@@ -3185,14 +3534,19 @@ class DnfKeyUploadCommand(TransferCommand):
 class DnfKeyImportCommand(Command):
     """``rpm --import`` the spooled key, then remove the spool file.
 
-    The second half of ``dnf.key`` and the elevated one: importing into the
-    system rpm keyring needs root, so the request is flagged ``sudo=True`` and
-    the import-and-remove is wrapped in ``sh -c``. A bare ``sudo rpm --import
-    <path> && rm -rf <dir>`` would elevate only the import and leave the ``rm``
-    running as the login user, whereas ``sudo sh -c '...'`` runs both steps as
-    root, which can always remove the login-user spool directory. The spool
-    file lives inside a sha1-derived ``/tmp`` directory, so the cleanup removes
-    the whole directory rather than the bare file. Both paths are shell-quoted.
+    The second half of [`dnf.key`][reemote.modules.dnf.dnf.key] and the elevated one: importing into the system rpm
+      keyring needs root, so the request is flagged ``sudo=True`` and the import-and-remove is
+      wrapped in ``sh -c``. A bare ``sudo rpm --import <path> && rm -rf <dir>`` would elevate only the import and leave the
+      ``rm`` running as the login user, whereas ``sudo sh -c '...'`` runs both steps as root, which
+      can always remove the login-user spool directory. The spool file lives inside a
+      sha1-derived ``/tmp`` directory, so the cleanup removes the whole directory rather
+      than the bare file. Both paths are shell-quoted.
+
+    Yielded by [`key`][reemote.modules.dnf.dnf.key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -3208,15 +3562,19 @@ class DnfKeyImportCommand(Command):
 class DnfKeyRemoveCommand(Command):
     """``rpm -e gpg-pubkey-<keyid>-<release>``: erase one imported key.
 
-    The ``present=False`` half of ``dnf.key``. An imported key lives in the
-    rpm database as a ``gpg-pubkey`` pseudo-package whose VERSION is the
-    lowercased short key id and whose RELEASE is the hex creation timestamp,
-    so removing it is a package erase, not keyring-file surgery. Erasing
-    needs root, so the request is flagged ``sudo=True`` (or ``su=True``);
-    this is a *single* command, so the driver's elevation prefix covers the
-    whole shell and no ``sh -c`` wrapper is needed (unlike the import's
-    ``&& rm`` chain). The pseudo-package name is shell-quoted as one
-    argument.
+    The ``present=False`` half of [`dnf.key`][reemote.modules.dnf.dnf.key]. An imported key lives in the rpm database as a
+      ``gpg-pubkey`` pseudo-package whose VERSION is the lowercased short key id and whose
+      RELEASE is the hex creation timestamp, so removing it is a package erase, not
+      keyring-file surgery. Erasing needs root, so the request is flagged ``sudo=True`` (or
+      ``su=True``); this is a *single* command, so the driver's elevation prefix covers the
+      whole shell and no ``sh -c`` wrapper is needed (unlike the import's ``&& rm`` chain).
+      The pseudo-package name is shell-quoted as one argument.
+
+    Yielded by [`key`][reemote.modules.dnf.dnf.key] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``keyid``, ``release``.
     """
 
     keyid: str
@@ -3237,36 +3595,35 @@ async def key(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (IO[Any] | None, optional): The key content as a seekable IO-like
-            object on the control machine (an ``io.BytesIO``/``io.StringIO``,
-            a file opened with ``open()``, ...), rewound to position 0 before
-            it is read. Required when ``present=True``; rejected when
-            ``present=False``. Defaults to None.
-        keyid (str | None, optional): 8 hex digits (rpm's short key id) or 16
-            (the long form, matched by its last 8 digits), case-insensitive.
-            Required when ``present=False``, naming the key to remove.
-            Optional when ``present=True``, where it makes the import
-            idempotent: a key already in the rpm keyring is not re-imported
-            (the ``gpg.import_key`` precedent); without it the import always
-            runs. Defaults to None.
-        present (bool, optional): ``True`` imports ``src`` into the rpm
-            keyring; ``False`` removes the key ``keyid`` names from it.
-            Defaults to True.
+        src (IO[Any] | None, optional): The key content as a seekable IO-like object
+            on the control machine (an ``io.BytesIO``/``io.StringIO``, a file opened with ``open()``,
+            ...), rewound to position 0 before it is read. Required when ``present=True``;
+            rejected when ``present=False``. Defaults to None.
+        keyid (str | None, optional): 8 hex digits (rpm's short key id) or 16 (the
+            long form, matched by its last 8 digits), case-insensitive. Required when
+            ``present=False``, naming the key to remove. Optional when ``present=True``, where it makes the
+            import idempotent: a key already in the rpm keyring is not re-imported (the
+            [`gpg.import_key`][reemote.modules.gpg.gpg.import_key] precedent); without it the import always runs. Defaults to None.
+        present (bool, optional): ``True`` imports ``src`` into the rpm keyring;
+            ``False`` removes the key ``keyid`` names from it. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The key transfer and import commands when ``present=True``
-            and the key is not already imported (always, when no ``keyid``
-            is given); the removal command only when ``present=False`` and
-            the key is in the rpm keyring.
+    **Commands yielded:**
 
-    **Raises:**
+    The key transfer and import commands when ``present=True`` and the key is not already
+      imported (always, when no ``keyid`` is given); the removal command only when ``present=False``
+      and the key is in the rpm keyring.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``DnfKeyUploadCommand``, ``DnfKeyImportCommand``, ``DnfKeyRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         import io
 
@@ -3295,6 +3652,16 @@ async def key(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys].
+        Early-return gates skip yielding when ``present`` or ``any((entry['keyid'] == wanted for entry in keys))`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``DnfKeyUploadCommand`` then ``DnfKeyImportCommand`` then ``DnfKeyRemoveCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # ``dnf.key`` -- import direction.
@@ -3400,10 +3767,16 @@ async def key(
 class DnfModuleEnableCommand(Command):
     """``dnf module enable -y <module>:<stream>``: enable a module stream.
 
-    ``module`` and ``stream`` are joined with ``:`` and shell-quoted as a
-    single argument, so a stream name carrying shell metacharacters reaches
-    dnf literally. Enabling a stream writes dnf's module state, so the request
-    is flagged ``sudo=True`` (or ``su=True``) and the driver elevates it.
+    ``module`` and ``stream`` are joined with ``:`` and shell-quoted as a single argument,
+      so a stream name carrying shell metacharacters reaches dnf literally. Enabling a
+      stream writes dnf's module state, so the request is flagged ``sudo=True`` (or ``su=True``)
+      and the driver elevates it.
+
+    Yielded by [`module`][reemote.modules.dnf.dnf.module] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``module``, ``stream``.
     """
 
     module: str
@@ -3417,8 +3790,14 @@ class DnfModuleEnableCommand(Command):
 class DnfModuleDisableCommand(Command):
     """``dnf module disable -y <module>``: disable a module (all its streams).
 
-    ``module`` is shell-quoted. Disabling writes dnf's module state, so the
-    request is flagged ``sudo=True`` (or ``su=True``) and the driver elevates it.
+    ``module`` is shell-quoted. Disabling writes dnf's module state, so the request is
+      flagged ``sudo=True`` (or ``su=True``) and the driver elevates it.
+
+    Yielded by [`module`][reemote.modules.dnf.dnf.module] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``module``.
     """
 
     module: str
@@ -3439,23 +3818,26 @@ async def module(
     Args:
         ctx (OpContext): Execution context for the operation.
         module (str): Name of the dnf module (an application-stream family).
-        stream (str | None, optional): The stream to enable; required when
-            ``enabled=True``, ignored when ``enabled=False``. Defaults to None.
-        enabled (bool, optional): ``True`` enables ``module:stream``; ``False``
-            disables the module, so every one of its streams becomes inactive.
-            Defaults to True.
+        stream (str | None, optional): The stream to enable; required when ``enabled=True``,
+            ignored when ``enabled=False``. Defaults to None.
+        enabled (bool, optional): ``True`` enables ``module:stream``; ``False`` disables the
+            module, so every one of its streams becomes inactive. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated dnf module commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated dnf module commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``DnfModuleDisableCommand``, ``DnfModuleEnableCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, dnf
 
@@ -3477,6 +3859,16 @@ async def module(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`DnfDisabledModules`][reemote.modules.dnf.dnf.DnfDisabledModules], [`DnfEnabledModules`][reemote.modules.dnf.dnf.DnfEnabledModules].
+        Early-return gates skip yielding when ``enabled`` or ``any((entry['name'] == module for entry in disabled))`` or ``current == stream`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``DnfModuleDisableCommand`` then ``DnfModuleEnableCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # ``dnf.module``: enable or disable a module stream.
@@ -3541,14 +3933,19 @@ _GROUP_PACKAGE_TYPES = ("all", "default", "mandatory", "optional")
 
 
 def _normalize_group_types(groups: str | tuple[str, ...]) -> tuple[str, ...]:
-    """Normalise ``dnf.group``'s ``groups`` argument into a validated tuple.
+    """Normalise [`dnf.group`][reemote.modules.dnf.dnf.group]'s ``groups`` argument into a validated tuple.
 
-    One string names a single type, a tuple several (the ``_normalize_repos``
-    normalisation, and the spelling an ``op()`` request can hash); every token is
-    stripped, lower-cased and checked against ``_GROUP_PACKAGE_TYPES`` (the
-    ``dnf.clean`` ``what=`` validation), since dnf rejects any other value of
-    ``group_package_types``. An empty request raises too -- a bare
-    ``--setopt=group_package_types=`` is not a valid transaction.
+    One string names a single type, a tuple several (the ``_normalize_repos`` normalisation, and
+      the spelling an ``op()`` request can hash); every token is stripped, lower-cased
+      and checked against ``_GROUP_PACKAGE_TYPES`` (the [`dnf.clean`][reemote.modules.dnf.dnf.clean] ``what=`` validation), since dnf rejects
+      any other value of ``group_package_types``. An empty request raises too -- a bare ``--setopt=group_package_types=`` is not a
+      valid transaction.
+
+    Args:
+        groups (str | tuple[str, ...]): The ``groups`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     tokens = (groups,) if isinstance(groups, str) else tuple(groups)
     kinds = tuple(token.strip().lower() for token in tokens if token.strip())
@@ -3567,13 +3964,18 @@ def _normalize_group_types(groups: str | tuple[str, ...]) -> tuple[str, ...]:
 class DnfGroupInstallCommand(Command):
     """``dnf group install -y --setopt=group_package_types=<types> '<group>'``.
 
-    ``group`` is shell-quoted whole because both environment and regular group
-    names carry spaces (``Development Tools``, ``Server with GUI``), so a name
-    stays one argument instead of a name plus stray operands. ``groups`` renders
-    as dnf's own comma-separated ``group_package_types`` value, so the default
-    ``("mandatory",)`` installs only the group's mandatory members. Installing
-    writes the rpm database, so the request is flagged ``sudo=True`` (or
-    ``su=True``) and the driver elevates it.
+    ``group`` is shell-quoted whole because both environment and regular group names
+      carry spaces (``Development Tools``, ``Server with GUI``), so a name stays one argument instead of a name
+      plus stray operands. ``groups`` renders as dnf's own comma-separated ``group_package_types`` value,
+      so the default ``("mandatory",)`` installs only the group's mandatory members. Installing
+      writes the rpm database, so the request is flagged ``sudo=True`` (or ``su=True``) and the
+      driver elevates it.
+
+    Yielded by [`group`][reemote.modules.dnf.dnf.group] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``group``, ``groups``.
     """
 
     group: str
@@ -3591,14 +3993,19 @@ class DnfGroupInstallCommand(Command):
 class DnfGroupRemoveCommand(Command):
     """``dnf group remove -y '<group>'``.
 
-    ``group`` is shell-quoted whole, as in the install. dnf erases the group
-    together with the packages that belong to no other installed group and were
-    not installed explicitly by the user -- that is what ``dnf group remove``
-    means, and the subcommand takes no flag to switch it off: ``--remove-packages``
-    is dnf 5 spelling and dnf 4 fails the step with ``unrecognized arguments``
-    (issue #85). ``DnfGroupMarkRemoveCommand`` is the companion that keeps the
-    packages. Removing writes the rpm database, so the request is flagged
-    ``sudo=True`` (or ``su=True``) and the driver elevates it.
+    ``group`` is shell-quoted whole, as in the install. dnf erases the group together
+      with the packages that belong to no other installed group and were not installed
+      explicitly by the user -- that is what ``dnf group remove`` means, and the subcommand takes no
+      flag to switch it off: ``--remove-packages`` is dnf 5 spelling and dnf 4 fails the step with
+      ``unrecognized arguments``. ``DnfGroupMarkRemoveCommand`` is the companion that keeps the packages. Removing writes the
+      rpm database, so the request is flagged ``sudo=True`` (or ``su=True``) and the driver
+      elevates it.
+
+    Yielded by [`group`][reemote.modules.dnf.dnf.group] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``group``.
     """
 
     group: str
@@ -3611,12 +4018,18 @@ class DnfGroupRemoveCommand(Command):
 class DnfGroupMarkRemoveCommand(Command):
     """``dnf group mark remove -y '<group>'``.
 
-    The record-only half of dnf 4's two group verbs: it marks the group removed
-    and removes no packages at all, so a compiler set the group brought in stays
-    installed. ``group`` is shell-quoted whole, as in the install. The group
-    leaves ``dnf group list --installed`` -- what ``DnfGroups`` reads -- so the
-    operation still converges. Marking writes the rpm database, so the request is
-    flagged ``sudo=True`` (or ``su=True``) and the driver elevates it.
+    The record-only half of dnf 4's two group verbs: it marks the group removed and
+      removes no packages at all, so a compiler set the group brought in stays
+      installed. ``group`` is shell-quoted whole, as in the install. The group leaves
+      ``dnf group list --installed`` -- what [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups] reads -- so the operation still converges. Marking writes
+      the rpm database, so the request is flagged ``sudo=True`` (or ``su=True``) and the driver
+      elevates it.
+
+    Yielded by [`group`][reemote.modules.dnf.dnf.group] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``group``.
     """
 
     group: str
@@ -3637,36 +4050,42 @@ async def group(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        group (str): The package-group name, exactly as ``dnf group list``
-            prints it (``"Development Tools"``, ``"Server with GUI"``).
-        present (bool, optional): ``True`` installs the group, ``False`` removes
-            it. Defaults to True.
+        group (str): The package-group name, exactly as ``dnf group list`` prints it (``"Development Tools"``,
+            ``"Server with GUI"``).
+        present (bool, optional): ``True`` installs the group, ``False`` removes it.
+            Defaults to True.
         groups (str | tuple[str, ...], optional): Which members of the group to
-            install -- ``mandatory``, ``default``, ``optional`` or ``all`` --
-            rendered as dnf's comma-separated ``group_package_types`` value.
-            Ignored when ``present=False``. Prefer tuples when building requests
-            via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
-            Defaults to "mandatory".
-        remove_packages (bool, optional): With ``present=False``, how much dnf
-            takes with the group -- dnf 4 splits this into two commands, so the
-            flag selects the command rather than adding an argument. ``True``
-            (the default) runs ``dnf group remove``, which erases the group and
-            the packages that came with it. ``False`` runs ``dnf group mark
-            remove``, which erases only the group record and leaves every package
+            install -- ``mandatory``, ``default``, ``optional`` or ``all`` -- rendered as dnf's
+            comma-separated ``group_package_types`` value. Ignored when ``present=False``. Prefer tuples when
+            building requests via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
+            Defaults to 'mandatory'.
+        remove_packages (bool, optional): With ``present=False``, how much dnf takes with the
+            group -- dnf 4 splits this into two commands, so the flag selects the
+            command rather than adding an argument. ``True`` (the default) runs ``dnf group remove``,
+            which erases the group and the packages that came with it. ``False`` runs
+            ``dnf group mark remove``, which erases only the group record and leaves every package
             installed. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The group install, remove or mark-remove command, only while the
-            host differs from the wanted state.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    dnf group list
+    dnf group remove
     ```
 
+    The group install, remove or mark-remove command, only while the host differs from
+      the wanted state.
+
+    Descriptor types yielded on changes: ``DnfGroupMarkRemoveCommand``, ``DnfGroupInstallCommand``, ``DnfGroupRemoveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, dnf
 
@@ -3709,6 +4128,16 @@ async def group(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups].
+        Early-return gates skip yielding when ``present`` or ``not any((entry['name'] == group for entry in installed))`` or ``remove_packages`` or ``any((entry['name'] == group for entry in installed))``
+          holds, leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``DnfGroupMarkRemoveCommand`` then ``DnfGroupInstallCommand`` then ``DnfGroupRemoveCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # ``dnf.group``: install or remove a package group -- the operation the

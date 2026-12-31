@@ -30,31 +30,69 @@ _USER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*\$?\Z")
 
 
 def _validate_service(service: str) -> None:
+    """Run the ``pam_u2f._validate_service`` helper.
+
+    Args:
+        service (str): The ``service`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if service in {".", ".."} or not _SERVICE_RE.fullmatch(service):
         raise ValueError(f"not a PAM service name: {service!r}")
 
 
 def _service_path(service: str, pam_dir: str = "/etc/pam.d") -> str:
+    """Run the ``pam_u2f._service_path`` helper.
+
+    Args:
+        service (str): The ``service`` parameter.
+        pam_dir (str, optional): The ``pam_dir`` parameter. Defaults to '/etc/pam.d'.
+    """
     _validate_service(service)
     return f"{pam_dir.rstrip('/')}/{service}"
 
 
 def _spool_path(dest: str, purpose: str) -> str:
+    """Run the ``pam_u2f._spool_path`` helper.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+        purpose (str): The ``purpose`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-pam-u2f-{purpose}-{digest}/content"
 
 
 def _render_config(settings: tuple[tuple[str, str], ...]) -> str:
+    """Run the ``pam_u2f._render_config`` helper.
+
+    Args:
+        settings (tuple[tuple[str, str], ...]): The ``settings`` parameter.
+    """
     return "".join(f"{key} = {value}\n" for key, value in sorted(settings))
 
 
 def _render_mappings(mappings: tuple[tuple[str, tuple[str, ...]], ...]) -> str:
+    """Run the ``pam_u2f._render_mappings`` helper.
+
+    Args:
+        mappings (tuple[tuple[str, tuple[str, ...]], ...]): The ``mappings`` parameter.
+    """
     return "".join(
         f"{user}:{':'.join(entries)}\n" for user, entries in sorted(mappings)
     )
 
 
 def _validate_config(settings: tuple[tuple[str, str], ...]) -> None:
+    """Run the ``pam_u2f._validate_config`` helper.
+
+    Args:
+        settings (tuple[tuple[str, str], ...]): The ``settings`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     seen: set[str] = set()
     for key, value in settings:
         if key in seen:
@@ -74,6 +112,14 @@ def _validate_config(settings: tuple[tuple[str, str], ...]) -> None:
 def _validate_mappings(
     mappings: tuple[tuple[str, tuple[str, ...]], ...],
 ) -> None:
+    """Run the ``pam_u2f._validate_mappings`` helper.
+
+    Args:
+        mappings (tuple[tuple[str, tuple[str, ...]], ...]): The ``mappings`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     seen: set[str] = set()
     for user, entries in mappings:
         if user in seen:
@@ -97,6 +143,14 @@ def _validate_mappings(
 
 
 def _validate_rule(rule: str) -> None:
+    """Run the ``pam_u2f._validate_rule`` helper.
+
+    Args:
+        rule (str): The ``rule`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     fields = rule.split()
     if (
         len(fields) < 3
@@ -112,6 +166,14 @@ def _validate_rule(rule: str) -> None:
 
 
 def _validate_mode(mode: str) -> int:
+    """Run the ``pam_u2f._validate_mode`` helper.
+
+    Args:
+        mode (str): The ``mode`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not re.fullmatch(r"0?[0-7]{3}", mode):
         raise ValueError("mode must be octal digits, for example 0600 or 0440")
     return int(mode, 8)
@@ -133,15 +195,19 @@ class PamU2fInstalled:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        A portable ``-print -quit`` loop replaces a ``find | head`` pipeline.
+          Missing directories are harmless, and the module's architecture subdirectory
+          is found without assuming x86_64 or glibc.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The proposal's ``find | head`` pipeline is replaced by a portable
@@ -154,7 +220,9 @@ class PamU2fInstalled:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """Return whether any module path was printed. Pure and testable."""
+        """Return whether any module path was printed. Pure and testable.
+
+        """
         return any(line.strip() for line in output)
 
     @classmethod
@@ -167,14 +235,30 @@ class PamU2fInstalled:
 
 
 class _Unreadable:
-    """Present but unreadable on the first tier of ``_PamU2fFile``."""
+    """Present but unreadable on the first tier of ``_PamU2fFile``.
+
+    """
 
 
 _UNREADABLE = _Unreadable()
 
 
 class _PamU2fFile:
-    """Raw protected-file read, or None when absent (shared private fact)."""
+    """Raw protected-file read, or None when absent (shared private fact).
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_PamU2fFile, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     MARKER = "#reemote-pam-u2f-file"
     UNREADABLE = "#reemote-pam-u2f-unreadable"
@@ -239,6 +323,11 @@ class _PamU2fFile:
 
 
 def _parse_file(stdout: str) -> str | None:
+    """Run the ``pam_u2f._parse_file`` helper.
+
+    Args:
+        stdout (str): The ``stdout`` parameter.
+    """
     prefix = f"{_PamU2fFile.MARKER}\n"
     if not stdout.startswith(prefix):
         return None
@@ -249,7 +338,23 @@ def _parse_file(stdout: str) -> str | None:
 
 
 class _PamU2fMetadata:
-    """Root ownership and mode of a managed file (shared private fact)."""
+    """Root ownership and mode of a managed file (shared private fact).
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_PamU2fMetadata, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    ``tuple[int, str, str]`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     @classmethod
     def command(cls, path: str) -> str:
@@ -299,6 +404,10 @@ class _PamU2fMetadata:
 class PamU2fConfig:
     """The active ``name = value`` settings in pam_u2f.conf.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(PamU2fConfig, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -307,20 +416,23 @@ class PamU2fConfig:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads. ``parse`` works by matching
+          rows with ``_CONFIG_RE``.
     """
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
-        """Parse active assignments, ignoring comments and malformed lines."""
+        """Parse active assignments, ignoring comments and malformed lines.
+
+        """
         settings: dict[str, str] = {}
         for line in output:
             match = _CONFIG_RE.match(line.strip())
@@ -344,6 +456,10 @@ class PamU2fConfig:
 class PamU2fMappings:
     """Centralized U2F credential lines grouped by username.
 
+    Pass ``authfile`` to ``process`` (``ctx.facts.get(PamU2fMappings, <authfile>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -352,20 +468,22 @@ class PamU2fMappings:
 
     **Returns:**
 
-    ```python
-    dict[str, list[str]]
-    ```
+    ``dict[str, list[str]]``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, list[str]]:
-        """Group complete mapping lines, ignoring comments and malformed rows."""
+        """Group complete mapping lines, ignoring comments and malformed rows.
+
+        """
         mappings: dict[str, list[str]] = {}
         for raw in output:
             line = raw.strip()
@@ -393,6 +511,11 @@ class PamU2fMappings:
 class PamServiceU2fRule:
     """Whether a PAM service has an active pam_u2f.so rule.
 
+    Pass ``service`` (``str``), default ``'sudo'`` and ``pam_dir`` (``str``), default ``'/etc/pam.d'`` to
+      ``process``.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -401,20 +524,22 @@ class PamServiceU2fRule:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """Detect the module token only on active, non-comment PAM lines."""
+        """Detect the module token only on active, non-comment PAM lines.
+
+        """
         for raw in output:
             line = raw.strip()
             if not line or line.startswith("#"):
@@ -448,7 +573,12 @@ class PamServiceU2fRule:
 
 @dataclass(frozen=True)
 class PamU2fInstallCommand(Command):
-    """Install pam-u2f with the target's apt-get, dnf or apk package manager."""
+    """Install pam-u2f with the target's apt-get, dnf or apk package manager.
+
+    Yielded by [`install_pam_u2f`][reemote.modules.pam_u2f.pam_u2f.install_pam_u2f] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+    """
 
     def shell(self) -> str:
         # Self-wrap the package-manager dispatch in ``sh -c`` so the elevated
@@ -471,7 +601,12 @@ class PamU2fInstallCommand(Command):
 
 @dataclass(frozen=True)
 class PamU2fFileUploadCommand(TransferCommand):
-    """Spool managed text without putting credentials or configuration in logs."""
+    """Spool managed text without putting credentials or configuration in logs.
+
+    Yielded by [`configure_pam_u2f`][reemote.modules.pam_u2f.pam_u2f.configure_pam_u2f] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``, ``label``.
+    """
 
     content: str
     dest: str
@@ -489,7 +624,14 @@ class PamU2fFileUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class PamU2fFileInstallCommand(Command):
-    """Install a spooled file as root:root with an explicit restrictive mode."""
+    """Install a spooled file as root:root with an explicit restrictive mode.
+
+    Yielded by [`configure_pam_u2f`][reemote.modules.pam_u2f.pam_u2f.configure_pam_u2f] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``mode``.
+    """
 
     spool: str
     dest: str
@@ -510,7 +652,14 @@ class PamU2fFileInstallCommand(Command):
 
 @dataclass(frozen=True)
 class PamU2fFilePermissionsCommand(Command):
-    """Repair ownership and mode without rewriting matching file content."""
+    """Repair ownership and mode without rewriting matching file content.
+
+    Yielded by [`configure_pam_u2f`][reemote.modules.pam_u2f.pam_u2f.configure_pam_u2f] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``, ``mode``.
+    """
 
     dest: str
     mode: int
@@ -531,21 +680,33 @@ async def install_pam_u2f(
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The distro package installation command when pam_u2f is absent.
+    **Commands yielded:**
 
-    **Raises:**
+    The distro package installation command when pam_u2f is absent.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``PamU2fInstallCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, pam_u2f
 
         yield op(pam_u2f.install_pam_u2f, name="Install pam-u2f", sudo=True)
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`PamU2fInstalled`][reemote.modules.pam_u2f.pam_u2f.PamU2fInstalled].
+        ``ctx.reason`` explains no-op or change decisions (for example ``pam_u2f module is not installed``; ``pam_u2f module is already installed``), and
+          ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``PamU2fInstallCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
@@ -574,22 +735,19 @@ async def configure_pam_u2f(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        settings (tuple[tuple[str, str], ...]): Hashable ``(name, value)`` pairs.
-            The configuration is replaced with exactly these active settings.
-        path (str, optional): Configuration file path. Defaults to
-            "/etc/security/pam_u2f.conf".
+        settings (tuple[tuple[str, str], ...]): Hashable ``(name, value)`` pairs. The
+            configuration is replaced with exactly these active settings.
+        path (str, optional): Configuration file path. Defaults to _CONFIG_PATH.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated pam_u2f configuration spool-and-install commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated pam_u2f configuration spool-and-install commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PamU2fFileUploadCommand``, ``PamU2fFileInstallCommand``, ``PamU2fFilePermissionsCommand``.
 
     Examples:
+
         ```python
         from reemote import op, pam_u2f
 
@@ -600,6 +758,17 @@ async def configure_pam_u2f(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Early-return gates skip yielding when ``current == content`` or ``metadata == (420, 'root', 'root')`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``pam_u2f.conf content and permissions are already correct``; ``pam_u2f.conf content matches; repairing root ownership or mode``;
+          ``pam_u2f.conf content differs, will reinstall``), and ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``PamU2fFileUploadCommand`` then ``PamU2fFileInstallCommand`` then ``PamU2fFilePermissionsCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
@@ -643,20 +812,21 @@ async def sync_u2f_mappings(
         user_mappings (tuple[tuple[str, tuple[str, ...]], ...]): Hashable users
             mapped to tuples of credential entries, without username prefixes.
         authfile (str, optional): Central credential file path. Defaults to
-            "/etc/u2f_mappings".
-        mode (str, optional): Octal file mode, 0600 or 0440. Defaults to "0600".
+            _MAPPINGS_PATH.
+        mode (str, optional): Octal file mode, 0600 or 0440. Defaults to '0600'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated credential spool-and-install commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated credential spool-and-install commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PamU2fFileUploadCommand``, ``PamU2fFileInstallCommand``, ``PamU2fFilePermissionsCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, pam_u2f
 
@@ -667,6 +837,17 @@ async def sync_u2f_mappings(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Early-return gates skip yielding when ``current == content`` or ``metadata == (permissions, 'root', 'root')`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``U2F mappings content and permissions are already correct``; ``U2F mappings content matches; repairing root ownership or mode``;
+          ``U2F mappings differ, will reinstall``), and ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``PamU2fFileUploadCommand`` then ``PamU2fFileInstallCommand`` then ``PamU2fFilePermissionsCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
@@ -709,24 +890,25 @@ async def enable_pam_u2f_service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        service (str, optional): PAM service filename under /etc/pam.d. Defaults
-            to "sudo".
-        rule (str, optional): Complete active PAM rule to append. Defaults to
-            "auth required pam_u2f.so authfile=/etc/u2f_mappings cue".
+        service (str, optional): PAM service filename under /etc/pam.d. Defaults to
+            'sudo'.
+        rule (str, optional): Complete active PAM rule to append. Defaults to 'auth
+            required pam_u2f.so authfile=/etc/u2f_mappings cue'.
         pam_dir (str, optional): PAM configuration directory. Defaults to
-            "/etc/pam.d".
+            '/etc/pam.d'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated PAM service spool-and-install commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated PAM service spool-and-install commands.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``PamU2fFileUploadCommand``, ``PamU2fFileInstallCommand``, ``PamU2fFilePermissionsCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
 
     Examples:
+
         ```python
         from reemote import op, pam_u2f
 
@@ -738,6 +920,15 @@ async def enable_pam_u2f_service(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Early-return gates skip yielding when ``PamServiceU2fRule.parse(current.splitlines())`` or ``metadata == (420, 'root', 'root')`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``PamU2fFileUploadCommand`` then ``PamU2fFileInstallCommand`` then ``PamU2fFilePermissionsCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.

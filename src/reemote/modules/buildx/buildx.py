@@ -18,7 +18,7 @@ from ...hosts import CommandNotFoundError, Host
 
 
 class BuildxBuilder(TypedDict):
-    """One Buildx builder instance reported by `BuildxBuilders`.
+    """One Buildx builder instance reported by [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders].
 
     The mapping key in the fact's result is the builder name with any trailing
     ``*`` selection marker removed; ``is_default`` records that marker.
@@ -52,7 +52,7 @@ class BuildxBuilder(TypedDict):
 
 
 class BuildxDiskUsageInfo(TypedDict):
-    """Cache size summary returned by `BuildxDiskUsage`.
+    """Cache size summary returned by [`BuildxDiskUsage`][reemote.modules.buildx.buildx.BuildxDiskUsage].
 
     Values are Buildx's own human-readable size strings with units preserved
     verbatim (for example ``"512MB"`` or ``"5.12GB"``), never converted to bytes.
@@ -360,7 +360,7 @@ class BuildxBuilders(_BuildxFact):
     """All Docker Buildx builders and their aggregated node details.
 
     Returns a ``dict`` mapping each builder name (without Buildx's trailing
-    ``*``) to a ``BuildxBuilder`` entry. Both current and legacy
+    ``*``) to a [`BuildxBuilder`][reemote.modules.buildx.buildx.BuildxBuilder] entry. Both current and legacy
     ``docker buildx ls`` table headings parse, and indented node rows are
     folded into their parent builder. Pass ``sudo=True``, ``su=True`` or
     ``doas=True`` to ``process`` (e.g. ``ctx.facts.get(BuildxBuilders, sudo=True)``)
@@ -379,8 +379,7 @@ class BuildxBuilders(_BuildxFact):
 
     **Returns:**
 
-    ``dict[str, BuildxBuilder]`` (entries typed by
-    [`BuildxBuilder`][reemote.modules.buildx.buildx.BuildxBuilder])
+    `dict[str, `[BuildxBuilder][reemote.modules.buildx.buildx.BuildxBuilder]`]`
 
     Raises:
         CommandNotFoundError: Unelevated ``docker`` exited 127 (missing binary).
@@ -426,7 +425,7 @@ class BuildxActiveBuilder(_BuildxFact):
     per Docker identity: rootful (elevated with ``sudo=True``, ``su=True`` or
     ``doas=True``) and rootless (unelevated) identities maintain separate
     Buildx selections, so pass the same flags you pass to the build. Like
-    `BuildxBuilders`, unelevated non-zero exits other than 127 yield empty
+    [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders], unelevated non-zero exits other than 127 yield empty
     stdout and read as `None`.
 
     **Commands:**
@@ -496,7 +495,7 @@ class BuildxDiskUsage(_BuildxFact):
     rows read as ``""`` in every field. Pass ``sudo=True``, ``su=True`` or
     ``doas=True`` to ``process`` to read a rootful builder's cache. Unelevated
     non-zero exits other than 127 are tolerated as empty output and return the
-    all-``""`` dict. This fact is read-only; use `buildx.prune` to reclaim
+    all-``""`` dict. This fact is read-only; use [`buildx.prune`][reemote.modules.buildx.buildx.prune] to reclaim
     cache space.
 
     **Commands:**
@@ -577,7 +576,7 @@ def _tuple_option(value: str | tuple[str, ...] | None) -> tuple[str, ...]:
 class BuildxBuilderCommand(Command):
     """A frozen shell descriptor for one ``docker buildx`` builder lifecycle command.
 
-    Yielded by `buildx.builder` for all four ``action`` values and by `buildx.use`
+    Yielded by [`buildx.builder`][reemote.modules.buildx.buildx.builder] for all four ``action`` values and by [`buildx.use`][reemote.modules.buildx.buildx.use]
     for ``action="use"``. The driver runs the ``shell()`` string via
     ``Host.run_shell`` (or ``Host.run_shell_privileged`` when the request
     carries ``sudo``/``su``/``doas``), failing fast with ``CommandError`` on a
@@ -635,7 +634,7 @@ class BuildxBuilderCommand(Command):
 class BuildxPruneCommand(Command):
     """A frozen shell descriptor for one non-interactive ``docker buildx prune``.
 
-    Yielded by `buildx.prune` and run by the driver like other shell commands.
+    Yielded by [`buildx.prune`][reemote.modules.buildx.buildx.prune] and run by the driver like other shell commands.
     ``--force`` is always appended so Buildx never prompts on stdin; a failed
     prune exits non-zero and raises ``CommandError`` during apply.
 
@@ -673,9 +672,9 @@ class BuildxPruneCommand(Command):
 class BuildxBuildCommand(Command):
     """A frozen shell descriptor for one ``docker buildx build`` invocation.
 
-    Yielded by `buildx.build` with fields already normalized to tuples. The
+    Yielded by [`buildx.build`][reemote.modules.buildx.buildx.build] with fields already normalized to tuples. The
     descriptor itself performs no idempotence check — skipping or running is
-    decided by `buildx.build` before this object is yielded.
+    decided by [`buildx.build`][reemote.modules.buildx.buildx.build] before this object is yielded.
 
     Note: Implementation details
         ``shell()`` renders ``build_cmd`` verbatim as the command prefix (so a
@@ -761,7 +760,7 @@ async def builder(
 ) -> AsyncGenerator[Command]:
     """Reconcile a Docker Buildx builder: create, recreate, remove, bootstrap or select.
 
-    Idempotent against `BuildxBuilders` read under the request's identity.
+    Idempotent against [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders] read under the request's identity.
     With ``present=True`` it creates a missing builder, removes and recreates an
     existing one on ``driver`` or non-empty ``platforms`` drift (or when
     ``force=True``), bootstraps an existing non-running builder when
@@ -823,18 +822,18 @@ async def builder(
     Raises:
         OperationError: When ``builder`` is an empty string, raised while
             materializing the operation before any fact read.
-        CommandNotFoundError: From the `BuildxBuilders` fact read when an
+        CommandNotFoundError: From the [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders] fact read when an
             unelevated ``docker`` binary is missing (exit 127).
-        CommandError: From an elevated `BuildxBuilders` fact read that exits
+        CommandError: From an elevated [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders] fact read that exits
             non-zero (fails fast under privileged transport).
         PrivilegeError: When escalation credentials or permissions are rejected.
         HostConnectionError: When the SSH connection fails during a fact read.
 
     Note: Implementation details
-        Validation, the ``BuildxBuilders`` read and all ``ctx.changed`` /
+        Validation, the [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders] read and all ``ctx.changed`` /
         ``ctx.reason`` assignments run inside the generator body on first
-        iteration. ``active`` is derived from the same ``BuildxBuilders``
-        mapping's ``is_default`` flag rather than a second `BuildxActiveBuilder`
+        iteration. ``active`` is derived from the same [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders]
+        mapping's ``is_default`` flag rather than a second [`BuildxActiveBuilder`][reemote.modules.buildx.buildx.BuildxActiveBuilder]
         read, so the selection check costs no extra shell call and uses the
         same snapshot as drift detection. ``inspect_existing`` requires
         ``current is not None``, no ``recreate``, ``bootstrap=True`` and
@@ -927,11 +926,11 @@ async def use(
 ) -> AsyncGenerator[Command]:
     """Select a Docker Buildx builder only when it is not already active.
 
-    Idempotent against `BuildxActiveBuilder`. Reads only the active builder
+    Idempotent against [`BuildxActiveBuilder`][reemote.modules.buildx.buildx.BuildxActiveBuilder]. Reads only the active builder
     name, not the full builder table, and does not check that ``builder``
     exists — a nonexistent builder name still yields ``docker buildx use`` and
     fails at apply time with ``CommandError``. To create and select in one
-    idempotent step, use `buildx.builder` instead. Selection is per Docker
+    idempotent step, use [`buildx.builder`][reemote.modules.buildx.buildx.builder] instead. Selection is per Docker
     identity: pass ``sudo=True``, ``su=True`` or ``doas=True`` to ``op()`` for
     rootful Docker or omit them for rootless Docker.
 
@@ -954,16 +953,16 @@ async def use(
     Raises:
         OperationError: When ``builder`` is an empty string, raised while
             materializing the operation before the fact read.
-        CommandNotFoundError: From the `BuildxActiveBuilder` read on an
+        CommandNotFoundError: From the [`BuildxActiveBuilder`][reemote.modules.buildx.buildx.BuildxActiveBuilder] read on an
             unelevated exit 127 (missing ``docker`` binary).
-        CommandError: From an elevated `BuildxActiveBuilder` read exiting
+        CommandError: From an elevated [`BuildxActiveBuilder`][reemote.modules.buildx.buildx.BuildxActiveBuilder] read exiting
             non-zero, or from the ``docker buildx use`` command itself at apply
             time (for example an unknown builder name).
         PrivilegeError: When escalation credentials or permissions are rejected.
         HostConnectionError: When the SSH connection fails during a fact read.
 
     Note: Implementation details
-        ``use`` compares ``active == builder`` from ``BuildxActiveBuilder``
+        ``use`` compares ``active == builder`` from [`BuildxActiveBuilder`][reemote.modules.buildx.buildx.BuildxActiveBuilder]
         fetched via ``ctx.facts.get(..., sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)``.
         On a match it sets ``ctx.reason`` and returns early without assigning
         ``ctx.changed`` (``OpContext.changed`` defaults to ``False``); otherwise
@@ -995,9 +994,9 @@ async def prune(
 
     Deliberately **stateless**: reads no facts, sets ``ctx.changed = True`` and
     yields one prune command on every run. To prune only above a cache-size
-    threshold, read `BuildxDiskUsage` first and guard this request with a
+    threshold, read [`BuildxDiskUsage`][reemote.modules.buildx.buildx.BuildxDiskUsage] first and guard this request with a
     ``when`` condition or Python branch. Because pruning removes build cache
-    records it changes the next `BuildxDiskUsage` read without being idempotent
+    records it changes the next [`BuildxDiskUsage`][reemote.modules.buildx.buildx.BuildxDiskUsage] read without being idempotent
     itself.
 
     Pass ``sudo=True``, ``su=True`` or ``doas=True`` to ``op()`` when pruning a

@@ -3,12 +3,6 @@
 
 # The ``firewalld`` module: facts and operations in one source.
 #
-# Every fact and operation here is a reemote original answering the
-# comprehensive-firewalld proposal: full control over and visibility of
-# the firewalld daemon
-# through its ``firewall-cmd`` CLI (the shell-only fact pattern -- no
-# D-Bus dependency).
-#
 # Fact side: ``FirewalldStatus`` (running flag and daemon version),
 # ``FirewalldDefaultZone`` (the zone unbound connections land in),
 # ``FirewalldZones`` (every zone's complete configuration -- target,
@@ -26,28 +20,23 @@
 # runtime-only switches) and ``_FirewalldServiceDefinition`` (the
 # permanent-only ``service`` operation's single-definition read).
 #
-# Privilege note: ``firewall-cmd`` queries need root or a polkit
-# authorization on most deployments. Every fact read is two-tier
-# (the files.FileContents/mysql precedent): an in-shell probe (the
-# bare command, then the passwordless ``sudo -n`` retry -- never
-# prompts, creates no askpass file, safe under the across-host
-# fan-out) whose failures are classified, not masked, and an elevated
-# re-read through the privilege layer when the probe was denied. The
-# elevated tier uses the host's own escalation tool
-# (``Host.privilege_method``: an explicit inventory ``privilege.method``,
-# else a sudo -> doas -> su probe), so a target shipping no sudo still
-# converges; a host with no usable tool at all reads the fact as the
-# empty state an unseeded host answers rather than aborting the run
-# (issue #78). The contract: full data for a root login, a NOPASSWD
-# sudoers rule or an elevation-configured host; a stopped daemon and a
-# genuinely empty listing are real state, never elevation triggers; a
-# missing ``firewall-cmd`` raises ``CommandNotFoundError``; and a
-# refusal at the elevated tier propagates
-# (``PrivilegeError``/``CommandError``) rather than silently reading
-# empty. The operations below flag their
-# commands ``sudo=True`` at the ``op()`` call site; their fact reads
-# ride the same two tiers, so idempotence reporting works on a
-# password-sudo fleet.
+# Privilege note: ``firewall-cmd`` queries need root or a polkit authorization on most
+# deployments. Every fact read is two-tier (the files.FileContents/mysql precedent): an
+# in-shell probe (the bare command, then the passwordless ``sudo -n`` retry -- never
+# prompts, creates no askpass file, safe under the across-host fan-out) whose failures
+# are classified, not masked, and an elevated re-read through the privilege layer when
+# the probe was denied. The elevated tier uses the host's own escalation tool
+# (``Host.privilege_method``: an explicit inventory ``privilege.method``, else a sudo ->
+# doas -> su probe), so a target shipping no sudo still converges; a host with no usable
+# tool at all reads the fact as the empty state an unseeded host answers rather than
+# aborting the run (). The contract: full data for a root login, a NOPASSWD sudoers rule
+# or an elevation-configured host; a stopped daemon and a genuinely empty listing are
+# real state, never elevation triggers; a missing ``firewall-cmd`` raises
+# ``CommandNotFoundError``; and a refusal at the elevated tier propagates
+# (``PrivilegeError``/``CommandError``) rather than silently reading empty. The
+# operations below flag their commands ``sudo=True`` at the ``op()`` call site; their
+# fact reads ride the same two tiers, so idempotence reporting works on a password-sudo
+# fleet.
 #
 # Operation side: firewalld keeps TWO configurations -- runtime (live,
 # lost on reload/reboot) and permanent (on disk, applied by reload).
@@ -94,7 +83,6 @@
 # facts, set ``ctx.changed``/``ctx.reason``, and yield command
 # descriptors; they never touch the host directly.
 
-
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -111,11 +99,10 @@ from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 class _ReadDenied:
     """Sentinel type: a root read the login user could not make.
 
-    Answered both by a refusal (the login user and the in-shell
-    ``sudo -n`` retry were denied) and by an escalation tier with no
-    usable tool at all -- in both cases the state is not observable
-    from where the fact stands, and the caller decides what that reads
-    as.
+    Answered both by a refusal (the login user and the in-shell ``sudo -n`` retry were
+      denied) and by an escalation tier with no usable tool at all -- in both cases the
+      state is not observable from where the fact stands, and the caller decides what
+      that reads as.
     """
 
 
@@ -161,14 +148,15 @@ _PROBE_TOOL_MISSING = (
 def _root_read_shell(command: str) -> str:
     """Wrap a root-read command with the passwordless ``sudo -n`` retry.
 
-    The cheap probe tier (the iptables precedent, failure-masking
-    removed): try the command as the login user, retry through
-    ``sudo -n``, and let the nonzero exit and its stderr reach
-    ``_root_read`` for classification -- only the ``firewall-cmd``
-    shells below additionally gate legitimate nonzero answers in
-    (``_failure_gate``). A host with no ``sudo`` at all fails this tier
-    with exit 127, which ``_root_read`` reads as a denial so the
-    elevated tier can pick the host's own tool.
+    The cheap probe tier (the iptables precedent, failure-masking removed): try the
+      command as the login user, retry through ``sudo -n``, and let the nonzero exit and its
+      stderr reach ``_root_read`` for classification -- only the ``firewall-cmd`` shells below
+      additionally gate legitimate nonzero answers in (``_failure_gate``). A host with no ``sudo``
+      at all fails this tier with exit 127, which ``_root_read`` reads as a denial so the
+      elevated tier can pick the host's own tool.
+
+    Args:
+        command (str): The ``command`` parameter.
     """
     return f"{command} || {_PROBE_TOOL} -n {command}"
 
@@ -176,9 +164,12 @@ def _root_read_shell(command: str) -> str:
 def _drop_probe_tool_noise(text: str) -> str:
     """The lowercased failure text with the probe tool's own complaint removed.
 
-    Returned unchanged when the tool did not complain, so a caller tells
-    "the retry tier could not run at all" from "the target binary is
-    missing" by comparing the two.
+    Returned unchanged when the tool did not complain, so a caller tells "the retry
+      tier could not run at all" from "the target binary is missing" by comparing the
+      two.
+
+    Args:
+        text (str): The ``text`` parameter.
     """
     kept = [
         line
@@ -191,17 +182,23 @@ def _drop_probe_tool_noise(text: str) -> str:
 async def _root_read(host: Host, command: str) -> str | _ReadDenied:
     """Run the probe tier and classify its outcome.
 
-    A zero exit is the answer whatever it prints (a stopped daemon's
-    wrappers gate their own nonzero answers to 0). On a nonzero
-    exit: a missing binary raises ``CommandNotFoundError`` (the
-    swallowed 127 this replaces), ``not running`` is real state read
-    as the (empty) stdout, a denial marker returns the ``_DENIED``
-    sentinel so the caller re-reads elevated, and anything else keeps
-    the old ``|| true`` tolerance -- the answer plus stderr on a
-    zero-exiting wrapper. A host shipping no ``sudo`` makes the retry
-    tier itself fail with 127; that is a missing *escalation tool*, not
-    a missing target binary, so it also reads as ``_DENIED`` and the
-    elevated re-read picks the host's own tool (issue #78).
+    A zero exit is the answer whatever it prints (a stopped daemon's wrappers gate
+      their own nonzero answers to 0). On a nonzero exit: a missing binary raises
+      ``CommandNotFoundError`` (the swallowed 127 this replaces), ``not running`` is real state read as the
+      (empty) stdout, a denial marker returns the ``_DENIED`` sentinel so the caller
+      re-reads elevated, and anything else keeps the old ``|| true`` tolerance -- the answer
+      plus stderr on a zero-exiting wrapper. A host shipping no ``sudo`` makes the retry
+      tier itself fail with 127; that is a missing *escalation tool*, not a missing
+      target binary, so it also reads as ``_DENIED`` and the elevated re-read picks the
+      host's own tool.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
     """
     shell = _root_read_shell(command)
     result = await host.run_shell_result(shell)
@@ -230,17 +227,23 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
 def _seam_denied(host: Host, privileged: bool) -> bool:
     """Whether the simulated host should answer the denial sentinel.
 
-    SimulatedHost's ``firewall_reads_denied`` field models a login
-    that can read neither the firewall state nor through passwordless
-    ``sudo -n``; it is honored only on the unprivileged tier, so the
-    elevated re-read falls back to the seam state and proceeds
-    offline.
+    SimulatedHost's ``firewall_reads_denied`` field models a login that can read neither the firewall
+      state nor through passwordless ``sudo -n``; it is honored only on the unprivileged
+      tier, so the elevated re-read falls back to the seam state and proceeds offline.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        privileged (bool): The ``privileged`` parameter.
     """
     return not privileged and bool(getattr(host, "firewall_reads_denied", False))
 
 
 def _permanent_flag(permanent: bool) -> str:
-    """The ``--permanent `` infix (with trailing space) or the empty string."""
+    """The ``--permanent`` infix (with trailing space) or the empty string.
+
+    Args:
+        permanent (bool): The ``permanent`` parameter.
+    """
     return "--permanent " if permanent else ""
 
 
@@ -252,17 +255,18 @@ _DENIED_CASE = "|".join(f'*"{marker}"*' for marker in _DENIAL_MARKERS)
 def _failure_gate(capture: str) -> str:
     """The POSIX-sh fragment classifying one failed ``firewall-cmd`` call.
 
-    ``firewall-cmd`` exits nonzero for several legitimate answers -- a
-    stopped daemon (``--state``, exit 1) and a negative query
-    (``--query-...``, exit 1) -- as well as for refusals, so a wrapper
-    cannot treat every nonzero exit as an elevation trigger. The gate
-    re-runs ``capture`` capturing combined output, echoes it to stderr
-    where ``_root_read`` can see it, and exits: 127 for a missing
-    binary, 0 for a stopped daemon or any other unclassifiable failure
-    (the old ``|| true`` tolerance -- e.g. a pre-0.9 daemon's unknown
-    ``--get-policies``), 1 for a denial marker so the ``sudo -n``
-    retry and the elevated re-read fire. Every case branch exits, so
-    the gate doubles as the failure terminator of its wrapper.
+    ``firewall-cmd`` exits nonzero for several legitimate answers -- a stopped daemon (``--state``,
+      exit 1) and a negative query (``--query-...``, exit 1) -- as well as for refusals, so a
+      wrapper cannot treat every nonzero exit as an elevation trigger. The gate re-runs
+      ``capture`` capturing combined output, echoes it to stderr where ``_root_read`` can see it,
+      and exits: 127 for a missing binary, 0 for a stopped daemon or any other
+      unclassifiable failure (the old ``|| true`` tolerance -- e.g. a pre-0.9 daemon's
+      unknown ``--get-policies``), 1 for a denial marker so the ``sudo -n`` retry and the elevated
+      re-read fire. Every case branch exits, so the gate doubles as the failure
+      terminator of its wrapper.
+
+    Args:
+        capture (str): The ``capture`` parameter.
     """
     return (
         f'err=$({capture} 2>&1); echo "$err" >&2; '
@@ -307,10 +311,12 @@ _XML_ENTITIES = (
 def _xml_unescape(text: str) -> str:
     """Reverse the predefined XML entities in a definition's display text.
 
-    firewalld stores ``--set-short``/``--set-description`` XML-escaped in the
-    definition file, so the raw ``sed`` grab is not what the operation
-    compares a plain desired string against; unescaping keeps both the record
-    and the comparison faithful to what was written.
+    firewalld stores ``--set-short``/``--set-description`` XML-escaped in the definition file, so the raw
+      ``sed`` grab is not what the operation compares a plain desired string against;
+      unescaping keeps both the record and the comparison faithful to what was written.
+
+    Args:
+        text (str): The ``text`` parameter.
     """
     for entity, char in _XML_ENTITIES:
         text = text.replace(entity, char)
@@ -320,15 +326,17 @@ def _xml_unescape(text: str) -> str:
 def _definition_text_emit(kind: str, var: str) -> str:
     """POSIX-sh echoing one definition's XML display text.
 
-    ``kind`` is the firewalld subdirectory (``services``/``zones``) and
-    ``var`` the bare shell variable holding the object name (``s`` in the
-    service loop, ``z`` in the zone loop). ``f`` points at the
-    ``/etc/firewalld`` shadow of the ``/usr/lib/firewalld`` built-in; when
-    neither file exists the fragment is a no-op (the record keeps the CLI's
-    ``""``). The two ``sed`` grabs echo the ``<short>``/``<description>``
-    element bodies as indented ``short:``/``description:`` lines the record
-    parsers already read -- single-line elements, exactly as firewalld writes
-    them (its own ``--set-*`` refuses a newline).
+    ``kind`` is the firewalld subdirectory (``services``/``zones``) and ``var`` the bare shell
+      variable holding the object name (``s`` in the service loop, ``z`` in the zone
+      loop). ``f`` points at the ``/etc/firewalld`` shadow of the ``/usr/lib/firewalld`` built-in; when neither
+      file exists the fragment is a no-op (the record keeps the CLI's ``""``). The two
+      ``sed`` grabs echo the ``<short>``/``<description>`` element bodies as indented
+      ``short:``/``description:`` lines the record parsers already read -- single-line elements,
+      exactly as firewalld writes them (its own ``--set-*`` refuses a newline).
+
+    Args:
+        kind (str): The ``kind`` parameter.
+        var (str): The ``var`` parameter.
     """
     return (
         f'f=/etc/firewalld/{kind}/"${var}.xml"; '
@@ -345,17 +353,17 @@ def _definition_text_emit(kind: str, var: str) -> str:
 def _zones_composite_command(permanent: bool | str = False) -> str:
     """The shell gathering every zone block AND its definition-XML text.
 
-    ``--list-all-zones`` gives the blocks -- the ``(active)`` marker, target
-    and member lists -- but never the display text (issue #116), so the same
-    round-trip loops ``--get-zones`` and appends each zone's XML
-    ``<short>``/``<description>`` as a ``ztext: <name>`` block the parse
-    overlays onto the matching record. The WHOLE composite is the privileged
-    read (the ``_info_listing_command`` pattern): the listing failure rides
-    ``_failure_gate`` so a stopped daemon reads ``{}`` and a denial escalates
-    the tier, and a running daemon always answers ``--get-zones`` so the text
-    loop needs no gate of its own. ``permanent`` selects the configuration
-    scope; a string is used verbatim as the option infix (the
-    ``"<permanent>"`` documentation template).
+    ``--list-all-zones`` gives the blocks -- the ``(active)`` marker, target and member lists -- but
+      never the display text, so the same round-trip loops ``--get-zones`` and appends each
+      zone's XML ``<short>``/``<description>`` as a ``ztext: <name>`` block the parse overlays onto the matching
+      record. The WHOLE composite is the privileged read (the ``_info_listing_command`` pattern): the
+      listing failure rides ``_failure_gate`` so a stopped daemon reads ``{}`` and a denial
+      escalates the tier, and a running daemon always answers ``--get-zones`` so the text loop
+      needs no gate of its own. ``permanent`` selects the configuration scope; a string is
+      used verbatim as the option infix (the ``"<permanent>"`` documentation template).
+
+    Args:
+        permanent (bool | str, optional): The ``permanent`` parameter. Defaults to False.
     """
     flag = permanent if isinstance(permanent, str) else _permanent_flag(permanent)
     list_command = f"firewall-cmd {flag}--list-all-zones"
@@ -372,10 +380,11 @@ def _zones_composite_command(permanent: bool | str = False) -> str:
 def _status_command() -> str:
     """The shell gathering the daemon state and version in one round-trip.
 
-    The ``state:``/``version:`` markers keep the two payloads apart
-    (the one-stdout multi-command pitfall) and print before any
-    gating, so a stopped daemon still reports its version; a nonzero
-    ``--state`` exit then rides ``_failure_gate``.
+    The ``state:``/``version:`` markers keep the two payloads apart (the one-stdout
+      multi-command pitfall) and print before any gating, so a stopped daemon still
+      reports its version; a nonzero ``--state`` exit then rides ``_failure_gate``.
+
+    Args:
     """
     gate = _failure_gate("firewall-cmd --state")
     inner = (
@@ -391,11 +400,13 @@ def _status_command() -> str:
 def _query_command(option: str) -> str:
     """The shell querying one yes/no runtime switch.
 
-    ``--query-...`` exits 1 for a legitimate ``no``, so the answer is
-    captured and only a nonzero exit rides ``_failure_gate``: the
-    ``no`` and not-running cases exit 0 (the parse reads False from
-    the gated output), a denial exits 1 to escalate the tier and a
-    missing binary exits 127.
+    ``--query-...`` exits 1 for a legitimate ``no``, so the answer is captured and only a
+      nonzero exit rides ``_failure_gate``: the ``no`` and not-running cases exit 0 (the parse
+      reads False from the gated output), a denial exits 1 to escalate the tier and a
+      missing binary exits 127.
+
+    Args:
+        option (str): The ``option`` parameter.
     """
     gate = _failure_gate(f"firewall-cmd {option}")
     inner = f'out=$(firewall-cmd {option} 2>&1) || {{ {gate}; }}; echo "$out"'
@@ -411,22 +422,25 @@ def _info_listing_command(
 ) -> str:
     """The shell enumerating definitions and printing each one's info block.
 
-    ``firewall-cmd`` has no whole-table detail verb for services, ipsets
-    or policies, so one POSIX-sh loop lists the names (``--get-...``)
-    and prints a ``<marker>: <name>`` separator plus the per-name
-    ``--info-...`` block for each. The WHOLE loop is the privileged
-    read: the probe and the elevated re-read wrap the ``sh -c``
-    composite, not the inner commands. A failed listing rides
-    ``_failure_gate`` -- a stopped daemon or an older daemon that does
-    not know the list option (policies before firewalld 0.9) exits 0
-    with no names printed and reads {}, a denial escalates the tier.
-    Per-name info failures stay tolerated (``|| true``): they cannot
-    happen when the listing itself was permitted. ``permanent``
-    selects the configuration scope; a string is used verbatim as the
-    option infix (the ``"<permanent>"`` documentation template).
-    ``text_kind`` (issue #116) is the definition subdirectory whose XML
-    display text the loop appends after each info block; ``None`` (the
-    ipset/policy listing) leaves the block as the CLI prints it.
+    ``firewall-cmd`` has no whole-table detail verb for services, ipsets or policies, so one
+      POSIX-sh loop lists the names (``--get-...``) and prints a ``<marker>: <name>`` separator plus the
+      per-name ``--info-...`` block for each. The WHOLE loop is the privileged read: the probe
+      and the elevated re-read wrap the ``sh -c`` composite, not the inner commands. A
+      failed listing rides ``_failure_gate`` -- a stopped daemon or an older daemon that does not
+      know the list option (policies before firewalld 0.9) exits 0 with no names printed
+      and reads {}, a denial escalates the tier. Per-name info failures stay tolerated
+      (``|| true``): they cannot happen when the listing itself was permitted. ``permanent``
+      selects the configuration scope; a string is used verbatim as the option infix
+      (the ``"<permanent>"`` documentation template). ``text_kind`` is the definition subdirectory
+      whose XML display text the loop appends after each info block; ``None`` (the
+      ipset/policy listing) leaves the block as the CLI prints it.
+
+    Args:
+        list_option (str): The ``list_option`` parameter.
+        info_option (str): The ``info_option`` parameter.
+        marker (str): The ``marker`` parameter.
+        permanent (bool | str, optional): The ``permanent`` parameter. Defaults to False.
+        text_kind (str | None, optional): The ``text_kind`` parameter. Defaults to None.
     """
     flag = permanent if isinstance(permanent, str) else _permanent_flag(permanent)
     list_command = f"firewall-cmd {flag}{list_option}"
@@ -443,14 +457,15 @@ def _info_listing_command(
 def _service_definition_command(service: str) -> str:
     """The shell printing one permanent service definition's info block.
 
-    The single-definition sibling of ``_info_listing_command``'s loop
-    (issue #115): one ``--info-service`` call instead of the whole
-    table. ``--info-service`` exits 101 for an absent definition
-    (``Error: INVALID_SERVICE: <name>``) -- a legitimate answer, not a
-    refusal -- so the capture rides ``_failure_gate`` exactly like
-    ``_query_command``: the absent service and a stopped daemon exit 0
-    with nothing on stdout (the parse reads None), a denial exits 1 to
-    escalate the tier, and a missing binary exits 127.
+    The single-definition sibling of ``_info_listing_command``'s loop: one ``--info-service`` call instead of
+      the whole table. ``--info-service`` exits 101 for an absent definition (``Error: INVALID_SERVICE: <name>``) -- a
+      legitimate answer, not a refusal -- so the capture rides ``_failure_gate`` exactly like
+      ``_query_command``: the absent service and a stopped daemon exit 0 with nothing on stdout
+      (the parse reads None), a denial exits 1 to escalate the tier, and a missing
+      binary exits 127.
+
+    Args:
+        service (str): The ``service`` parameter.
     """
     query = f"firewall-cmd --permanent --info-service={shlex.quote(service)}"
     gate = _failure_gate(query)
@@ -464,10 +479,13 @@ def _service_definition_command(service: str) -> str:
 def _info_blocks(output: Iterable[str], marker: str) -> dict[str, list[str]]:
     """Split an info listing into name -> stripped detail lines. Pure.
 
-    A ``<marker>: <name>`` line opens a block; the indented lines that
-    follow belong to it. The unindented name echo ``--info-...`` prints
-    as its first output line is skipped (the marker already carries the
-    name).
+    A ``<marker>: <name>`` line opens a block; the indented lines that follow belong to it. The
+      unindented name echo ``--info-...`` prints as its first output line is skipped (the
+      marker already carries the name).
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+        marker (str): The ``marker`` parameter.
     """
     prefix = f"{marker}: "
     blocks: dict[str, list[str]] = {}
@@ -484,11 +502,13 @@ def _info_blocks(output: Iterable[str], marker: str) -> dict[str, list[str]]:
 def _keyed_fields(lines: Iterable[str]) -> dict[str, list[str]]:
     """Parse ``key: value`` detail lines into key -> value tokens. Pure.
 
-    Values split on whitespace (firewall-cmd prints lists space-
-    separated); a line without a colon is ignored, except that ``rule``
-    lines following the ``rich rules:`` key collect whole into that
-    key's list -- rich rules are one indented line each and may carry
-    colons of their own.
+    Values split on whitespace (firewall-cmd prints lists space-separated); a line
+      without a colon is ignored, except that ``rule`` lines following the ``rich rules:`` key
+      collect whole into that key's list -- rich rules are one indented line each and
+      may carry colons of their own.
+
+    Args:
+        lines (Iterable[str]): The ``lines`` parameter.
     """
     fields: dict[str, list[str]] = {}
     key: str | None = None
@@ -510,16 +530,22 @@ def _keyed_fields(lines: Iterable[str]) -> dict[str, list[str]]:
 
 
 def _yes(tokens: list[str]) -> bool:
-    """firewall-cmd prints booleans as ``yes``/``no``; absent reads False."""
+    """firewall-cmd prints booleans as ``yes``/``no``; absent reads False.
+
+    Args:
+        tokens (list[str]): The ``tokens`` parameter.
+    """
     return tokens[:1] == ["yes"]
 
 
 def _copy_record(record: dict) -> dict:
     """Copy one fact entry including its nested lists and dicts.
 
-    The seam returns copies so callers never mutate simulated state;
-    every entry field is a scalar, a list of strings or a flat dict of
-    strings, one level deep.
+    The seam returns copies so callers never mutate simulated state; every entry field
+      is a scalar, a list of strings or a flat dict of strings, one level deep.
+
+    Args:
+        record (dict): The ``record`` parameter.
     """
     return {
         key: list(value)
@@ -561,13 +587,26 @@ _ZONE_TARGETS = ("default", "ACCEPT", "DROP", "REJECT")
 
 
 class FirewalldStatusInfo(TypedDict):
-    """
+    """``FirewalldStatusInfo`` response fields.
+
+    Returned by [`FirewalldStatus`][reemote.modules.firewalld.firewalld.FirewalldStatus].
+
     Attributes:
-        running: Whether the daemon answered ``running`` to
-            ``firewall-cmd --state``; False for a stopped daemon. A
-            missing ``firewall-cmd`` raises ``CommandNotFoundError``.
-        version: The daemon release string (e.g. ``2.1.1``), ``""``
-            when ``firewall-cmd --version`` printed nothing.
+        running (bool): Whether the daemon answered ``running`` to ``firewall-cmd --state``; False for a
+            stopped daemon. A missing ``firewall-cmd`` raises ``CommandNotFoundError``.
+        version (str): The daemon release string (e.g. ``2.1.1``), ``""`` when
+            ``firewall-cmd --version`` printed nothing.
+
+    Note: Implementation details
+        The single record [`FirewalldStatus`][reemote.modules.firewalld.firewalld.FirewalldStatus] returns. Both fields are always present; a stopped
+          daemon is real state (``running`` False), while a missing binary raises -- the
+          module header's privilege contract.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The single record ``FirewalldStatus`` returns. Both fields are
@@ -590,16 +629,29 @@ class FirewalldStatus:
 
     **Returns:**
 
-    ```python
-    FirewalldStatusInfo
-    ```
+    [`FirewalldStatusInfo`][reemote.modules.firewalld.firewalld.FirewalldStatusInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Firewalld's capability fields (IPv4/IPv6/IPSet/bridge support) are D-Bus
+          properties with no firewall-cmd equivalent and are deliberately dropped -- the
+          version string is what capability gating needs. ``--state`` prints ``running`` or
+          ``not running`` and exits 1 for the stopped daemon -- real state, gated in-shell so it
+          never elevates; a denied read rides the passwordless ``sudo -n`` retry and then
+          the elevated re-read (the module header's privilege note), and a missing
+          ``firewall-cmd`` raises ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``firewalld_status`` field stores the whole record; an
+          unseeded host reads {"running": False, "version": ""}. The ``firewall_reads_denied`` field makes
+          the unprivileged tier answer the denial sentinel; the elevated re-read then
+          returns to the seam for the answer.
 
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the DaemonStatus/status proposal): one shell
@@ -630,7 +682,9 @@ class FirewalldStatus:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> FirewalldStatusInfo:
-        """Parse the marked state/version lines into the record. Pure."""
+        """Parse the marked state/version lines into the record. Pure.
+
+        """
         running = False
         version = ""
         for line in output:
@@ -694,15 +748,25 @@ class FirewalldDefaultZone:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        A read denied to the login user and by passwordless ``sudo -n`` re-reads elevated
+          (the module header's privilege note). The default zone is a single global
+          setting, identical at runtime and in the permanent configuration, so the fact
+          takes no permanent argument.
+        SimulatedHost seam note: the ``firewalld_default_zone`` field stores the zone name; an unseeded
+          host reads "". The ``firewall_reads_denied`` field makes the unprivileged tier answer the denial
+          sentinel; the elevated re-read then returns to the seam for the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the DefaultZone proposal): the first
@@ -732,7 +796,9 @@ class FirewalldDefaultZone:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str:
-        """Keep the first non-empty line, stripped. Pure and total."""
+        """Keep the first non-empty line, stripped. Pure and total.
+
+        """
         for line in output:
             if line.strip():
                 return line.strip()
@@ -781,33 +847,49 @@ class FirewalldDefaultZone:
 
 
 class FirewalldZone(TypedDict):
-    """
+    """``FirewalldZone`` response fields.
+
+    Returned by [`FirewalldZones`][reemote.modules.firewalld.firewalld.FirewalldZones].
+
     Attributes:
-        active: Whether the runtime listing marked the zone ``(active)``
-            (it has interfaces or sources bound); always False in a
-            permanent listing, which carries no activity marker.
-        target: The zone's default verdict (``default``, ``ACCEPT``,
-            ``DROP`` or ``REJECT``); ``default`` when unset.
-        short: The zone's short display name (from its definition XML,
-            which the CLI listing never prints), ``""`` when unset.
-        description: The zone's description text (from its definition
-            XML), ``""`` when unset.
-        icmp_block_inversion: Whether the icmp-blocks list is inverted
-            (block everything *except* the listed types).
-        interfaces: The interfaces bound to the zone.
-        sources: The source addresses/CIDRs/MACs/ipset references bound
+        active (bool): Whether the runtime listing marked the zone ``(active)`` (it has
+            interfaces or sources bound); always False in a permanent listing, which
+            carries no activity marker.
+        target (str): The zone's default verdict (``default``, ``ACCEPT``, ``DROP`` or
+            ``REJECT``); ``default`` when unset.
+        short (str): The zone's short display name (from its definition XML, which
+            the CLI listing never prints), ``""`` when unset.
+        description (str): The zone's description text (from its definition XML),
+            ``""`` when unset.
+        icmp_block_inversion (bool): Whether the icmp-blocks list is inverted (block
+            everything *except* the listed types).
+        interfaces (list[str]): The interfaces bound to the zone.
+        sources (list[str]): The source addresses/CIDRs/MACs/ipset references bound
             to the zone.
-        services: The service names enabled in the zone.
-        ports: The port openings (``80/tcp``, ``5000-5100/udp``).
-        protocols: The protocols allowed outright (``ah``, ``esp``, ...).
-        forward: Whether intra-zone forwarding is enabled.
-        masquerade: Whether source NAT (masquerading) is enabled.
-        forward_ports: The port-forwarding rules
-            (``port=80:proto=tcp:toport=8080:toaddr=10.0.0.5``).
-        source_ports: The source-port openings.
-        icmp_blocks: The blocked ICMP type names.
-        rich_rules: The rich-language rule strings, one per entry,
+        services (list[str]): The service names enabled in the zone.
+        ports (list[str]): The port openings (``80/tcp``, ``5000-5100/udp``).
+        protocols (list[str]): The protocols allowed outright (``ah``, ``esp``,
+            ...).
+        forward (bool): Whether intra-zone forwarding is enabled.
+        masquerade (bool): Whether source NAT (masquerading) is enabled.
+        forward_ports (list[str]): The port-forwarding rules (``port=80:proto=tcp:toport=8080:toaddr=10.0.0.5``).
+        source_ports (list[str]): The source-port openings.
+        icmp_blocks (list[str]): The blocked ICMP type names.
+        rich_rules (list[str]): The rich-language rule strings, one per entry,
             exactly as firewall-cmd prints them.
+
+    Note: Implementation details
+        One zone's complete configuration ([`FirewalldZones`][reemote.modules.firewalld.firewalld.FirewalldZones]' entry). Every field is always
+          present with an empty default, so a bare zone (a fresh --new-zone) reads as a
+          fully-shaped record. The ingress/egress priority keys newer daemons print are
+          ignored -- they order policy evaluation, not zone membership, and no operation
+          here manages them.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One zone's complete configuration (``FirewalldZones``' entry).
@@ -836,7 +918,12 @@ class FirewalldZone(TypedDict):
 
 
 def _zone_record(active: bool, fields: dict[str, list[str]]) -> FirewalldZone:
-    """Build one zone entry from parsed detail fields. Pure."""
+    """Build one zone entry from parsed detail fields. Pure.
+
+    Args:
+        active (bool): The ``active`` parameter.
+        fields (dict[str, list[str]]): The ``fields`` parameter.
+    """
     return FirewalldZone(
         active=active,
         target=" ".join(fields.get("target", [])) or "default",
@@ -858,25 +945,39 @@ def _zone_record(active: bool, fields: dict[str, list[str]]) -> FirewalldZone:
 
 
 class FirewalldZones:
-    r"""Every firewalld zone and its complete configuration.
+    """Every firewalld zone and its complete configuration.
+
+    Pass ``permanent`` to ``process`` (``ctx.facts.get(FirewalldZones, <permanent>)``).
 
     **Commands:**
 
     ```bash
-    sh -c 'out=$(firewall-cmd <permanent>--list-all-zones 2>&1) || { err=$(firewall-cmd <permanent>--list-all-zones 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; for z in $(firewall-cmd <permanent>--get-zones 2>/dev/null); do echo "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/zones/"$z.xml"; if [ -f "$f" ]; then v=$(sed -n '"'"'s:.*<short>\(.*\)</short>.*:\1:p'"'"' "$f"); echo "  short: $v"; v=$(sed -n '"'"'s:.*<description>\(.*\)</description>.*:\1:p'"'"' "$f"); echo "  description: $v"; fi; done'
+    sh -c 'out=$(firewall-cmd <permanent>--list-all-zones 2>&1) || { err=$(firewall-cmd <permanent>--list-all-zones 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; for z in $(firewall-cmd <permanent>--get-zones 2>/dev/null); do echo "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/zones/"$z.xml"; if [ -f "$f" ]; then v=$(sed -n '"'"'s:.*<short>\\(.*\\)</short>.*:\\1:p'"'"' "$f"); echo "  short: $v"; v=$(sed -n '"'"'s:.*<description>\\(.*\\)</description>.*:\\1:p'"'"' "$f"); echo "  description: $v"; fi; done'
     ```
 
     **Returns:**
 
-    ```python
-    dict[str, FirewalldZone]
-    ```
+    `dict[str, `[`FirewalldZone`][reemote.modules.firewalld.firewalld.FirewalldZone]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The ``permanent`` argument selects the configuration: False (the default) reads the
+        live runtime state, True reads the on-disk permanent state a reload would apply.
+        ``<permanent>`` in the command template is ``--permanent`` or empty. Rich rules
+        collect whole (one indented ``rule ...`` line each) into the ``rich_rules`` list.
+        SimulatedHost seam note: the ``firewalld_zones`` field stores the runtime name ->
+        record map and ``firewalld_permanent_zones`` the permanent one; an unseeded scope
+        reads {}. The ``firewall_reads_denied`` field makes the unprivileged tier answer
+        the denial sentinel; the elevated re-read then returns to the seam for the answer.
+        The whole composite is the privileged probe tier.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the Zones proposal): --list-all-zones prints
@@ -907,18 +1008,19 @@ class FirewalldZones:
 
     @classmethod
     def command(cls, permanent: bool = False) -> str:
-        """The two-tier probe shell for one configuration scope."""
+        """The two-tier probe shell for one configuration scope.
+
+        """
         return _root_read_shell(_zones_composite_command(permanent))
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FirewalldZone]:
         """Parse ``--list-all-zones`` blocks, overlaying ``ztext:`` text.
 
-        The unindented name lines open a block (a runtime listing tags
-        active zones with ``(active)``), the indented lines feed its
-        fields; the composite's trailing ``ztext: <name>`` sections
-        carry each zone's XML ``short``/``description``, which the CLI
-        never prints, and are overlaid onto the matching record.
+        The unindented name lines open a block (a runtime listing tags active zones with
+          ``(active)``), the indented lines feed its fields; the composite's trailing ``ztext: <name>``
+          sections carry each zone's XML ``short``/``description``, which the CLI never prints, and
+          are overlaid onto the matching record.
         """
         blocks: list[tuple[str, bool, list[str]]] = []
         text_blocks: dict[str, list[str]] = {}
@@ -1005,22 +1107,35 @@ class FirewalldZones:
 
 
 class FirewalldService(TypedDict):
-    """
+    """``FirewalldService`` response fields.
+
+    Returned by [`FirewalldServices`][reemote.modules.firewalld.firewalld.FirewalldServices].
+
     Attributes:
-        short: The service's short display name (e.g. ``WWW (HTTP)``,
-            from its definition XML, which ``--info-service`` never
-            prints), ``""`` when unset.
-        description: The service's description text (from its
-            definition XML), ``""`` when unset.
-        ports: The destination port openings the service bundles
+        short (str): The service's short display name (e.g. ``WWW (HTTP)``, from its
+            definition XML, which ``--info-service`` never prints), ``""`` when unset.
+        description (str): The service's description text (from its definition XML),
+            ``""`` when unset.
+        ports (list[str]): The destination port openings the service bundles
             (``80/tcp``).
-        source_ports: The source port openings the service bundles.
-        protocols: The protocols the service allows outright.
-        modules: The netfilter connection-tracking helper modules the
+        source_ports (list[str]): The source port openings the service bundles.
+        protocols (list[str]): The protocols the service allows outright.
+        modules (list[str]): The netfilter connection-tracking helper modules the
             service loads (e.g. ``nf_conntrack_ftp``).
-        destination: The destination address limits keyed by family
-            (``{"ipv4": "192.168.1.0/24", "ipv6": "::1"}``), ``{}`` when
-            the service is not destination-limited.
+        destination (dict[str, str]): The destination address limits keyed by family
+            (``{"ipv4": "192.168.1.0/24", "ipv6": "::1"}``), ``{}`` when the service is not destination-limited.
+
+    Note: Implementation details
+        One service definition ([`FirewalldServices`][reemote.modules.firewalld.firewalld.FirewalldServices]' entry). Service definitions exist only in the
+          permanent configuration -- firewall-cmd loads them from
+          /usr/lib/firewalld/services and /etc/firewalld/services at startup -- so the
+          record carries no runtime/permanent distinction.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One service definition (``FirewalldServices``' entry). Service
@@ -1041,11 +1156,12 @@ class FirewalldService(TypedDict):
 def _service_record(fields: dict[str, list[str]]) -> FirewalldService:
     """Build one service record from parsed ``key: value`` fields. Pure.
 
-    The shared body of ``FirewalldServices.parse`` (per marker block)
-    and the ``_FirewalldServiceDefinition`` probe (one info block).
-    The display texts join their tokens back with single spaces; the
-    destination tokens split on the FIRST colon so an IPv6 address
-    (``ipv6:::1``) survives.
+    The shared body of ``FirewalldServices.parse`` (per marker block) and the ``_FirewalldServiceDefinition`` probe (one info
+      block). The display texts join their tokens back with single spaces; the
+      destination tokens split on the FIRST colon so an IPv6 address (``ipv6:::1``) survives.
+
+    Args:
+        fields (dict[str, list[str]]): The ``fields`` parameter.
     """
     destination: dict[str, str] = {}
     for token in fields.get("destination", []):
@@ -1064,26 +1180,38 @@ def _service_record(fields: dict[str, list[str]]) -> FirewalldService:
 
 
 class FirewalldServices:
-    r"""Every firewalld service definition and the ports/protocols it bundles.
+    """Every firewalld service definition and the ports/protocols it bundles.
 
     **Commands:**
 
     ```bash
-    sh -c 'names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s"; firewall-cmd --permanent --info-service "$s" || true; f=/etc/firewalld/services/"$s.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed -n '"'"'s:.*<short>\(.*\)</short>.*:\1:p'"'"' "$f"); echo "  short: $v"; v=$(sed -n '"'"'s:.*<description>\(.*\)</description>.*:\1:p'"'"' "$f"); echo "  description: $v"; fi; done'
+    sh -c 'names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s"; firewall-cmd --permanent --info-service "$s" || true; f=/etc/firewalld/services/"$s.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed -n '"'"'s:.*<short>\\(.*\\)</short>.*:\\1:p'"'"' "$f"); echo "  short: $v"; v=$(sed -n '"'"'s:.*<description>\\(.*\\)</description>.*:\\1:p'"'"' "$f"); echo "  description: $v"; fi; done'
     ```
 
     **Returns:**
 
-    ```python
-    dict[str, FirewalldService]
-    ```
+    `dict[str, `[`FirewalldService`][reemote.modules.firewalld.firewalld.FirewalldService]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Built-in and custom definitions appear alike; a custom definition in /etc
+          shadows the built-in of the same name, which is exactly what --info-service
+          reports. No permanent argument: definitions are permanent-only by design.
+        SimulatedHost seam note: the ``firewalld_services`` field stores name -> record; an unseeded
+          host reads {}. The ``firewall_reads_denied`` field makes the unprivileged tier answer the denial
+          sentinel; the elevated re-read then returns to the seam for the answer. :
+          Shell enumerating the service definitions over SSH (one loop -- : the failure
+          gate classifies a refused listing, a stopped or : missing daemon and an
+          ordinary failure alike; the whole loop is : the privileged read, probed with
+          the passwordless ``sudo -n`` : retry and re-read elevated on a denial).
 
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the Services proposal): one shell loop lists
@@ -1115,7 +1243,9 @@ class FirewalldServices:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FirewalldService]:
-        """Parse the marker-separated info blocks into records. Pure."""
+        """Parse the marker-separated info blocks into records. Pure.
+
+        """
         return {
             name: _service_record(_keyed_fields(lines))
             for name, lines in _info_blocks(output, "service").items()
@@ -1171,13 +1301,24 @@ class FirewalldServices:
 class _FirewalldServiceDefinition:
     """One permanent firewalld service definition (private probe).
 
-    Backs the ``service`` operation's idempotence; not part of the
-    public fact surface. The table fact stays available for audits,
-    but reading it costs one ``firewall-cmd`` round-trip per
-    definition -- a modern daemon ships 200+ of them, so the loop runs
-    to ~50s per read on a four-core host and an operation that only
-    needs to know about *its* service should not pay for all the
-    others (issue #115).
+    Backs the ``service`` operation's idempotence; not part of the public fact surface.
+      The table fact stays available for audits, but reading it costs one ``firewall-cmd``
+      round-trip per definition -- a modern daemon ships 200+ of them, so the loop runs
+      to ~50s per read on a four-core host and an operation that only needs to know
+      about *its* service should not pay for all the others.
+
+    Pass ``service`` to ``process`` (``ctx.facts.get(_FirewalldServiceDefinition, <service>)``).
+
+    **Returns:**
+
+    [`FirewalldService`][reemote.modules.firewalld.firewalld.FirewalldService] | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
     """
 
     # SimulatedHost seam note: the probe reads the SAME
@@ -1190,8 +1331,8 @@ class _FirewalldServiceDefinition:
     def command(cls, service: str) -> str:
         """The shell querying one definition over SSH.
 
-        Probed with the passwordless ``sudo -n`` retry and re-read
-        elevated on a denial, like every other root read here.
+        Probed with the passwordless ``sudo -n`` retry and re-read elevated on a denial, like
+          every other root read here.
         """
         return _service_definition_command(service)
 
@@ -1199,10 +1340,9 @@ class _FirewalldServiceDefinition:
     def parse(cls, output: Iterable[str], service: str) -> FirewalldService | None:
         """Parse one info block, or None for an absent definition. Pure.
 
-        ``--info-service`` prints the (unindented) name first, then the
-        indented ``key: value`` lines; the wrapper gates an absent
-        service to an empty answer, and the name check keeps stray
-        output for the wrong definition from parsing as one.
+        ``--info-service`` prints the (unindented) name first, then the indented ``key: value`` lines; the
+          wrapper gates an absent service to an empty answer, and the name check keeps stray
+          output for the wrong definition from parsing as one.
         """
         lines = [line for line in output if line.strip()]
         if not lines or lines[0].strip() != service:
@@ -1259,16 +1399,29 @@ class _FirewalldServiceDefinition:
 
 
 class FirewalldIpSet(TypedDict):
-    """
+    """``FirewalldIpSet`` response fields.
+
+    Returned by [`FirewalldIpSets`][reemote.modules.firewalld.firewalld.FirewalldIpSets].
+
     Attributes:
-        type: The ipset type (``hash:ip``, ``hash:net``,
-            ``hash:ip,port``, ...), ``""`` when the info block carried
-            none.
-        options: The set options keyed by name (``{"maxelem": "65536",
-            "family": "inet"}``); the family (``inet``/``inet6``) is an
-            option on modern daemons, ``{}`` when none are set.
-        entries: The member addresses/networks, exactly as firewall-cmd
+        type (str): The ipset type (``hash:ip``, ``hash:net``, ``hash:ip,port``, ...), ``""`` when
+            the info block carried none.
+        options (dict[str, str]): The set options keyed by name (``{"maxelem": "65536", "family": "inet"}``); the
+            family (``inet``/``inet6``) is an option on modern daemons, ``{}`` when none
+            are set.
+        entries (list[str]): The member addresses/networks, exactly as firewall-cmd
             prints them.
+
+    Note: Implementation details
+        One ipset container ([`FirewalldIpSets`][reemote.modules.firewalld.firewalld.FirewalldIpSets]' entry). The separate ``family`` field
+          lives in ``options`` on modern firewalld (it prints ``family=inet`` there); keeping it in
+          the options map avoids a shape that differs across daemon versions.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One ipset container (``FirewalldIpSets``' entry). The proposal's
@@ -1284,6 +1437,8 @@ class FirewalldIpSet(TypedDict):
 class FirewalldIpSets:
     """Every firewalld ipset container, its options and its member entries.
 
+    Pass ``permanent`` to ``process`` (``ctx.facts.get(FirewalldIpSets, <permanent>)``).
+
     **Commands:**
 
     ```bash
@@ -1292,15 +1447,26 @@ class FirewalldIpSets:
 
     **Returns:**
 
-    ```python
-    dict[str, FirewalldIpSet]
-    ```
+    `dict[str, `[`FirewalldIpSet`][reemote.modules.firewalld.firewalld.FirewalldIpSet]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Critical for rules referencing ``ipset:<name>`` sources: the zone fact shows the
+          reference, this fact shows what it resolves to. Distinct from iptables.IpSets,
+          which reads the kernel's ipset tables directly: firewalld prefixes and manages
+          its own containers.
+        SimulatedHost seam note: the ``firewalld_ipsets`` field stores the runtime name -> record
+          map and ``firewalld_permanent_ipsets`` the permanent one; an unseeded scope reads {}. The ``firewall_reads_denied``
+          field makes the unprivileged tier answer the denial sentinel; the elevated
+          re-read then returns to the seam for the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the Ipsets proposal): the same marker-loop
@@ -1331,12 +1497,16 @@ class FirewalldIpSets:
 
     @classmethod
     def command(cls, permanent: bool = False) -> str:
-        """The shell for one configuration scope."""
+        """The shell for one configuration scope.
+
+        """
         return _info_listing_command("--get-ipsets", "--info-ipset", "ipset", permanent)
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FirewalldIpSet]:
-        """Parse the marker-separated info blocks into records. Pure."""
+        """Parse the marker-separated info blocks into records. Pure.
+
+        """
         ipsets: dict[str, FirewalldIpSet] = {}
         for name, lines in _info_blocks(output, "ipset").items():
             fields = _keyed_fields(lines)
@@ -1404,19 +1574,34 @@ class FirewalldIpSets:
 
 
 class FirewalldPolicy(TypedDict):
-    """
+    """``FirewalldPolicy`` response fields.
+
+    Returned by [`FirewalldPolicies`][reemote.modules.firewalld.firewalld.FirewalldPolicies].
+
     Attributes:
-        target: The policy's default verdict (``CONTINUE``, ``ACCEPT``,
-            ``DROP`` or ``REJECT``); ``CONTINUE`` when unset.
-        ingress_zones: The zones traffic enters the policy from
+        target (str): The policy's default verdict (``CONTINUE``, ``ACCEPT``, ``DROP`` or
+            ``REJECT``); ``CONTINUE`` when unset.
+        ingress_zones (list[str]): The zones traffic enters the policy from
             (``ANY``/``HOST`` are the special catch-alls).
-        egress_zones: The zones traffic leaves the policy toward.
-        services: The service names allowed by the policy.
-        ports: The port openings the policy allows.
-        protocols: The protocols the policy allows outright.
-        forward_ports: The policy's port-forwarding rules.
-        masquerade: Whether the policy masquerades matching traffic.
-        rich_rules: The policy's rich-language rule strings.
+        egress_zones (list[str]): The zones traffic leaves the policy toward.
+        services (list[str]): The service names allowed by the policy.
+        ports (list[str]): The port openings the policy allows.
+        protocols (list[str]): The protocols the policy allows outright.
+        forward_ports (list[str]): The policy's port-forwarding rules.
+        masquerade (bool): Whether the policy masquerades matching traffic.
+        rich_rules (list[str]): The policy's rich-language rule strings.
+
+    Note: Implementation details
+        One policy ([`FirewalldPolicies`][reemote.modules.firewalld.firewalld.FirewalldPolicies]' entry). Policies are the modern firewalld primitive for
+          filtering traffic *between* zones (or from/to the host itself), increasingly
+          replacing direct zone rules; the object model mirrors a zone's membership
+          fields plus the ingress/egress zone pair that gives the policy its direction.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One policy (``FirewalldPolicies``' entry). Policies are the
@@ -1439,6 +1624,8 @@ class FirewalldPolicy(TypedDict):
 class FirewalldPolicies:
     """Every firewalld policy and its ingress/egress zone pairing.
 
+    Pass ``permanent`` to ``process`` (``ctx.facts.get(FirewalldPolicies, <permanent>)``).
+
     **Commands:**
 
     ```bash
@@ -1447,15 +1634,27 @@ class FirewalldPolicies:
 
     **Returns:**
 
-    ```python
-    dict[str, FirewalldPolicy]
-    ```
+    `dict[str, `[`FirewalldPolicy`][reemote.modules.firewalld.firewalld.FirewalldPolicy]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Version gating falls out of the failure gate for free: a daemon older than 0.9
+          does not know --get-policies, the gate exits 0 on its unrecognized-option
+          message, the name list stays empty and the fact reads {} -- no capability
+          probe needed, and no elevation either (an unknown option is not a denial).
+          Policy *management* operations are deliberately absent; the rich-rule and zone operations cover the common cases.
+        SimulatedHost seam note: the ``firewalld_policies`` field stores the runtime name -> record
+          map and ``firewalld_permanent_policies`` the permanent one; an unseeded scope reads {}. The ``firewall_reads_denied``
+          field makes the unprivileged tier answer the denial sentinel; the elevated
+          re-read then returns to the seam for the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (the Policies proposal): the marker-loop shape
@@ -1489,14 +1688,18 @@ class FirewalldPolicies:
 
     @classmethod
     def command(cls, permanent: bool = False) -> str:
-        """The shell for one configuration scope."""
+        """The shell for one configuration scope.
+
+        """
         return _info_listing_command(
             "--get-policies", "--info-policy", "policy", permanent
         )
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FirewalldPolicy]:
-        """Parse the marker-separated info blocks into records. Pure."""
+        """Parse the marker-separated info blocks into records. Pure.
+
+        """
         policies: dict[str, FirewalldPolicy] = {}
         for name, lines in _info_blocks(output, "policy").items():
             fields = _keyed_fields(lines)
@@ -1567,8 +1770,18 @@ class FirewalldPolicies:
 class _FirewalldLockdown:
     """Whether firewalld lockdown mode is enabled (private probe).
 
-    Backs the ``lockdown`` operation's idempotence; not part of the
-    public fact surface (the proposal lists no lockdown visibility).
+    Backs the ``lockdown`` operation's idempotence; not part of the public fact surface.
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
     """
 
     # --query-lockdown prints yes/no and exits 1 for the legitimate
@@ -1585,7 +1798,9 @@ class _FirewalldLockdown:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """True only for an explicit ``yes`` line. Pure and total."""
+        """True only for an explicit ``yes`` line. Pure and total.
+
+        """
         return any(line.strip() == "yes" for line in output)
 
     @classmethod
@@ -1633,8 +1848,18 @@ class _FirewalldLockdown:
 class _FirewalldPanicMode:
     """Whether firewalld panic mode is enabled (private probe).
 
-    Backs the ``panic`` operation's idempotence; not part of the public
-    fact surface.
+    Backs the ``panic`` operation's idempotence; not part of the public fact surface.
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
     """
 
     # --query-panic prints yes/no and exits 1 for the legitimate
@@ -1651,7 +1876,9 @@ class _FirewalldPanicMode:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """True only for an explicit ``yes`` line. Pure and total."""
+        """True only for an explicit ``yes`` line. Pure and total.
+
+        """
         return any(line.strip() == "yes" for line in output)
 
     @classmethod
@@ -1706,10 +1933,16 @@ class _FirewalldPanicMode:
 class FirewalldZoneCommand(Command):
     """``firewall-cmd --permanent --new-zone|--delete-zone``: zone existence.
 
-    The descriptor ``firewalld.zone`` yields for existence changes.
-    Zone creation and deletion are permanent-only by firewall-cmd's
-    design (both verbs reject a runtime invocation); the runtime copy
-    appears after ``--reload``. The zone name is ``shlex``-quoted.
+    The descriptor [`firewalld.zone`][reemote.modules.firewalld.firewalld.zone] yields for existence changes. Zone creation and deletion
+      are permanent-only by firewall-cmd's design (both verbs reject a runtime
+      invocation); the runtime copy appears after ``--reload``. The zone name is
+      ``shlex``-quoted.
+
+    Yielded by [`zone`][reemote.modules.firewalld.firewalld.zone] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``, ``present``.
     """
 
     zone: str
@@ -1724,9 +1957,14 @@ class FirewalldZoneCommand(Command):
 class FirewalldZoneTargetCommand(Command):
     """``firewall-cmd [--permanent] --zone --set-target``: one zone's verdict.
 
-    The descriptor ``firewalld.zone`` yields for target changes, once
-    per configuration scope that differs. The zone name and the
-    validated target word are ``shlex``-quoted.
+    The descriptor [`firewalld.zone`][reemote.modules.firewalld.firewalld.zone] yields for target changes, once per configuration scope
+      that differs. The zone name and the validated target word are ``shlex``-quoted.
+
+    Yielded by [`zone`][reemote.modules.firewalld.firewalld.zone] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``, ``target``, ``permanent``.
     """
 
     zone: str
@@ -1744,9 +1982,14 @@ class FirewalldZoneTargetCommand(Command):
 class FirewalldZoneTextCommand(Command):
     """``firewall-cmd [--permanent] --zone --set-short|--set-description``.
 
-    The descriptor ``firewalld.zone`` yields for display-text changes;
-    ``kind`` selects ``short`` or ``description``. The zone name and the
-    text are ``shlex``-quoted.
+    The descriptor [`firewalld.zone`][reemote.modules.firewalld.firewalld.zone] yields for display-text changes; ``kind`` selects ``short`` or
+      ``description``. The zone name and the text are ``shlex``-quoted.
+
+    Yielded by [`zone`][reemote.modules.firewalld.firewalld.zone] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``, ``kind``, ``text``, ``permanent``.
     """
 
     zone: str
@@ -1777,35 +2020,34 @@ async def zone(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The name of the zone to manage.
-        present (bool, optional): Whether the zone should exist.
-            Defaults to True.
-        target (str | None, optional): The zone's default verdict
-            (``default``, ``ACCEPT``, ``DROP`` or ``REJECT``); None
-            leaves the current target alone. Defaults to None.
-        short (str | None, optional): The zone's short display name;
-            None leaves it alone. Defaults to None.
-        description (str | None, optional): The zone's description
-            text; None leaves it alone. Defaults to None.
-        permanent (bool, optional): Whether to manage the zone's
-            properties in the permanent configuration. Existence and
-            properties are both permanent-only -- firewall-cmd has no
-            runtime zone create/delete verb and rejects a runtime
-            ``--set-target``/``--set-short``/``--set-description`` -- so
-            ``permanent=False`` leaves the properties unmanaged (the
-            runtime copy inherits them on the next ``firewalld.reload``).
-            Defaults to True.
+        present (bool, optional): Whether the zone should exist. Defaults to True.
+        target (str | None, optional): The zone's default verdict (``default``, ``ACCEPT``,
+            ``DROP`` or ``REJECT``); None leaves the current target alone. Defaults to None.
+        short (str | None, optional): The zone's short display name; None leaves it
+            alone. Defaults to None.
+        description (str | None, optional): The zone's description text; None leaves
+            it alone. Defaults to None.
+        permanent (bool, optional): Whether to manage the zone's properties in the
+            permanent configuration. Existence and properties are both permanent-only --
+            firewall-cmd has no runtime zone create/delete verb and rejects a runtime
+            ``--set-target``/``--set-short``/``--set-description`` -- so ``permanent=False`` leaves the properties unmanaged (the
+            runtime copy inherits them on the next [`firewalld.reload`][reemote.modules.firewalld.firewalld.reload]). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld zone commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld zone commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``FirewalldZoneCommand``, ``FirewalldZoneTargetCommand``, ``FirewalldZoneTextCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -1838,6 +2080,16 @@ async def zone(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FirewalldZones`][reemote.modules.firewalld.firewalld.FirewalldZones].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``FirewalldZoneCommand`` then ``FirewalldZoneTargetCommand`` then ``FirewalldZoneTextCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # A reemote original (the zone proposal): idempotent on the
@@ -1923,17 +2175,20 @@ async def zone(
 class FirewalldZoneEntryCommand(Command):
     """``firewall-cmd [--permanent] --zone --add-<kind>|--remove-<kind>``.
 
-    The one descriptor the zone-membership operations share
-    (``zone_service``, ``port``, ``interface``, ``source``,
-    ``rich_rule``, ``protocol``, ``icmp_block``, ``forward_port``):
-    ``kind`` is the firewall-cmd option noun (``service``, ``port``,
-    ``interface``, ``source``, ``rich-rule``, ``protocol``,
-    ``icmp-block``, ``forward-port``) and ``present`` toggles add vs
-    remove. ``interface`` is the one render special case: present uses
-    ``--change-interface`` (which rebinds an interface already bound to
-    another zone) instead of ``--add-interface`` (which errors on a
-    bound interface). Zone and value are ``shlex``-quoted -- rich rules
-    carry spaces and quotes of their own and survive as one argument.
+    The one descriptor the zone-membership operations share (``zone_service``, ``port``,
+      ``interface``, ``source``, ``rich_rule``, ``protocol``, ``icmp_block``, ``forward_port``): ``kind`` is the firewall-cmd
+      option noun (``service``, ``port``, ``interface``, ``source``, ``rich-rule``, ``protocol``, ``icmp-block``,
+      ``forward-port``) and ``present`` toggles add vs remove. ``interface`` is the one render special
+      case: present uses ``--change-interface`` (which rebinds an interface already bound to another
+      zone) instead of ``--add-interface`` (which errors on a bound interface). Zone and value are
+      ``shlex``-quoted -- rich rules carry spaces and quotes of their own and survive as
+      one argument.
+
+    Yielded by ``_manage_zone_member`` when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``, ``kind``, ``value``, ``present``, ``permanent``.
     """
 
     zone: str
@@ -1959,11 +2214,14 @@ async def _zone_scopes(
 ) -> list[tuple[bool, dict[str, FirewalldZone]]]:
     """The managed configuration scopes, permanent first.
 
-    permanent=True manages both scopes (the permanent change is
-    yielded first so a failed runtime command still leaves it
-    persisted); permanent=False is runtime-only. The scope list is a
-    pure function of the parameter, so both phases read the same facts
-    in the same order.
+    permanent=True manages both scopes (the permanent change is yielded first so a
+      failed runtime command still leaves it persisted); permanent=False is
+      runtime-only. The scope list is a pure function of the parameter, so both phases
+      read the same facts in the same order.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        permanent (bool): The ``permanent`` parameter.
     """
     scopes: list[tuple[bool, dict[str, FirewalldZone]]] = []
     if permanent:
@@ -1984,11 +2242,24 @@ async def _manage_zone_member(
 ) -> AsyncGenerator[FirewalldZoneEntryCommand]:
     """Yield the membership changes one value needs, per scope.
 
-    A scope whose fact shows no such zone is skipped with an explicit
-    reason (the module header's contract): create the zone with
-    ``firewalld.zone`` first, and reload to materialize it at runtime.
-    The caller sets ``ctx.changed`` per yielded descriptor and joins
-    the reasons.
+    A scope whose fact shows no such zone is skipped with an explicit reason (the
+      module header's contract): create the zone with [`firewalld.zone`][reemote.modules.firewalld.firewalld.zone] first, and reload to
+      materialize it at runtime. The caller sets ``ctx.changed`` per yielded descriptor and
+      joins the reasons.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        zone (str): The ``zone`` parameter.
+        kind (str): The ``kind`` parameter.
+        value (str): The ``value`` parameter.
+        present (bool): The ``present`` parameter.
+        permanent (bool): The ``permanent`` parameter.
+        label (str): The ``label`` parameter.
+        reasons (list[str]): The ``reasons`` parameter.
+
+    **Commands yielded:**
+
+    Descriptor types yielded on changes: ``FirewalldZoneEntryCommand``.
     """
     field = _ZONE_MEMBER_FIELDS[kind]
     for perm, zones in await _zone_scopes(ctx, permanent):
@@ -2027,25 +2298,20 @@ async def zone_service(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to manage the service in.
-        service (str): The service name (``http``, ``ssh``, a custom
-            definition from ``firewalld.service``, ...).
-        present (bool, optional): Whether the service should be enabled
-            in the zone. Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
+        service (str): The service name (``http``, ``ssh``, a custom definition from
+            [`firewalld.service`][reemote.modules.firewalld.firewalld.service], ...).
+        present (bool, optional): Whether the service should be enabled in the zone.
             Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld zone service commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
-    ```
+    Generated firewalld zone service commands.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2080,6 +2346,11 @@ async def zone_service(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the Proposal's service-in-zone semantics;
@@ -2111,26 +2382,22 @@ async def port(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to manage the port in.
-        port (str): The port opening, ``<port>/<protocol>`` or
-            ``<start>-<end>/<protocol>`` (``8080/tcp``,
-            ``5000-5100/udp``); the protocol is tcp, udp, sctp or dccp.
-        present (bool, optional): Whether the port should be open.
-            Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
-            Defaults to True.
+        port (str): The port opening, ``<port>/<protocol>`` or ``<start>-<end>/<protocol>`` (``8080/tcp``, ``5000-5100/udp``); the
+            protocol is tcp, udp, sctp or dccp.
+        present (bool, optional): Whether the port should be open. Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld port commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld port commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2153,6 +2420,11 @@ async def port(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the port proposal): idempotent on the
@@ -2191,23 +2463,18 @@ async def interface(
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to bind the interface to.
         interface (str): The interface name (``eth0``, ``enp3s0``, ...).
-        present (bool, optional): Whether the interface should be bound
-            to the zone. Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
+        present (bool, optional): Whether the interface should be bound to the zone.
             Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld interface commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
-    ```
+    Generated firewalld interface commands.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2232,6 +2499,11 @@ async def interface(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the interface proposal): idempotent on the
@@ -2265,25 +2537,20 @@ async def source(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to bind the source to.
-        source (str): The source to bind: an IP, a CIDR subnet, a MAC
-            address or an ``ipset:<name>`` reference.
-        present (bool, optional): Whether the source should be bound to
-            the zone. Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
+        source (str): The source to bind: an IP, a CIDR subnet, a MAC address or an
+            ``ipset:<name>`` reference.
+        present (bool, optional): Whether the source should be bound to the zone.
             Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld source commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
-    ```
+    Generated firewalld source commands.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2308,6 +2575,11 @@ async def source(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the source proposal): idempotent on the
@@ -2339,27 +2611,20 @@ async def rich_rule(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to manage the rule in.
-        rule (str): The complete rich rule string (``rule family="ipv4"
-            source address="10.0.0.5/32" port port="5432"
-            protocol="tcp" accept``), exactly as firewall-cmd prints
-            it.
-        present (bool, optional): Whether the rule should exist in the
-            zone. Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
+        rule (str): The complete rich rule string (``rule family="ipv4" source address="10.0.0.5/32" port port="5432" protocol="tcp" accept``), exactly as firewall-cmd
+            prints it.
+        present (bool, optional): Whether the rule should exist in the zone.
             Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld rich rule commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
-    ```
+    Generated firewalld rich rule commands.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2383,6 +2648,11 @@ async def rich_rule(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the rich_rule proposal): idempotent on the
@@ -2415,25 +2685,20 @@ async def protocol(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to manage the protocol in.
-        protocol (str): The protocol name (``ah``, ``esp``, ``gre``,
-            ... -- anything in /etc/protocols).
-        present (bool, optional): Whether the protocol should be
-            allowed. Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
-            Defaults to True.
+        protocol (str): The protocol name (``ah``, ``esp``, ``gre``, ... --
+            anything in /etc/protocols).
+        present (bool, optional): Whether the protocol should be allowed. Defaults
+            to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld protocol commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
-    ```
+    Generated firewalld protocol commands.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2457,6 +2722,11 @@ async def protocol(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the full-surface decision): idempotent on
@@ -2487,24 +2757,22 @@ async def icmp_block(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to manage the ICMP block in.
-        icmp_type (str): The ICMP type name (``echo-request``,
-            ``router-advertisement``, ... -- ``firewall-cmd
-            --get-icmptypes`` lists them).
-        present (bool, optional): Whether the type should be blocked.
-            Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
-            Defaults to True.
+        icmp_type (str): The ICMP type name (``echo-request``, ``router-advertisement``, ... -- ``firewall-cmd --get-icmptypes`` lists
+            them).
+        present (bool, optional): Whether the type should be blocked. Defaults to
+            True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld ICMP block commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld ICMP block commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the full-surface decision): idempotent on
@@ -2530,8 +2798,14 @@ async def icmp_block(
 class FirewalldIcmpBlockInversionCommand(Command):
     """``--add-icmp-block-inversion``/``--remove-icmp-block-inversion``.
 
-    The descriptor ``firewalld.icmp_block_inversion`` yields, once per
-    configuration scope that differs. The zone name is ``shlex``-quoted.
+    The descriptor [`firewalld.icmp_block_inversion`][reemote.modules.firewalld.firewalld.icmp_block_inversion] yields, once per configuration scope that differs. The zone
+      name is ``shlex``-quoted.
+
+    Yielded by [`icmp_block_inversion`][reemote.modules.firewalld.firewalld.icmp_block_inversion] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``, ``enabled``, ``permanent``.
     """
 
     zone: str
@@ -2562,25 +2836,21 @@ async def icmp_block_inversion(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone whose ICMP filtering to manage.
-        enabled (bool, optional): When True, the ICMP block list becomes
-            an allow list: every type is blocked except those listed.
-            False restores the normal block-list interpretation.
-            Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
-            Defaults to True.
+        enabled (bool, optional): When True, the ICMP block list becomes an allow
+            list: every type is blocked except those listed. False restores the normal
+            block-list interpretation. Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ICMP-block-inversion commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated ICMP-block-inversion commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``FirewalldIcmpBlockInversionCommand``.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2602,6 +2872,12 @@ async def icmp_block_inversion(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``FirewalldIcmpBlockInversionCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Idempotent on FirewalldZones.icmp_block_inversion per scope, with the
@@ -2652,29 +2928,25 @@ async def forward_port(
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to manage the forwarding rule in.
         port (str): The source port to forward (``80``).
-        protocol (str): The transport protocol (tcp, udp, sctp or
-            dccp).
-        to_port (str | None, optional): The destination port (``8080``);
-            None forwards to the same port. Defaults to None.
-        to_addr (str | None, optional): The destination address; None
-            forwards to the local machine. Defaults to None.
-        present (bool, optional): Whether the rule should exist.
-            Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
-            Defaults to True.
+        protocol (str): The transport protocol (tcp, udp, sctp or dccp).
+        to_port (str | None, optional): The destination port (``8080``); None
+            forwards to the same port. Defaults to None.
+        to_addr (str | None, optional): The destination address; None forwards to
+            the local machine. Defaults to None.
+        present (bool, optional): Whether the rule should exist. Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld forward port commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld forward port commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2704,6 +2976,11 @@ async def forward_port(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # A reemote original (the Proposal's port_forward): idempotent on
@@ -2746,8 +3023,14 @@ async def forward_port(
 class FirewalldForwardCommand(Command):
     """``firewall-cmd [--permanent] --zone --add-forward|--remove-forward``.
 
-    The descriptor ``firewalld.forward`` yields, once per configuration
-    scope that differs. The zone name is ``shlex``-quoted.
+    The descriptor [`firewalld.forward`][reemote.modules.firewalld.firewalld.forward] yields, once per configuration scope that differs. The zone
+      name is ``shlex``-quoted.
+
+    Yielded by [`forward`][reemote.modules.firewalld.firewalld.forward] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``, ``enabled``, ``permanent``.
     """
 
     zone: str
@@ -2774,23 +3057,20 @@ async def forward(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone whose intra-zone forwarding to manage.
-        enabled (bool, optional): Whether traffic may be forwarded
-            between interfaces bound to this zone. Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
-            Defaults to True.
+        enabled (bool, optional): Whether traffic may be forwarded between
+            interfaces bound to this zone. Defaults to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated intra-zone forwarding commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated intra-zone forwarding commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``FirewalldForwardCommand``.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2812,6 +3092,12 @@ async def forward(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``FirewalldForwardCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Idempotent on FirewalldZones.forward per scope, permanent first. This
@@ -2843,9 +3129,14 @@ async def forward(
 class FirewalldMasqueradeCommand(Command):
     """``firewall-cmd [--permanent] --zone --add-masquerade|--remove-masquerade``.
 
-    The descriptor ``firewalld.masquerade`` yields, once per
-    configuration scope that differs. The zone name is
-    ``shlex``-quoted.
+    The descriptor [`firewalld.masquerade`][reemote.modules.firewalld.firewalld.masquerade] yields, once per configuration scope that differs. The zone
+      name is ``shlex``-quoted.
+
+    Yielded by [`masquerade`][reemote.modules.firewalld.firewalld.masquerade] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``, ``enabled``, ``permanent``.
     """
 
     zone: str
@@ -2872,23 +3163,20 @@ async def masquerade(
     Args:
         ctx (OpContext): Execution context for the operation.
         zone (str): The zone to manage masquerading on.
-        enabled (bool, optional): Whether masquerading should be
-            enabled. Defaults to True.
-        permanent (bool, optional): Whether the change also applies to
-            the permanent configuration (False is runtime-only).
-            Defaults to True.
+        enabled (bool, optional): Whether masquerading should be enabled. Defaults
+            to True.
+        permanent (bool, optional): Whether the change also applies to the permanent
+            configuration (False is runtime-only). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld masquerade commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld masquerade commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``FirewalldMasqueradeCommand``.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -2910,6 +3198,12 @@ async def masquerade(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``FirewalldMasqueradeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the masquerade proposal): idempotent on the
@@ -2942,10 +3236,15 @@ async def masquerade(
 class FirewalldServiceCommand(Command):
     """``firewall-cmd --permanent --new-service|--delete-service``.
 
-    The descriptor ``firewalld.service`` yields for definition
-    existence. Service definitions are permanent-only by firewall-cmd's
-    design; the daemon loads them at startup/reload. The service name
-    is ``shlex``-quoted.
+    The descriptor [`firewalld.service`][reemote.modules.firewalld.firewalld.service] yields for definition existence. Service definitions are
+      permanent-only by firewall-cmd's design; the daemon loads them at startup/reload.
+      The service name is ``shlex``-quoted.
+
+    Yielded by [`service`][reemote.modules.firewalld.firewalld.service] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``service``, ``present``.
     """
 
     service: str
@@ -2960,9 +3259,14 @@ class FirewalldServiceCommand(Command):
 class FirewalldServiceEntryCommand(Command):
     """``firewall-cmd --permanent --service --add-<kind>|--remove-<kind>``.
 
-    The descriptor ``firewalld.service`` yields for membership changes
-    inside a definition; ``kind`` is ``port``, ``source-port``,
-    ``protocol`` or ``module``. Service and value are ``shlex``-quoted.
+    The descriptor [`firewalld.service`][reemote.modules.firewalld.firewalld.service] yields for membership changes inside a definition; ``kind``
+      is ``port``, ``source-port``, ``protocol`` or ``module``. Service and value are ``shlex``-quoted.
+
+    Yielded by [`service`][reemote.modules.firewalld.firewalld.service] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``service``, ``kind``, ``value``, ``present``.
     """
 
     service: str
@@ -2982,9 +3286,14 @@ class FirewalldServiceEntryCommand(Command):
 class FirewalldServiceTextCommand(Command):
     """``firewall-cmd --permanent --service --set-short|--set-description``.
 
-    The descriptor ``firewalld.service`` yields for display-text
-    changes; ``kind`` selects ``short`` or ``description``. Service and
-    text are ``shlex``-quoted.
+    The descriptor [`firewalld.service`][reemote.modules.firewalld.firewalld.service] yields for display-text changes; ``kind`` selects ``short`` or
+      ``description``. Service and text are ``shlex``-quoted.
+
+    Yielded by [`service`][reemote.modules.firewalld.firewalld.service] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``service``, ``kind``, ``text``.
     """
 
     service: str
@@ -3025,37 +3334,38 @@ async def service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        service (str): The name of the service definition to manage
-            (``my-app``); attach it to zones with ``zone_service``.
-        present (bool, optional): Whether the definition should exist.
-            Defaults to True.
-        ports (tuple[str, ...], optional): The destination port openings
-            the definition bundles (``8080/tcp``). Membership is
-            additive -- entries not listed are left alone. Defaults to
-            ().
-        source_ports (tuple[str, ...], optional): The source port
-            openings to bundle, additive. Defaults to ().
-        protocols (tuple[str, ...], optional): The protocols to allow
-            outright, additive. Defaults to ().
-        modules (tuple[str, ...], optional): The connection-tracking
-            helper modules to load (``nf_conntrack_ftp``), additive.
-            Defaults to ().
-        short (str | None, optional): The definition's short display
-            name; None leaves it alone. Defaults to None.
-        description (str | None, optional): The definition's description
-            text; None leaves it alone. Defaults to None.
+        service (str): The name of the service definition to manage (``my-app``);
+            attach it to zones with ``zone_service``.
+        present (bool, optional): Whether the definition should exist. Defaults to
+            True.
+        ports (tuple[str, ...], optional): The destination port openings the
+            definition bundles (``8080/tcp``). Membership is additive -- entries not listed
+            are left alone. Defaults to ().
+        source_ports (tuple[str, ...], optional): The source port openings to
+            bundle, additive. Defaults to ().
+        protocols (tuple[str, ...], optional): The protocols to allow outright,
+            additive. Defaults to ().
+        modules (tuple[str, ...], optional): The connection-tracking helper modules
+            to load (``nf_conntrack_ftp``), additive. Defaults to ().
+        short (str | None, optional): The definition's short display name; None
+            leaves it alone. Defaults to None.
+        description (str | None, optional): The definition's description text; None
+            leaves it alone. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld service definition commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld service definition commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``FirewalldServiceCommand``, ``FirewalldServiceTextCommand``, ``FirewalldServiceEntryCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -3081,6 +3391,16 @@ async def service(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_FirewalldServiceDefinition``.
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``FirewalldServiceCommand`` then ``FirewalldServiceTextCommand`` then ``FirewalldServiceEntryCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # A reemote original (the Discussion's service semantics -- the
@@ -3170,11 +3490,16 @@ async def service(
 class FirewalldIpsetCommand(Command):
     """``firewall-cmd --permanent --new-ipset|--delete-ipset``: set existence.
 
-    The descriptor ``firewalld.ipset`` yields for existence changes.
-    Ipset creation is permanent-only by firewall-cmd's design;
-    ``options`` carries ``key=value`` creation options (``maxelem``,
-    ``family``, ``timeout``, ...) applied at creation only. Name, type
-    and options are ``shlex``-quoted.
+    The descriptor [`firewalld.ipset`][reemote.modules.firewalld.firewalld.ipset] yields for existence changes. Ipset creation is
+      permanent-only by firewall-cmd's design; ``options`` carries ``key=value`` creation options
+      (``maxelem``, ``family``, ``timeout``, ...) applied at creation only. Name, type and options
+      are ``shlex``-quoted.
+
+    Yielded by [`ipset`][reemote.modules.firewalld.firewalld.ipset] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``ipset_name``, ``ipset_type``, ``options``, ``present``.
     """
 
     ipset_name: str
@@ -3199,9 +3524,14 @@ class FirewalldIpsetCommand(Command):
 class FirewalldIpsetEntryCommand(Command):
     """``firewall-cmd [--permanent] --ipset --add-entry|--remove-entry``.
 
-    The descriptor ``firewalld.ipset`` yields for membership changes,
-    once per configuration scope that differs. Name and entry are
-    ``shlex``-quoted.
+    The descriptor [`firewalld.ipset`][reemote.modules.firewalld.firewalld.ipset] yields for membership changes, once per configuration scope
+      that differs. Name and entry are ``shlex``-quoted.
+
+    Yielded by [`ipset`][reemote.modules.firewalld.firewalld.ipset] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``ipset_name``, ``entry``, ``present``, ``permanent``.
     """
 
     ipset_name: str
@@ -3232,39 +3562,40 @@ async def ipset(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        ipset_name (str): The name of the ipset to manage (referenced
-            from zone sources as ``ipset:<name>``).
-        present (bool, optional): Whether the ipset (and the listed
-            entries) should exist. Defaults to True.
-        ipset_type (str, optional): The set type used when creating it
-            (``hash:ip``, ``hash:net``, ``hash:ip,port``, ...). An
-            existing set of a different type raises ``ValueError``
-            rather than silently recreating it. Defaults to "hash:ip".
-        entries (tuple[str, ...], optional): The member addresses or
-            networks to add (``present=True``) or remove
-            (``present=False``); with ``present=False`` and no entries
-            the whole definition is deleted. Membership is additive --
-            entries not listed are left alone. Defaults to ().
-        options (tuple[str, ...], optional): ``key=value`` creation
-            options (``family=inet``, ``maxelem=65536``, ...), applied
-            at creation only -- changing an existing set's options
-            needs a destroy/recreate. Defaults to ().
-        permanent (bool, optional): Whether the entry changes also
-            apply to the permanent configuration (False is
-            runtime-only; existence is always permanent -- firewall-cmd
-            has no runtime ipset create/delete verb). Defaults to True.
+        ipset_name (str): The name of the ipset to manage (referenced from zone
+            sources as ``ipset:<name>``).
+        present (bool, optional): Whether the ipset (and the listed entries) should
+            exist. Defaults to True.
+        ipset_type (str, optional): The set type used when creating it (``hash:ip``,
+            ``hash:net``, ``hash:ip,port``, ...). An existing set of a different type raises ``ValueError``
+            rather than silently recreating it. Defaults to 'hash:ip'.
+        entries (tuple[str, ...], optional): The member addresses or networks to add
+            (``present=True``) or remove (``present=False``); with ``present=False`` and no entries the whole
+            definition is deleted. Membership is additive -- entries not listed are left
+            alone. Defaults to ().
+        options (tuple[str, ...], optional): ``key=value`` creation options (``family=inet``,
+            ``maxelem=65536``, ...), applied at creation only -- changing an existing set's
+            options needs a destroy/recreate. Defaults to ().
+        permanent (bool, optional): Whether the entry changes also apply to the
+            permanent configuration (False is runtime-only; existence is always
+            permanent -- firewall-cmd has no runtime ipset create/delete verb). Defaults
+            to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld ipset commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld ipset commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``FirewalldIpsetCommand``, ``FirewalldIpsetEntryCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -3301,6 +3632,16 @@ async def ipset(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FirewalldIpSets`][reemote.modules.firewalld.firewalld.FirewalldIpSets].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``FirewalldIpsetCommand`` then ``FirewalldIpsetEntryCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # A reemote original (the ipset proposal): idempotent on the
@@ -3426,9 +3767,15 @@ async def ipset(
 class FirewalldDefaultZoneCommand(Command):
     """``firewall-cmd --set-default-zone``: the global default zone.
 
-    The descriptor ``firewalld.default_zone`` yields. The verb applies
-    immediately and persists -- there is no permanent/runtime split
-    for the default zone. The zone name is ``shlex``-quoted.
+    The descriptor [`firewalld.default_zone`][reemote.modules.firewalld.firewalld.default_zone] yields. The verb applies immediately and persists -- there
+      is no permanent/runtime split for the default zone. The zone name is
+      ``shlex``-quoted.
+
+    Yielded by [`default_zone`][reemote.modules.firewalld.firewalld.default_zone] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``zone``.
     """
 
     zone: str
@@ -3446,21 +3793,24 @@ async def default_zone(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        zone (str): The zone unbound connections and interfaces should
-            land in. It must already exist -- firewall-cmd rejects an
-            unknown zone at apply time.
+        zone (str): The zone unbound connections and interfaces should land in. It
+            must already exist -- firewall-cmd rejects an unknown zone at apply time.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld default zone commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld default zone commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``FirewalldDefaultZoneCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -3474,6 +3824,13 @@ async def default_zone(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FirewalldDefaultZone`][reemote.modules.firewalld.firewalld.FirewalldDefaultZone].
+        Descriptors are constructed in code order (``FirewalldDefaultZoneCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the default_zone proposal, the standalone
@@ -3501,9 +3858,14 @@ async def default_zone(
 class FirewalldLockdownCommand(Command):
     """``firewall-cmd --lockdown-on|--lockdown-off``: the lockdown switch.
 
-    The descriptor ``firewalld.lockdown`` yields. Lockdown is a runtime
-    switch here; the boot-time setting is firewalld.conf's Lockdown=
-    key (a files.edit recipe).
+    The descriptor [`firewalld.lockdown`][reemote.modules.firewalld.firewalld.lockdown] yields. Lockdown is a runtime switch here; the boot-time
+      setting is firewalld.conf's Lockdown= key (a files.edit recipe).
+
+    Yielded by [`lockdown`][reemote.modules.firewalld.firewalld.lockdown] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``enabled``.
     """
 
     enabled: bool = True
@@ -3521,20 +3883,23 @@ async def lockdown(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        enabled (bool, optional): Whether lockdown should be enabled.
-            Defaults to True.
+        enabled (bool, optional): Whether lockdown should be enabled. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld lockdown commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld lockdown commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``FirewalldLockdownCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -3555,6 +3920,13 @@ async def lockdown(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_FirewalldLockdown``.
+        Descriptors are constructed in code order (``FirewalldLockdownCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the lockdown half of the Proposal's config):
@@ -3581,8 +3953,14 @@ async def lockdown(
 class FirewalldPanicCommand(Command):
     """``firewall-cmd --panic-on|--panic-off``: the panic switch.
 
-    The descriptor ``firewalld.panic`` yields. Panic mode is
-    runtime-only by design (it never persists -- a reboot clears it).
+    The descriptor [`firewalld.panic`][reemote.modules.firewalld.firewalld.panic] yields. Panic mode is runtime-only by design (it never
+      persists -- a reboot clears it).
+
+    Yielded by [`panic`][reemote.modules.firewalld.firewalld.panic] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``enabled``.
     """
 
     enabled: bool = True
@@ -3600,20 +3978,23 @@ async def panic(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        enabled (bool, optional): Whether panic mode should be enabled.
-            Defaults to True.
+        enabled (bool, optional): Whether panic mode should be enabled. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated firewalld panic commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated firewalld panic commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``FirewalldPanicCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -3628,6 +4009,13 @@ async def panic(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_FirewalldPanicMode``.
+        Descriptors are constructed in code order (``FirewalldPanicCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the full-surface decision): idempotent on
@@ -3653,10 +4041,15 @@ async def panic(
 class FirewalldReloadCommand(Command):
     """``firewall-cmd --reload|--complete-reload|--runtime-to-permanent``.
 
-    The descriptor ``firewalld.reload`` yields. ``mode`` selects the
-    verb: ``reload`` applies permanent to runtime keeping state,
-    ``complete_reload`` does the same dropping all connection state,
-    ``runtime_to_permanent`` saves the live configuration to disk.
+    The descriptor [`firewalld.reload`][reemote.modules.firewalld.firewalld.reload] yields. ``mode`` selects the verb: ``reload`` applies permanent
+      to runtime keeping state, ``complete_reload`` does the same dropping all connection state,
+      ``runtime_to_permanent`` saves the live configuration to disk.
+
+    Yielded by [`reload`][reemote.modules.firewalld.firewalld.reload] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``mode``.
     """
 
     mode: str = "reload"
@@ -3679,24 +4072,22 @@ async def reload(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        mode (str, optional): ``reload`` applies the permanent
-            configuration to runtime (keeping connection state),
-            ``complete_reload`` does the same dropping all state,
-            ``runtime_to_permanent`` saves the runtime configuration to
-            disk. Defaults to "reload".
+        mode (str, optional): ``reload`` applies the permanent configuration to runtime
+            (keeping connection state), ``complete_reload`` does the same dropping all state,
+            ``runtime_to_permanent`` saves the runtime configuration to disk. Defaults to 'reload'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The firewall-cmd reload command, always (the operation
-        is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The firewall-cmd reload command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``FirewalldReloadCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, firewalld
 
@@ -3714,6 +4105,12 @@ async def reload(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``FirewalldReloadCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the reload proposal): deliberately STATELESS

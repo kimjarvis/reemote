@@ -1,17 +1,27 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for WireGuard facts, descriptors, operations and simulation."""
+"""Pytest-only tests for WireGuard: real shell/escalation seams, descriptors, simulation.
+
+Fact parsing and command strings, operation yielded commands/reasons/exceptions
+and fact-forwarding contracts are covered by YAML fixtures under
+``tests/fixtures/modules/wireguard/``. This file keeps behavior the fixture
+harness cannot model: SimulatedHost seams and copy/mutator semantics, real
+privilege-builder syntax and local shell execution (including secret-safe key
+publication and upload guards), transport ``CommandError``/``PrivilegeError``
+propagation, private helpers and descriptor structural/lazy contracts, unknown
+``**kwargs`` absorption, ``op()`` hashability, multi-step ``run`` convergence and
+namespace-only exports.
+"""
 
 import asyncio
 import base64
 import os
-import runpy
 import shlex
 import shutil
 import subprocess
 from collections.abc import Generator
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from types import SimpleNamespace
 
 import pytest
@@ -300,32 +310,19 @@ async def test_elevated_fact_authentication_failures_are_not_swallowed(
         await fact_class.process(elevated_fact_host, *args, **flags)
 
 
-async def test_interfaces_real_transport_and_copying_seam():
-    host = CannedShellHost({WireguardInterfaces.COMMAND: "wg0 wg1\n"})
-    assert await WireguardInterfaces.process(host) == ["wg0", "wg1"]
-    assert await WireguardInterfaces.process(host, sudo=True, doas=True) == ["wg0", "wg1"]
-    assert host.privileged_shells == [
-        (WireguardInterfaces.COMMAND, {"sudo": True, "su": False, "doas": True})
-    ]
-    assert WireguardInterfaces.parse([]) == []
+async def test_interfaces_simulated_seam_returns_copy():
     simulated = SimulatedHost(name="h", wireguard_interfaces=["wg0"])
     result = await WireguardInterfaces.process(simulated)
     result.append("wg1")
     assert simulated.wireguard_interfaces == ["wg0"]
 
 
-async def test_public_key_reads_key_or_live_interface_and_honors_privilege():
-    command = WireguardPublicKey.command("wg0")
-    assert await WireguardPublicKey.process(CannedShellHost({command: PEER_A + "\n"})) == PEER_A
-    assert WireguardPublicKey.parse([]) is None
-    assert "/etc/wireguard/wg0.key" in command
-    assert "wg pubkey" in command
+
+async def test_public_key_simulated_seam_reads_key():
     simulated = SimulatedHost(name="h", wireguard_public_keys={"wg0": PEER_A})
     assert await WireguardPublicKey.process(simulated) == PEER_A
-    host = CannedShellHost({command: PEER_A})
-    assert await WireguardPublicKey.process(host, sudo=True, doas=True) == PEER_A
-    assert host.privileged_shells == [(command, {"sudo": True, "su": False, "doas": True})]
-    assert not host.shells
+    assert await WireguardPublicKey.process(simulated, "other") is None
+
 
 
 async def test_public_key_rejects_invalid_interface():
@@ -333,56 +330,6 @@ async def test_public_key_rejects_invalid_interface():
         WireguardPublicKey.command("../wg0")
     with pytest.raises(ValueError):
         WireguardPeers.command("../wg0")
-
-
-async def test_peers_parse_dump_without_private_material():
-    host = CannedShellHost({WireguardPeers.command("wg0"): DUMP})
-    peers = await WireguardPeers.process(host)
-    assert peers == {
-        PEER_A: WireguardPeerInfo(
-            allowed_ips=["10.0.0.2/32", "fd00::2/128"],
-            endpoint="203.0.113.1:51820",
-            persistent_keepalive=25,
-            latest_handshake=1234,
-            transfer_rx=100,
-            transfer_tx=200,
-        ),
-        PEER_B: WireguardPeerInfo(
-            allowed_ips=[], endpoint=None, persistent_keepalive=0,
-            latest_handshake=None, transfer_rx=0, transfer_tx=0,
-        ),
-    }
-    assert "private-key" not in repr(peers)
-    assert "secret" not in repr(peers)
-    assert WireguardPeers.parse([]) == {}
-    assert WireguardPeers.parse(["bad\tshort\n", "bad\tkey\tx\ty\tz\tNaN\n"]) == {}
-    command = WireguardPeers.command("wg0")
-    assert await WireguardPeers.process(host, "wg0", su=True) == peers
-    assert host.privileged_shells == [(command, {"sudo": False, "su": True, "doas": False})]
-
-
-def test_peers_parse_reads_keepalive_from_the_last_dump_column():
-    """Pin the dump column order, which ends with the keepalive.
-
-    Reading column five as the keepalive made a configured
-    ``PersistentKeepalive = 25`` read back as ``0``, so ``sync_peers`` planned
-    the same synchronization on every run, and the handshake time and both
-    transfer counters were each reported one column away from their meaning.
-    """
-    row = (
-        "the-interface\tnone\t51820\toff\n"
-        f"{PEER_A}\t(none)\t203.0.113.1:51820\t10.0.0.2/32\t1700000000\t1024\t4096\t25\n"
-    )
-    peer = WireguardPeers.parse(row.splitlines())[PEER_A]
-    assert peer["latest_handshake"] == 1700000000
-    assert peer["transfer_rx"] == 1024
-    assert peer["transfer_tx"] == 4096
-    assert peer["persistent_keepalive"] == 25
-    short = WireguardPeers.parse(
-        ["iface\tx\ty\tz", f"{PEER_A}\t(none)\t203.0.113.1:51820\t10.0.0.2/32\t7\n"]
-    )[PEER_A]
-    assert short["latest_handshake"] == 7
-    assert short["persistent_keepalive"] == 0
 
 
 async def test_peers_seam_returns_copies():
@@ -404,20 +351,7 @@ async def test_peers_seam_returns_copies():
     assert await WireguardPeers.process(simulated, "other") == {}
 
 
-async def test_service_state_parses_and_defaults():
-    command = WireguardServiceState.command("wg0")
-    assert WireguardServiceState.parse(["active\n", "enabled\n"]) == {
-        "active": True, "enabled": True, "enablement": "enabled"
-    }
-    assert WireguardServiceState.parse(["inactive", "disabled"]) == {
-        "active": False, "enabled": False, "enablement": "disabled"
-    }
-    assert WireguardServiceState.parse(["active", "enabled-runtime"]) == {
-        "active": True, "enabled": False, "enablement": "enabled-runtime"
-    }
-    assert await WireguardServiceState.process(CannedShellHost({command: "active\nenabled\n"})) == {
-        "active": True, "enabled": True, "enablement": "enabled"
-    }
+async def test_service_state_simulated_seam_defaults_and_runtime():
     simulated = SimulatedHost(name="h")
     assert await WireguardServiceState.process(simulated) == {
         "active": False, "enabled": False, "enablement": "disabled"
@@ -430,20 +364,11 @@ async def test_service_state_parses_and_defaults():
     }
 
 
-async def test_config_marker_parse_and_privileged_read():
-    command = WireguardConfig.command("wg0")
-    tokens = shlex.split(command)
-    assert tokens[:2] == ["sh", "-c"]
-    assert len(tokens) == 3
-    assert tokens[2].startswith("if [ -e ") and tokens[2].endswith("; fi")
-    assert WireguardConfig.parse(f"{WireguardConfig.MARKER}\n") == ""
-    assert WireguardConfig.parse("") is None
-    assert WireguardConfig.parse(WireguardConfig.MARKER + "\n" + CONFIG) == CONFIG
-    host = CannedShellHost({command: WireguardConfig.MARKER + "\n" + CONFIG})
-    assert await WireguardConfig.process(host, sudo=True) == CONFIG
-    assert host.privileged_shells == [(command, {"sudo": True, "su": False, "doas": False})]
+
+async def test_config_simulated_seam_and_check_read_failure():
     simulated = SimulatedHost(name="h", remote_files={"/etc/wireguard/wg0.conf": CONFIG.encode()})
     assert await WireguardConfig.process(simulated) == CONFIG
+    command = WireguardConfig.command("wg0")
     failed = CannedShellHost({command: WireguardConfig.MARKER + "\n"})
     failed.failures[command] = 1
     with pytest.raises(CommandError):
@@ -451,7 +376,8 @@ async def test_config_marker_parse_and_privileged_read():
     assert failed.check_calls == [command]
 
 
-async def test_private_install_and_forwarding_facts_are_offline():
+
+async def test_private_install_and_forwarding_simulated_seams():
     installed = SimulatedHost(name="h")
     assert await _WireguardInstalled.process(installed) is False
     assert await _WireguardForwarding.process(installed) is False
@@ -459,8 +385,7 @@ async def test_private_install_and_forwarding_facts_are_offline():
     installed.wireguard_ip_forward = True
     assert await _WireguardInstalled.process(installed) is True
     assert await _WireguardForwarding.process(installed) is True
-    assert _WireguardInstalled.parse(["yes"]) is True
-    assert _WireguardForwarding.parse(["0"]) is False
+
 
 
 # --- Config helpers and descriptors -----------------------------------------
@@ -759,23 +684,6 @@ async def test_template_readback_handles_missing_files_without_returning_keys(tm
         assert PRIVATE_KEY not in result.stdout + result.stderr
 
 
-async def test_config_read_and_metadata_follow_requested_privilege():
-    template_command = _WireguardConfigTemplate.command()
-    metadata_command = _WireguardFileMetadata.command("/etc/wireguard/wg0.conf")
-    content = _render_config("wg0", None, None, None, (), "/etc/wireguard")
-    host = CannedShellHost({
-        template_command: WireguardConfig.MARKER + "\n" + content,
-        metadata_command: "present\n0 0 600\n",
-    })
-    ctx, commands = await materialize(host, op(wireguard.configure_interface, sudo=True, doas=True))
-    assert not ctx.changed and not commands
-    assert not host.shells
-    assert host.privileged_shells == [
-        (template_command, {"sudo": True, "su": False, "doas": True}),
-        (metadata_command, {"sudo": True, "su": False, "doas": True}),
-    ]
-
-
 @pytest.mark.parametrize("old_key", ["wg0.key", PEER_A, ""])
 async def test_configure_repairs_legacy_or_different_key_and_converges(old_key):
     host = SimulatedHost(name="h", remote_files={
@@ -803,23 +711,6 @@ async def test_configure_missing_key_fails_without_overwriting():
     with pytest.raises(CommandError):
         await send_command(host, commands[1])
     assert host.remote_files["/etc/wireguard/wg0.conf"] == b"previous\n"
-
-
-async def test_raw_config_example_does_not_print_secrets(tmp_path, monkeypatch, capsys):
-    example = Path(__file__).resolve().parents[3] / "examples/modules/wireguard/wireguard_config.py"
-    program = runpy.run_path(str(example))
-    (tmp_path / "inventory.json").write_text('[{"host": "node", "family": "Ubuntu", "connection": {}}]')
-    monkeypatch.chdir(tmp_path)
-
-    async def gather(*args, **kwargs):
-        return {"node": CONFIG}
-
-    monkeypatch.setitem(program["main"].__globals__, "gather_fact", gather)
-    await program["main"](["--inventory", str(tmp_path / "inventory.json")])
-    output = capsys.readouterr().out
-    assert PRIVATE_KEY not in output
-    assert '"present": true' in output
-    assert '"empty": false' in output
 
 
 # --- Operations --------------------------------------------------------------
@@ -854,17 +745,6 @@ async def test_ensure_keypair_preserves_existing_and_generates_once():
     await send_command(host, WireguardKeypairCommand("wg0"))
     assert host.wireguard_public_keys["wg0"] == public
     assert host.remote_files["/etc/wireguard/wg0.key"] == private
-
-
-async def test_ensure_keypair_rejects_live_key_without_private_file():
-    host = SimulatedHost(
-        name="h", wireguard_interfaces=["wg0"], wireguard_public_keys={"wg0": PEER_A}
-    )
-    with pytest.raises(ValueError, match="refusing to generate a different private key"):
-        await materialize(host, op(wireguard.ensure_keypair))
-    host.remote_files["/etc/wireguard/wg0.key"] = b""
-    with pytest.raises(ValueError, match="not a valid WireGuard private key"):
-        await materialize(host, op(wireguard.ensure_keypair))
 
 
 async def test_ensure_keypair_preserves_seeded_file_and_reconciles_metadata():
@@ -957,63 +837,6 @@ async def test_sync_peers_only_runs_for_active_config_and_drift():
     assert "without restarting" not in ctx.reason
 
 
-async def test_sync_peers_normalizes_order_and_disabled_keepalive():
-    host = SimulatedHost(
-        name="h", wireguard_interfaces=["wg0"],
-        wireguard_peers={"wg0": {PEER_A: WireguardPeerInfo(
-            allowed_ips=["fd00::2/128", "10.0.0.2/32"],
-            endpoint="203.0.113.1:51820", persistent_keepalive=25,
-            latest_handshake=None, transfer_rx=0, transfer_tx=0,
-        )}},
-        remote_files={"/etc/wireguard/wg0.conf": CONFIG.encode()},
-    )
-    ctx, commands = await materialize(host, op(wireguard.sync_peers))
-    assert not ctx.changed and commands == []
-    host.wireguard_peers["wg0"][PEER_A]["persistent_keepalive"] = 0
-    ctx, commands = await materialize(host, op(wireguard.sync_peers))
-    assert ctx.changed and len(commands) == 1
-
-
-async def test_sync_peers_uses_requested_privilege_for_live_facts():
-    command = WireguardConfig.command("wg0")
-    host = CannedShellHost({
-        WireguardInterfaces.COMMAND: "wg0\n",
-        WireguardPeers.command("wg0"): "\n".join(DUMP.splitlines()[:2]) + "\n",
-        command: WireguardConfig.MARKER + "\n" + CONFIG,
-    })
-    ctx, commands = await materialize(host, op(wireguard.sync_peers, sudo=True, doas=True))
-    assert not ctx.changed and commands == []
-    assert {shell for shell, _flags in host.privileged_shells} == {
-        WireguardInterfaces.COMMAND, WireguardPeers.command("wg0"), command
-    }
-    assert all(flags == {"sudo": True, "su": False, "doas": True} for _shell, flags in host.privileged_shells)
-
-
-async def test_sync_peers_reads_hostname_checksum_with_requested_privilege():
-    import hashlib
-
-    text = CONFIG.replace("203.0.113.1:51820", "vpn.example.test:51820")
-    checksum_command = _WireguardPeerConfigChecksum.command("wg0")
-    host = CannedShellHost({
-        WireguardInterfaces.COMMAND: "wg0\n",
-        WireguardPeers.command("wg0"): "\n".join(DUMP.splitlines()[:2]) + "\n",
-        WireguardConfig.command("wg0"): WireguardConfig.MARKER + "\n" + text,
-        checksum_command: hashlib.sha256(text.encode()).hexdigest() + "\n",
-    })
-    ctx, commands = await materialize(host, op(wireguard.sync_peers, sudo=True))
-    assert not ctx.changed and commands == []
-    assert (checksum_command, {"sudo": True, "su": False, "doas": False}) in host.privileged_shells
-
-
-async def test_sync_peers_rejects_preshared_key_config():
-    host = SimulatedHost(name="h", wireguard_interfaces=["wg0"])
-    host.remote_files["/etc/wireguard/wg0.conf"] = (
-        CONFIG + f"\n[Peer]\nPublicKey = {PEER_B}\nPresharedKey = secret\n"
-    ).encode()
-    with pytest.raises(ValueError, match="preshared keys are not supported"):
-        await materialize(host, op(wireguard.sync_peers))
-
-
 async def test_sync_peers_hostname_endpoints_converge_with_applied_checksum():
     import hashlib
 
@@ -1084,13 +907,21 @@ async def test_manage_service_promotes_runtime_enablement_to_persistent():
     assert not ctx.changed and commands == []
 
 
-async def test_restart_inactive_starts_it():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(wireguard.manage_service, restarted=True))
-    assert ctx.changed
-    assert commands[0] == WireguardServiceCommand("wg0", "start")
-    await send_command(host, commands[0])
-    assert host.wireguard_interfaces == ["wg0"]
+@pytest.mark.parametrize(
+    ("func", "extra_kwargs", "expected_changed"),
+    [
+        pytest.param(wireguard.install_wireguard, {}, True, id="install_wireguard"),
+        pytest.param(wireguard.ensure_keypair, {}, True, id="ensure_keypair"),
+        pytest.param(wireguard.configure_interface, {"present": False}, False, id="configure_interface"),
+        pytest.param(wireguard.sync_peers, {}, False, id="sync_peers"),
+        pytest.param(wireguard.manage_service, {}, True, id="manage_service"),
+    ],
+)
+async def test_operations_absorb_unknown_kwargs(func, extra_kwargs, expected_changed):
+    ctx, _commands = await materialize(
+        SimulatedHost(name="h"), op(func, future_flag="ignored", **extra_kwargs)
+    )
+    assert ctx.changed is expected_changed
 
 
 # --- End-to-end and exports --------------------------------------------------

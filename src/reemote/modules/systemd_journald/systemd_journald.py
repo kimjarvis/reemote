@@ -34,7 +34,11 @@ _SIZE_MULTIPLIERS = {"": 1, "B": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 
 
 
 def _parse_config(output: Iterable[str]) -> dict[str, str]:
-    """Parse active assignments in ``[Journal]`` sections, last value wins."""
+    """Parse active assignments in ``[Journal]`` sections, last value wins.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
+    """
     config: dict[str, str] = {}
     in_journal = False
     for line in output:
@@ -53,7 +57,11 @@ def _parse_config(output: Iterable[str]) -> dict[str, str]:
 
 
 def _simulated_config(remote_files: dict[str, bytes]) -> dict[str, str]:
-    """Merge the admin-managed main config and drop-ins in filename order."""
+    """Merge the admin-managed main config and drop-ins in filename order.
+
+    Args:
+        remote_files (dict[str, bytes]): The ``remote_files`` parameter.
+    """
     paths = sorted(
         path
         for path in remote_files
@@ -71,7 +79,11 @@ def _simulated_config(remote_files: dict[str, bytes]) -> dict[str, str]:
 
 
 def _merge_config(files: dict[str, dict[str, str]]) -> dict[str, str]:
-    """Merge parsed files in the same order the real config walk uses."""
+    """Merge parsed files in the same order the real config walk uses.
+
+    Args:
+        files (dict[str, dict[str, str]]): The ``files`` parameter.
+    """
     config: dict[str, str] = {}
     for path in sorted(files):
         config.update(files[path])
@@ -79,7 +91,14 @@ def _merge_config(files: dict[str, dict[str, str]]) -> dict[str, str]:
 
 
 def _setting_value(value: str | int | bool) -> str:
-    """Render a hashable setting value, rejecting embedded line breaks."""
+    """Render a hashable setting value, rejecting embedded line breaks.
+
+    Args:
+        value (str | int | bool): The ``value`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if isinstance(value, bool):
         rendered = "yes" if value else "no"
     else:
@@ -93,7 +112,14 @@ def _setting_value(value: str | int | bool) -> str:
 
 
 def _render_config(settings: tuple[tuple[str, str | int | bool], ...]) -> str:
-    """Render a complete ``[Journal]`` drop-in, with duplicate keys collapsed."""
+    """Render a complete ``[Journal]`` drop-in, with duplicate keys collapsed.
+
+    Args:
+        settings (tuple[tuple[str, str | int | bool], ...]): The ``settings`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     values: dict[str, str] = {}
     for key, value in settings:
         if not _CONFIG_PATTERN.fullmatch(key):
@@ -103,7 +129,14 @@ def _render_config(settings: tuple[tuple[str, str | int | bool], ...]) -> str:
 
 
 def _parse_size(value: str) -> int:
-    """Parse journalctl's byte-size suffix vocabulary into bytes."""
+    """Parse journalctl's byte-size suffix vocabulary into bytes.
+
+    Args:
+        value (str): The ``value`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     match = _SIZE_PATTERN.fullmatch(value)
     if not match:
         raise ValueError(f"invalid journal size: {value!r}")
@@ -111,7 +144,11 @@ def _parse_size(value: str) -> int:
 
 
 def _spool_path(dest: str) -> str:
-    """Return the deterministic, destination-specific temporary spool path."""
+    """Return the deterministic, destination-specific temporary spool path.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-journald-{digest}/journald.conf"
 
@@ -130,18 +167,18 @@ class JournaldConfig:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``systemd-analyze cat-config`` preserves systemd's drop-in precedence and includes vendor/runtime
+          directories; the cat fallback covers systems without that subcommand. Only
+          assignments in a [Journal] section are retained; later files/assignments win.
+          The command ends in ``|| true`` so a host with no journald config still reads {}.
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_facts.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original. ``systemd-analyze cat-config`` preserves systemd's
@@ -153,7 +190,9 @@ class JournaldConfig:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
-        """Parse cat-config output into the effective settings dictionary."""
+        """Parse cat-config output into the effective settings dictionary.
+
+        """
         return _parse_config(output)
 
     @classmethod
@@ -177,18 +216,19 @@ class JournaldDiskUsage:
 
     **Returns:**
 
-    ```python
-    int | None
-    ```
+    ``int`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        journalctl prints a human-readable sentence such as "Archived and active
+          journals take up 1.5G in the file system." The final ``|| true`` makes an
+          unreadable/absent journal read as None. ``LC_ALL=C`` keeps the parsed sentence
+          stable across host locales.
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_facts.py``.
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # A reemote original. journalctl prints a human-readable sentence such as
@@ -202,7 +242,9 @@ class JournaldDiskUsage:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> int | None:
-        """Extract the byte count from journalctl's disk-usage sentence."""
+        """Extract the byte count from journalctl's disk-usage sentence.
+
+        """
         for line in output:
             match = cls._PATTERN.search(line)
             if match:
@@ -230,18 +272,18 @@ class JournaldStorageMode:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Explicit persistent/volatile/none settings are authoritative. With the default
+          auto mode, an existing persistent directory means persistent storage;
+          otherwise the runtime is volatile. Invalid values fall back to auto, matching
+          systemd's handling.
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_facts.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original. Explicit persistent/volatile/none settings are
@@ -256,7 +298,9 @@ class JournaldStorageMode:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str:
-        """Resolve configured storage and persistent-directory presence."""
+        """Resolve configured storage and persistent-directory presence.
+
+        """
         lines = list(output)
         mode = _parse_config(lines).get("Storage", "auto").strip().lower()
         if mode not in {"persistent", "volatile", "none", "auto"}:
@@ -295,18 +339,19 @@ class JournaldVerifyStatus:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Verification returns nonzero for corruption, so the shell converts that status
+          into a marker rather than letting the transport raise. A missing journalctl
+          binary likewise reports False.
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_facts.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original. Verification returns nonzero for corruption, so the
@@ -320,7 +365,9 @@ class JournaldVerifyStatus:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> bool:
-        """Return the verification marker, defaulting to False when absent."""
+        """Return the verification marker, defaulting to False when absent.
+
+        """
         return any(line == "#reemote-journald-verify True" for line in output)
 
     @classmethod
@@ -333,7 +380,19 @@ class JournaldVerifyStatus:
 
 
 class _JournaldDropin:
-    """Raw drop-in text for idempotence, or None when the file is absent."""
+    """Raw drop-in text for idempotence, or None when the file is absent.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_JournaldDropin, <path>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+    """
 
     MARKER = "#reemote-journald-dropin"
 
@@ -354,7 +413,21 @@ class _JournaldDropin:
 
 
 class _JournaldPersistentDirectory:
-    """The persistent directory's ``(mode, owner, group)``, or None."""
+    """The persistent directory's ``(mode, owner, group)``, or None.
+
+    **Commands:**
+
+    ```bash
+    stat -c '%a %U %G' /var/log/journal 2>/dev/null || true
+    ```
+
+    **Returns:**
+
+    ``tuple[str, str, str]`` | None
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
 
     COMMAND = "stat -c '%a %U %G' /var/log/journal 2>/dev/null || true"
 
@@ -387,7 +460,12 @@ class _JournaldPersistentDirectory:
 
 @dataclass(frozen=True)
 class JournaldConfigUploadCommand(TransferCommand):
-    """Spool a journald drop-in to a destination-derived ``/tmp`` path."""
+    """Spool a journald drop-in to a destination-derived ``/tmp`` path.
+
+    Yielded by [`config`][reemote.modules.systemd_journald.systemd_journald.config] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
+    """
 
     content: str
     dest: str
@@ -403,7 +481,14 @@ class JournaldConfigUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class JournaldConfigInstallCommand(Command):
-    """Install a spooled journald drop-in ``0644`` and remove its spool."""
+    """Install a spooled journald drop-in ``0644`` and remove its spool.
+
+    Yielded by [`config`][reemote.modules.systemd_journald.systemd_journald.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
+    """
 
     spool: str
     dest: str
@@ -422,7 +507,14 @@ class JournaldConfigInstallCommand(Command):
 
 @dataclass(frozen=True)
 class JournaldConfigRemoveCommand(Command):
-    """Remove one journald drop-in file."""
+    """Remove one journald drop-in file.
+
+    Yielded by [`config`][reemote.modules.systemd_journald.systemd_journald.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -432,7 +524,12 @@ class JournaldConfigRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class JournaldRestartCommand(Command):
-    """Restart ``systemd-journald.service`` after a configuration change."""
+    """Restart ``systemd-journald.service`` after a configuration change.
+
+    Yielded by [`config`][reemote.modules.systemd_journald.systemd_journald.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+    """
 
     def shell(self) -> str:
         return "systemctl restart systemd-journald.service"
@@ -440,7 +537,14 @@ class JournaldRestartCommand(Command):
 
 @dataclass(frozen=True)
 class JournaldDirectoryCommand(Command):
-    """Create/repair or remove the persistent journal directory."""
+    """Create/repair or remove the persistent journal directory.
+
+    Yielded by [`persistent`][reemote.modules.systemd_journald.systemd_journald.persistent] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``enabled``.
+    """
 
     enabled: bool
 
@@ -462,7 +566,14 @@ class JournaldDirectoryCommand(Command):
 
 @dataclass(frozen=True)
 class JournaldMaintenanceCommand(Command):
-    """Render one journalctl maintenance action."""
+    """Render one journalctl maintenance action.
+
+    Yielded by [`persistent`][reemote.modules.systemd_journald.systemd_journald.persistent] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``size``, ``time``, ``files``.
+    """
 
     action: str
     size: str | None = None
@@ -485,7 +596,14 @@ class JournaldMaintenanceCommand(Command):
 
 
 def _dropin_path(dropin_name: str) -> str:
-    """Validate a drop-in basename and return its absolute path."""
+    """Validate a drop-in basename and return its absolute path.
+
+    Args:
+        dropin_name (str): The ``dropin_name`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if (
         not dropin_name.endswith(".conf")
         or dropin_name in {".conf", "..conf"}
@@ -509,29 +627,42 @@ async def config(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        settings (tuple[tuple[str, str | int | bool], ...]): Ordered setting
-            pairs; duplicate keys use the last value. A tuple, not a dict,
-            because operation arguments must be hashable.
-        dropin_name (str): Filename under ``/etc/systemd/journald.conf.d/``.
-            Defaults to "99-reemote.conf".
-        present (bool, optional): Whether the drop-in should exist. Defaults
-            to True.
+        settings (tuple[tuple[str, str | int | bool], ...], optional): Ordered
+            setting pairs; duplicate keys use the last value. A tuple, not a dict,
+            because operation arguments must be hashable. Defaults to ().
+        dropin_name (str, optional): Filename under ``/etc/systemd/journald.conf.d/``. Defaults to
+            '99-reemote.conf'.
+        present (bool, optional): Whether the drop-in should exist. Defaults to
+            True.
         restarted (bool, optional): Restart journald after a changed write or
             removal. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Spool transfer plus elevated install, or removal, followed by
-            a restart when requested and the file changed.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    systemctl restart systemd-journald.service
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_config.py``.
+    Spool transfer plus elevated install, or removal, followed by a restart when
+      requested and the file changed.
+
+    Descriptor types yielded on changes: ``JournaldConfigUploadCommand``, ``JournaldConfigInstallCommand``, ``JournaldConfigRemoveCommand``, ``JournaldRestartCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_JournaldDropin``.
+        Early-return gates skip yielding when ``current == desired`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``JournaldConfigUploadCommand`` then ``JournaldConfigInstallCommand`` then ``JournaldConfigRemoveCommand``
+          then ``JournaldRestartCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original adapting the proposal. The proposed dict is replaced
@@ -566,27 +697,37 @@ async def persistent(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        enabled (bool, optional): Create the persistent directory, set
-            ``Storage=persistent``, restart and flush when changed. ``False``
-            sets ``Storage=volatile``, restarts and removes the directory.
-            Defaults to True.
+        enabled (bool, optional): Create the persistent directory, set ``Storage=persistent``,
+            restart and flush when changed. ``False`` sets ``Storage=volatile``, restarts and removes
+            the directory. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Directory/configuration mutations, a restart when configuration
-            changes, and a flush when enabling persistent storage or repairing its
-            directory.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError, ValueError
+    ```bash
+    systemctl restart systemd-journald.service
+    journalctl --rotate
+    journalctl --flush
     ```
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/systemd_journald/systemd_journald_persistent.py`` and
-        ``examples/modules/systemd_journald/systemd_journald_persistent_disable.py``.
+    Directory/configuration mutations, a restart when configuration changes, and a
+      flush when enabling persistent storage or repairing its directory.
+
+    Descriptor types yielded on changes: ``JournaldConfigUploadCommand``, ``JournaldConfigInstallCommand``, ``JournaldRestartCommand``, ``JournaldDirectoryCommand``, ``JournaldMaintenanceCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`JournaldConfig`][reemote.modules.systemd_journald.systemd_journald.JournaldConfig], ``_JournaldPersistentDirectory``, ``_JournaldDropin``.
+        Descriptors are constructed in code order (``JournaldConfigUploadCommand`` then ``JournaldConfigInstallCommand`` then ``JournaldRestartCommand``
+          then ``JournaldDirectoryCommand`` then ``JournaldMaintenanceCommand``) and their ``shell()``/``transfer()`` methods render command
+          lines when the driver materializes the plan, so value validation inside
+          ``shell()`` fires at render time. Requests elevate command execution with
+          ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original. Both halves are fact-gated: the directory's exact
@@ -649,28 +790,43 @@ async def vacuum(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        size (str | None, optional): Maximum disk usage, for example "500M".
-            When set, the operation is skipped unless current usage exceeds it.
-            Defaults to None.
+        size (str | None, optional): Maximum disk usage, for example "500M". When
+            set, the operation is skipped unless current usage exceeds it. Defaults to
+            None.
         time (str | None, optional): Maximum archived-journal age, for example
             "14d". Defaults to None.
         files (int | None, optional): Maximum number of archived journal files.
             Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The journalctl vacuum command when the size threshold is
-            exceeded, or always for time/file limits which have no pre-state
-            fact.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError, ValueError
+    ```bash
+    journalctl --rotate
+    journalctl --flush
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_vacuum.py``.
+    The journalctl vacuum command when the size threshold is exceeded, or always for
+      time/file limits which have no pre-state fact.
+
+    Descriptor types yielded on changes: ``JournaldMaintenanceCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`JournaldDiskUsage`][reemote.modules.systemd_journald.systemd_journald.JournaldDiskUsage].
+        Early-return gates skip yielding when ``usage is not None and usage <= _parse_size(size)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``journal disk usage unavailable, will run requested vacuum``; ``journal archive thresholds requested, will vacuum``), and
+          ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``JournaldMaintenanceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original. Disk usage can gate a size threshold. Age and count
@@ -714,17 +870,24 @@ async def rotate(
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The ``journalctl --rotate`` command, always.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    None
+    ```bash
+    journalctl --rotate
+    journalctl --flush
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_rotate.py``.
+    The ``journalctl --rotate`` command, always.
+
+    Descriptor types yielded on changes: ``JournaldMaintenanceCommand``.
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``journal rotation requested``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``JournaldMaintenanceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original and intentionally stateless: rotation is a requested
@@ -744,17 +907,24 @@ async def flush(
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The ``journalctl --flush`` command, always.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    None
+    ```bash
+    journalctl --flush
+    journalctl --rotate
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_flush.py``.
+    The ``journalctl --flush`` command, always.
+
+    Descriptor types yielded on changes: ``JournaldMaintenanceCommand``.
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``journal flush requested``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``JournaldMaintenanceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original and intentionally stateless: flushing requests a

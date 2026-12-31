@@ -33,11 +33,12 @@ from ..systemd.systemd import SystemdServiceEnabled, SystemdServiceState, unit_n
 
 
 class CaddyConfigValidation(TypedDict):
-    """
+    """``CaddyConfigValidation`` response fields.
+
     Attributes:
-        valid: Whether ``caddy validate`` exited successfully.
-        warnings: Diagnostic lines that do not make validation fail.
-        errors: Diagnostic lines explaining a failed validation.
+        valid (bool): Whether ``caddy validate`` exited successfully.
+        warnings (list[str]): Diagnostic lines that do not make validation fail.
+        errors (list[str]): Diagnostic lines explaining a failed validation.
     """
 
     valid: bool
@@ -46,7 +47,12 @@ class CaddyConfigValidation(TypedDict):
 
 
 def _validation_result(exit_status: int, stderr: str = "") -> CaddyConfigValidation:
-    """Build the public validation record from Caddy's process result."""
+    """Build the public validation record from Caddy's process result.
+
+    Args:
+        exit_status (int): The ``exit_status`` parameter.
+        stderr (str, optional): The ``stderr`` parameter. Defaults to ''.
+    """
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
     warnings = [line for line in lines if "warn" in line.lower()]
     errors = [] if exit_status == 0 else [line for line in lines if line not in warnings]
@@ -58,6 +64,11 @@ def _validation_result(exit_status: int, stderr: str = "") -> CaddyConfigValidat
 
 
 def _copy_validation(value: CaddyConfigValidation) -> CaddyConfigValidation:
+    """Run the ``caddy._copy_validation`` helper.
+
+    Args:
+        value (CaddyConfigValidation): The ``value`` parameter.
+    """
     return {
         "valid": value["valid"],
         "warnings": list(value["warnings"]),
@@ -79,16 +90,18 @@ class CaddyVersion:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Caddy prints one line such as ``v2.10.2 h1:...``. The first field is the upstream
+          version; custom builds retain whatever version string they were built with. A
+          missing executable is a normal absent fact, not an error.
 
+        Transport uses ``run_shell_result`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # Caddy prints one line such as ``v2.10.2 h1:...``. The first field is the
@@ -121,6 +134,8 @@ class CaddyVersion:
 class CaddyConfig:
     """The text of a Caddyfile, or None when the file is absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(CaddyConfig, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -129,16 +144,17 @@ class CaddyConfig:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Reuses the shared file-content fact so restrictive ownership and hidden parent
+          directories receive the same elevated fallback as every other root-owned
+          configuration read in reemote.
 
+        Transport uses fact composition over sibling reads.
     """
 
     # Reuses the shared file-content fact so restrictive ownership and hidden
@@ -152,6 +168,10 @@ class CaddyConfig:
 class CaddyConfigValidation:
     """Whether Caddy accepts a configuration file.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(CaddyConfigValidation, <path>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -160,16 +180,17 @@ class CaddyConfigValidation:
 
     **Returns:**
 
-    ```python
-    CaddyConfigValidation
-    ```
+    [`CaddyConfigValidation`][reemote.modules.caddy.caddy.CaddyConfigValidation]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
-
+    Note: Implementation details
+        Transport uses privileged result transport with explicit exit-127 handling.
     """
 
     @classmethod
@@ -230,6 +251,8 @@ class CaddyConfigValidation:
 class CaddyServiceState:
     """The systemd active state of Caddy's service, or None.
 
+    Pass ``service`` to ``process`` (``ctx.facts.get(CaddyServiceState, <service>)``).
+
     **Commands:**
 
     ```bash
@@ -238,16 +261,15 @@ class CaddyServiceState:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     @classmethod
@@ -260,6 +282,8 @@ class CaddyServiceState:
 class CaddyServiceEnabled:
     """Whether Caddy's systemd service is enabled on boot.
 
+    Pass ``service`` to ``process`` (``ctx.facts.get(CaddyServiceEnabled, <service>)``).
+
     **Commands:**
 
     ```bash
@@ -268,16 +292,15 @@ class CaddyServiceEnabled:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     @classmethod
@@ -289,11 +312,24 @@ class CaddyServiceEnabled:
 
 
 def _spool_path(dest: str) -> str:
+    """Run the ``caddy._spool_path`` helper.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-caddy-{digest}/content"
 
 
 def _mode_number(mode: str) -> int:
+    """Run the ``caddy._mode_number`` helper.
+
+    Args:
+        mode (str): The ``mode`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     digits = mode.strip().lower().removeprefix("0o")
     if not digits or any(char not in "01234567" for char in digits):
         raise ValueError(f"invalid octal mode: {mode!r}")
@@ -308,7 +344,14 @@ _FAMILY_MANAGERS = {"debian": "apt", "redhat": "dnf"}
 
 @dataclass(frozen=True)
 class CaddyUpdateCommand(Command):
-    """Refresh the distribution's package indexes before installing Caddy."""
+    """Refresh the distribution's package indexes before installing Caddy.
+
+    Yielded by [`packages`][reemote.modules.caddy.caddy.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``manager``.
+    """
 
     manager: str = "apt"
 
@@ -318,7 +361,14 @@ class CaddyUpdateCommand(Command):
 
 @dataclass(frozen=True)
 class CaddyPackageCommand(Command):
-    """Install or remove the distribution's ``caddy`` package (apt or dnf)."""
+    """Install or remove the distribution's ``caddy`` package (apt or dnf).
+
+    Yielded by [`packages`][reemote.modules.caddy.caddy.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``manager``, ``present``.
+    """
 
     manager: str = "apt"
     present: bool = True
@@ -332,7 +382,12 @@ class CaddyPackageCommand(Command):
 
 @dataclass(frozen=True)
 class CaddyConfigUploadCommand(TransferCommand):
-    """Spool Caddyfile text to a deterministic path under ``/tmp``."""
+    """Spool Caddyfile text to a deterministic path under ``/tmp``.
+
+    Yielded by [`config`][reemote.modules.caddy.caddy.config] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
+    """
 
     content: str
     dest: str
@@ -348,7 +403,14 @@ class CaddyConfigUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class CaddyConfigValidateCommand(Command):
-    """Validate the staged Caddyfile before it is installed."""
+    """Validate the staged Caddyfile before it is installed.
+
+    Yielded by [`config`][reemote.modules.caddy.caddy.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
+    """
 
     spool: str
     dest: str
@@ -371,7 +433,14 @@ class CaddyConfigValidateCommand(Command):
 
 @dataclass(frozen=True)
 class CaddyConfigInstallCommand(Command):
-    """Install a staged Caddyfile atomically with its requested metadata."""
+    """Install a staged Caddyfile atomically with its requested metadata.
+
+    Yielded by [`config`][reemote.modules.caddy.caddy.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``mode``, ``user``, ``group``.
+    """
 
     spool: str
     dest: str
@@ -408,7 +477,14 @@ class CaddyConfigInstallCommand(Command):
 
 @dataclass(frozen=True)
 class CaddyConfigRemoveCommand(Command):
-    """Remove a managed Caddyfile."""
+    """Remove a managed Caddyfile.
+
+    Yielded by [`config`][reemote.modules.caddy.caddy.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -418,7 +494,14 @@ class CaddyConfigRemoveCommand(Command):
 
 @dataclass(frozen=True)
 class CaddyValidateCommand(Command):
-    """Run Caddy's validator against a configuration file."""
+    """Run Caddy's validator against a configuration file.
+
+    Yielded by [`validate`][reemote.modules.caddy.caddy.validate] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -428,7 +511,14 @@ class CaddyValidateCommand(Command):
 
 @dataclass(frozen=True)
 class CaddyServiceCommand(Command):
-    """One systemd action for Caddy's service unit."""
+    """One systemd action for Caddy's service unit.
+
+    Yielded by [`config`][reemote.modules.caddy.caddy.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``unit``.
+    """
 
     action: str
     unit: str = "caddy.service"
@@ -446,36 +536,47 @@ async def packages(
 ) -> AsyncGenerator[Command]:
     """Install, upgrade or remove the Caddy package (apt or dnf).
 
-    The host's distribution family selects the manager: apt on Debian/Ubuntu,
-    dnf on RedHat. Any other family raises ``ValueError``.
+    The host's distribution family selects the manager: apt on Debian/Ubuntu, dnf on
+      RedHat. Any other family raises ``ValueError``.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        present (bool, optional): Whether the ``caddy`` package should be
-            installed. Defaults to True.
-        latest (bool, optional): Upgrade an installed Caddy package when the
-            package manager reports a newer candidate. Defaults to False.
+        present (bool, optional): Whether the ``caddy`` package should be installed.
+            Defaults to True.
+        latest (bool, optional): Upgrade an installed Caddy package when the package
+            manager reports a newer candidate. Defaults to False.
         update (bool, optional): Refresh the package indexes before the package
             command. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated update/install/remove commands for the family's
-            package manager.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated update/install/remove commands for the family's package manager.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``CaddyUpdateCommand``, ``CaddyPackageCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, caddy
 
         yield op(caddy.packages, name="Install Caddy", sudo=True)
         yield op(caddy.packages, name="Remove Caddy", present=False, sudo=True)
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``LinuxDistribution``, ``packages_fact``, ``upgradable_fact``.
+        Descriptors are constructed in code order (``CaddyUpdateCommand`` then ``CaddyPackageCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # A Caddy-specific convenience over the distribution's package model. The
@@ -557,42 +658,53 @@ async def config(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        content (str, optional): Desired Caddyfile text. Defaults to "".
-        path (str, optional): Caddyfile path. Defaults to
-            ``/etc/caddy/Caddyfile``.
-        mode (str, optional): Octal file mode. Defaults to "0644".
-        user (str | None, optional): File owner. Defaults to "root".
-        group (str | None, optional): File group. Defaults to "caddy".
-        present (bool, optional): Whether the file should exist.
-            Defaults to True.
+        content (str, optional): Desired Caddyfile text. Defaults to ''.
+        path (str, optional): Caddyfile path. Defaults to '/etc/caddy/Caddyfile'.
+        mode (str, optional): Octal file mode. Defaults to '0644'.
+        user (str | None, optional): File owner. Defaults to 'root'.
+        group (str | None, optional): File group. Defaults to 'caddy'.
+        present (bool, optional): Whether the file should exist. Defaults to True.
         validate (bool, optional): Validate staged content with Caddy before
             installing it. Defaults to True.
-        reload (bool, optional): Reload Caddy after a real file change.
-            Defaults to False.
+        reload (bool, optional): Reload Caddy after a real file change. Defaults to
+            False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Spool transfer, optional validation, install/remove command,
-            and an optional service reload.
+    **Commands yielded:**
 
-    **Raises:**
+    Spool transfer, optional validation, install/remove command, and an optional
+      service reload.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``CaddyConfigUploadCommand``, ``CaddyConfigInstallCommand``, ``CaddyConfigRemoveCommand``, ``CaddyConfigValidateCommand``, ``CaddyServiceCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, caddy
 
         yield op(
             caddy.config,
             name="Install validated Caddyfile",
-            content=":80 {\\n\\trespond \"ok\"\\n}\\n",
+            content=":80 {\\n\\trespond "ok"\\n}\\n",
             reload=True,
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CaddyConfig`][reemote.modules.caddy.caddy.CaddyConfig], ``File``.
+        Early-return gates skip yielding when ``not present`` or ``not content_changed and (not metadata_changed)`` or ``current is None`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``CaddyConfigUploadCommand`` then ``CaddyConfigInstallCommand`` then ``CaddyConfigRemoveCommand``
+          then ``CaddyConfigValidateCommand`` then ``CaddyServiceCommand``) and their ``shell()``/``transfer()`` methods render command
+          lines when the driver materializes the plan, so value validation inside
+          ``shell()`` fires at render time. Requests elevate command execution with
+          ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``reload`` is a Python builtin but remains the natural public spelling
@@ -653,25 +765,28 @@ async def validate(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        path (str, optional): Caddyfile path. Defaults to
-            ``/etc/caddy/Caddyfile``.
+        path (str, optional): Caddyfile path. Defaults to '/etc/caddy/Caddyfile'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The Caddy validation command, always.
+    **Commands yielded:**
 
-    **Raises:**
+    The Caddy validation command, always.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``CaddyValidateCommand``.
 
     Examples:
+
         ```python
         from reemote import op, caddy
 
         yield op(caddy.validate, name="Check Caddyfile", sudo=True)
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``CaddyValidateCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # An explicit check is intentionally stateless: unlike a fact, a non-zero
@@ -695,35 +810,43 @@ async def service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        service (str, optional): systemd unit name. Defaults to
-            ``caddy.service``.
-        running (bool, optional): Whether Caddy should be running.
-            Defaults to True.
-        enabled (bool, optional): Whether Caddy should start on boot.
-            Defaults to True.
+        service (str, optional): systemd unit name. Defaults to 'caddy.service'.
+        running (bool, optional): Whether Caddy should be running. Defaults to True.
+        enabled (bool, optional): Whether Caddy should start on boot. Defaults to
+            True.
         restarted (bool, optional): Restart an already-running Caddy service.
             Ignored when ``running`` is False. Defaults to False.
-        reloaded (bool, optional): Reload an already-running Caddy service.
-            Ignored when ``running`` is False. Defaults to False.
+        reloaded (bool, optional): Reload an already-running Caddy service. Ignored
+            when ``running`` is False. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated systemctl commands for real state changes and
-            requested restart/reload actions.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated systemctl commands for real state changes and requested restart/reload
+      actions.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``CaddyServiceCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, caddy
 
         yield op(caddy.service, name="Ensure Caddy running", sudo=True)
         yield op(caddy.service, name="Restart Caddy", restarted=True, sudo=True)
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CaddyServiceState`][reemote.modules.caddy.caddy.CaddyServiceState], [`CaddyServiceEnabled`][reemote.modules.caddy.caddy.CaddyServiceEnabled].
+        Descriptors are constructed in code order (``CaddyServiceCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     del kwargs

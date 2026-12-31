@@ -43,10 +43,13 @@ def _split_version(package: str) -> tuple[str, str | None]:
     """Split ``pkg=version`` into ``(name, version)``; version is None if absent.
 
     The spelling is reemote's one user-facing pin format, shared with
-    ``apt``/``dnf``/``apk``/``npm``/``gem`` (whose ``_split_version`` this is
-    the copy of): split at the *last* ``=`` so a version string carrying
-    ``=`` stays whole, and return both halves verbatim. A crate name carries
-    no ``=``, so the split is unambiguous. Pure and testable.
+      ``apt``/``dnf``/``apk``/``npm``/``gem`` (whose ``_split_version`` this is the copy of): split
+      at the *last* ``=`` so a version string carrying ``=`` stays whole, and return
+      both halves verbatim. A crate name carries no ``=``, so the split is
+      unambiguous. Pure and testable.
+
+    Args:
+        package (str): The ``package`` parameter.
     """
     name, sep, version = package.rpartition("=")
     return (name, version) if sep else (package, None)
@@ -55,14 +58,15 @@ def _split_version(package: str) -> tuple[str, str | None]:
 def _cargo_package_spec(package: str) -> str:
     """Translate a ``<pkg>=<version>`` request into cargo's ``<pkg>@<version>``.
 
-    The user-facing pin is reemote's shared ``=`` spelling; cargo's own
-    package-ID token joins name and version with ``@`` -- the ``npm``
-    translation precedent, and pyinfra's own ``version_join = "@"``. An
-    unpinned name, and the special ``latest`` pin, both ask for the newest
-    crate and render as the bare name: unlike go, ``cargo install <crate>``
-    runs fine without a version and resolves the registry's newest itself,
-    and crates.io has no ``latest`` version tag for a ``<crate>@latest``
-    token to name. Pure and testable.
+    The user-facing pin is reemote's shared ``=`` spelling; cargo's own package-ID
+      token joins name and version with ``@``. An unpinned name, and the special
+      ``latest`` pin, both ask for the newest crate and render as the bare name: unlike go,
+      ``cargo install <crate>`` runs fine without a version and resolves the registry's newest itself, and
+      crates.io has no ``latest`` version tag for a ``<crate>@latest`` token to name. Pure and
+      testable.
+
+    Args:
+        package (str): The ``package`` parameter.
     """
     name, version = _split_version(package)
     if version is None or version == "latest":
@@ -73,10 +77,11 @@ def _cargo_package_spec(package: str) -> str:
 def _cargo_split_spec(token: str) -> tuple[str, str | None]:
     """Split cargo's ``<pkg>@<version>`` token into ``(name, version)``.
 
-    The inverse of ``_cargo_package_spec`` for the ``SimulatedHost`` seam,
-    splitting at the *first* ``@`` -- pyinfra's own ``partition("@")`` rule --
-    because a crate name carries no ``@``. A bare name yields no version.
-    Pure and testable.
+    The inverse of ``_cargo_package_spec`` for the ``SimulatedHost`` seam, splitting at the *first* ``@``. A
+      bare name yields no version. Pure and testable.
+
+    Args:
+        token (str): The ``token`` parameter.
     """
     name, sep, version = token.partition("@")
     return (name, version) if sep else (token, None)
@@ -94,11 +99,14 @@ _VERSION_GLOB_CHARS = "*?["
 
 
 def _is_version_glob(pin: str) -> bool:
-    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a
-    literal version.
+    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a literal
+      version.
 
-    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern
-    it spells; a version cargo printed carries none of the three characters.
+    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern it spells; a
+      version cargo printed carries none of the three characters.
+
+    Args:
+        pin (str): The ``pin`` parameter.
     """
     return any(char in pin for char in _VERSION_GLOB_CHARS)
 
@@ -106,14 +114,16 @@ def _is_version_glob(pin: str) -> bool:
 def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether one installed ``version`` satisfies a pinned ``pin``.
 
-    A literal pin must appear verbatim (cargo's original exact-match rule, the
-    ``apt.packages`` one before issue #41); a glob pin is matched with
-    :func:`fnmatch.fnmatchcase`, so ``1.16.*`` is satisfied by ``1.16.0``.
-    Case-sensitive on purpose, so the comparison never inherits the
-    controller's path-case conventions. The wildcard is reemote's convention
-    only -- cargo resolves the (quoted) ``<crate>@1.16.*`` token itself -- so
-    the gate just has to be *sufficiently* conservative, exactly as
-    ``pip.packages``' is (issue #81).
+    A literal pin must appear verbatim (cargo's original exact-match rule, the [`apt.packages`][reemote.modules.apt.apt.packages]
+      one before); a glob pin is matched with ``fnmatch.fnmatchcase``, so ``1.16.*`` is satisfied by
+      ``1.16.0``. Case-sensitive on purpose, so the comparison never inherits the
+      controller's path-case conventions. The wildcard is reemote's convention only --
+      cargo resolves the (quoted) ``<crate>@1.16.*`` token itself -- so the gate just has to be
+      *sufficiently* conservative, matching [`pip.packages`][reemote.modules.pip.pip.packages].
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        version (str): The ``version`` parameter.
     """
     if _is_version_glob(pin):
         return fnmatchcase(version, pin)
@@ -123,12 +133,14 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
     """Whether any of a crate's installed ``versions`` satisfies a ``pin``.
 
-    The presence test ``cargo.packages`` runs against the versions
-    ``CargoPackages`` reports for a name: an installed version satisfying a
-    wildcard pin makes the request present, which is what lets
-    ``ripgrep=1.16.*`` converge on the second pass instead of reinstalling
-    every run (issue #81, mirroring ``apt.packages`` #41, ``dnf.packages`` #80
-    and ``pip.packages`` #81).
+    The presence test [`cargo.packages`][reemote.modules.cargo.cargo.packages] runs against the versions [`CargoPackages`][reemote.modules.cargo.cargo.CargoPackages] reports for a name: an
+      installed version satisfying a wildcard pin makes the request present, which is
+      what lets ``ripgrep=1.16.*`` converge on the second pass instead of reinstalling every run (,
+      mirroring [`apt.packages`][reemote.modules.apt.apt.packages] #41, [`dnf.packages`][reemote.modules.dnf.dnf.packages] #80 and [`pip.packages`][reemote.modules.pip.pip.packages] #81).
+
+    Args:
+        pin (str): The ``pin`` parameter.
+        versions (Iterable[str]): The ``versions`` parameter.
     """
     return any(_pin_satisfied_by(pin, version) for version in versions)
 
@@ -137,13 +149,29 @@ def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
 
 
 class CargoPackageInfo(TypedDict):
-    """
+    """``CargoPackageInfo`` response fields.
+
+    Returned by [`CargoPackages`][reemote.modules.cargo.cargo.CargoPackages].
+
     Attributes:
-        name: The crate name exactly as ``cargo install --list`` spells it
-            (``"cargo-edit"``, ``"rust-analyzer"``).
-        version: One installed version with its ``v`` prefix stripped
-            (``"0.11.6"``). A crate installed at several versions
-            contributes one entry per version.
+        name (str): The crate name exactly as ``cargo install --list`` spells it (``"cargo-edit"``, ``"rust-analyzer"``).
+        version (str): One installed version with its ``v`` prefix stripped
+            (``"0.11.6"``). A crate installed at several versions contributes one entry per
+            version.
+
+    Note: Implementation details
+        One crate at one version -- the entry of the [`CargoPackages`][reemote.modules.cargo.cargo.CargoPackages] fact. A TypedDict rather
+          than a class instance: the answer is an ordinary name/version pair, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly --
+          the ``GemPackageInfo``/ ``NpmPackageInfo`` convention of every package-list fact in this codebase.
+          Crate names are compared verbatim -- cargo prints them as the registry spells
+          them -- so there is no normalization to share.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One crate at one version -- the entry of the ``CargoPackages`` fact. A
@@ -163,7 +191,10 @@ class CargoPackageInfo(TypedDict):
 
 
 class CargoPackages:
-    """The crates installed globally via ``cargo install``, as ``CargoPackageInfo`` entries.
+    """The crates installed globally via ``cargo install``, as [`CargoPackageInfo`][reemote.modules.cargo.cargo.CargoPackageInfo] entries.
+
+    Pass ``cargo_home`` (``str | None``), default ``None`` and ``root`` (``str | None``), default ``None`` to
+      ``process``.
 
     **Commands:**
 
@@ -175,15 +206,22 @@ class CargoPackages:
 
     **Returns:**
 
-    ```python
-    list[CargoPackageInfo]
-    ```
+    `list[`[`CargoPackageInfo`][reemote.modules.cargo.cargo.CargoPackageInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The ``root`` extension adds cargo's ``--root`` to the listing: it selects the
+          installation tree whose binaries live below ``<root>/bin``, just as [`cargo.packages`][reemote.modules.cargo.cargo.packages] forwards
+          it to both package commands. On a ``SimulatedHost`` the single ``cargo_packages`` store models the
+          host's install tree whatever it is mounted at, so neither scope argument
+          filters it.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``PACKAGE_REGEX``,
+          sorting results, deduplicating entries.
     """
 
     # Mirrors pyinfra's ``cargo.CargoPackages``: the same
@@ -232,13 +270,11 @@ class CargoPackages:
     def command(cls, cargo_home: str | None = None, root: str | None = None) -> str:
         """Shell listing the crates installed under one cargo home and root.
 
-        Without ``cargo_home`` the host resolves ``$CARGO_HOME`` (default
-        ``$HOME/.cargo``) itself and ``COMMAND`` runs bare; with it, the path
-        rides as a ``shlex``-quoted ``CARGO_HOME=<quoted> `` env prefix --
-        the ``CargoConfig`` resolution and the ``rustup`` facts' ``RUSTUP_HOME``
-        prefix shape, so a relocated install tree is listable too. ``root``
-        adds cargo's ``--root`` and selects the installation tree below
-        ``<root>/bin`` independently of ``cargo_home``.
+        Without ``cargo_home`` the host resolves ``$CARGO_HOME`` (default ``$HOME/.cargo``) itself and ``COMMAND``
+          runs bare; with it, the path rides as a ``shlex``-quoted ``CARGO_HOME=<quoted>`` env prefix -- the
+          [`CargoConfig`][reemote.modules.cargo.cargo.CargoConfig] resolution and the ``rustup`` facts' ``RUSTUP_HOME`` prefix shape, so a relocated
+          install tree is listable too. ``root`` adds cargo's ``--root`` and selects the
+          installation tree below ``<root>/bin`` independently of ``cargo_home``.
         """
         command = cls.COMMAND
         if root is not None:
@@ -251,14 +287,11 @@ class CargoPackages:
     def parse(cls, output: Iterable[str]) -> list[CargoPackageInfo]:
         """Parse ``cargo install --list`` rows into sorted, unique entries.
 
-        Only lines matching ``PACKAGE_REGEX`` contribute -- the ``- <path>``
-        binary lines under each header, blank lines and warnings fall out.
-        Each matched row contributes one ``(name, version)`` pair; the
-        result is de-duplicated and sorted by ``(name, version)``, and one
-        crate installed at several versions keeps one entry per version.
-        Empty output -- a host with cargo but nothing installed -- reads as
-        ``[]``, the counterpart of pyinfra's ``default = dict``. Pure and
-        testable.
+        Only lines matching ``PACKAGE_REGEX`` contribute -- the ``- <path>`` binary lines under each
+          header, blank lines and warnings fall out. Each matched row contributes one
+          ``(name, version)`` pair; the result is de-duplicated and sorted by ``(name, version)``, and one crate
+          installed at several versions keeps one entry per version. Empty output -- a host
+          with cargo but nothing installed. Pure and testable.
         """
         rows: set[tuple[str, str]] = set()
         for line in output:
@@ -292,6 +325,8 @@ class CargoPackages:
 class CargoAvailableVersion:
     """The latest published version of one crate, or ``None`` when not found.
 
+    Pass ``package`` (``str``) and ``cargo_home`` (``str | None``), default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -301,15 +336,23 @@ class CargoAvailableVersion:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, CommandError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``cargo search`` queries the configured registry, and only an exact crate-name row
+          counts -- search is fuzzy, so a similarly named crate must never become the
+          upgrade target. Empty output, an unmatched name or unparseable rows read as
+          None. Search is capped at cargo's maximum 100 results so the exact row is not
+          truncated behind a leading fuzzy match. Registry failures are checked errors,
+          not "absent". : One search result: ``<crate> = "<version>" # <description>``.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``PACKAGE_REGEX``,
+          returning ``None`` when input is empty or unmatched.
     """
 
     # A reemote original: cargo has no installed-package command that reports
@@ -327,7 +370,9 @@ class CargoAvailableVersion:
 
     @classmethod
     def command(cls, package: str, cargo_home: str | None = None) -> str:
-        """Shell searching the configured registry for one exact crate."""
+        """Shell searching the configured registry for one exact crate.
+
+        """
         command = f"cargo search {shlex.quote(package)} --limit 100"
         if cargo_home is not None:
             return f"CARGO_HOME={shlex.quote(cargo_home)} {command}"
@@ -335,7 +380,9 @@ class CargoAvailableVersion:
 
     @classmethod
     def parse(cls, output: Iterable[str], package: str) -> str | None:
-        """Return the version from the exact-name row, if the search has one."""
+        """Return the version from the exact-name row, if the search has one.
+
+        """
         for line in output:
             match = cls.PACKAGE_REGEX.match(line.strip())
             if match is not None and match.group(1) == package:
@@ -357,6 +404,8 @@ class CargoAvailableVersion:
 class CargoConfig:
     """The cargo configuration of one ``CARGO_HOME``, as a parsed TOML dict.
 
+    Pass ``cargo_home`` to ``process`` (``ctx.facts.get(CargoConfig, <cargo_home>)``).
+
     **Commands:**
 
     ```bash
@@ -365,15 +414,36 @@ class CargoConfig:
 
     **Returns:**
 
-    ```python
-    dict[str, Any]
-    ```
+    `dict[str, ```Any```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Reads the file cargo itself consults: ``config.toml`` inside ``$CARGO_HOME``
+        (default ``$HOME/.cargo`` on the target host, or the caller's explicit
+        ``cargo_home``), falling back to the legacy ``config`` name, and prints contents
+        only when a file exists -- enforced as an ``if``/``elif`` test rather than the
+        ``cat ... 2>/dev/null || true`` shape: a ``cat`` that fails on a *present but
+        unreadable* config keeps its non-zero exit and its stderr instead of the shell
+        lying success about a read it did not perform (the unchecked fact read still
+        tolerates that failed print as empty output, which parses to the same ``{}``
+        absence reads -- the form records the difference rather than erasing it). The
+        chain never invokes ``cargo``, so no host can return 127 here: a missing
+        ``CARGO_HOME`` is an absent config file and reads ``{}``; no ``cargo``
+        command-existence gate is needed.
+
+        Parsing is control-side ``tomllib`` over the whole printed file (both cargo
+        config names are TOML; the legacy file differs only in name). Malformed content
+        is not an error: like every fact parser here ``parse`` is total, so unparseable
+        text reads ``{}`` too -- a deployer writing configuration via an operation checks
+        their own syntax, and an empty answer merely means "no readable configuration to
+        compare against", never a crash mid-gather.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``{}`` when
+          input is empty or unmatched.
     """
 
     # Adapts the proposed ``CargoConfig`` fact (described in pyinfra idiom;
@@ -408,10 +478,9 @@ class CargoConfig:
     def command(cls, cargo_home: str | None = None) -> str:
         """Shell printing the cargo config of one Cargo home.
 
-        Without ``cargo_home`` the host resolves ``$CARGO_HOME`` and falls
-        back to ``$HOME/.cargo`` itself; with it, the path is
-        ``shlex``-quoted so a home carrying shell metacharacters names a
-        directory rather than executing anything.
+        Without ``cargo_home`` the host resolves ``$CARGO_HOME`` and falls back to ``$HOME/.cargo`` itself; with
+          it, the path is ``shlex``-quoted so a home carrying shell metacharacters names a
+          directory rather than executing anything.
         """
         assignment = (
             f"CFG={shlex.quote(cargo_home)}"
@@ -428,10 +497,9 @@ class CargoConfig:
     def parse(cls, output: Iterable[str]) -> dict[str, Any]:
         """Parse printed cargo config text into a TOML mapping.
 
-        Empty output -- no config file on the host -- reads ``{}``, and so
-        does text ``tomllib`` rejects (the total-parser rule above). A
-        multi-line document is re-joined before parsing because
-        ``splitlines`` dropped the newlines. Pure and testable.
+        Empty output -- no config file on the host -- reads ``{}``, and so does text
+          ``tomllib`` rejects (the total-parser rule above). A multi-line document is re-joined
+          before parsing because ``splitlines`` dropped the newlines. Pure and testable.
         """
         text = "\n".join(output)
         if not text.strip():
@@ -465,19 +533,21 @@ class CargoConfig:
 class CargoInstallCommand(Command):
     """``cargo install [--root <root>] [--git <url> [--branch|--tag|--rev <ref>]] [--force] [--locked] [--features ...] <pkg> ...``.
 
-    The install, the ``latest`` re-install and (with ``git``) the source
-    direction of ``cargo.packages`` -- cargo has no separate update verb, so
-    pyinfra builds the same ``cargo install`` command twice, and so does the
-    operation: one descriptor per pending batch. ``packages`` holds cargo's
-    own tokens -- bare names (the newest-version request) and
-    ``<crate>@<version>`` pins alike, translated from the request's
-    ``<pkg>=<version>`` spelling by ``_cargo_package_spec`` -- and every
-    token, git URL and ref selector is ``shlex``-quoted, so a metacharacter
-    can never reach the remote shell unescaped. The feature/lockfile flags
-    and ``force`` render once each when selected; ``cargo_home`` rides as a
-    ``CARGO_HOME=<quoted> `` env prefix mirroring the fact read, and ``root``
-    selects the install tree through ``--root``. All fields default to cargo's
-    own behavior when unset.
+    The install, the ``latest`` re-install and (with ``git``) the source direction of
+      [`cargo.packages`][reemote.modules.cargo.cargo.packages]. ``packages`` holds cargo's own tokens -- bare names (the newest-version
+      request) and ``<crate>@<version>`` pins alike, translated from the request's ``<pkg>=<version>`` spelling by
+      ``_cargo_package_spec`` -- and every token, git URL and ref selector is ``shlex``-quoted, so a
+      metacharacter can never reach the remote shell unescaped. The feature/lockfile
+      flags and ``force`` render once each when selected; ``cargo_home`` rides as a ``CARGO_HOME=<quoted>`` env
+      prefix mirroring the fact read, and ``root`` selects the install tree through
+      ``--root``. All fields default to cargo's own behavior when unset.
+
+    Yielded by [`packages`][reemote.modules.cargo.cargo.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``force``, ``locked``, ``features``, ``all_features``, ``no_default_features``, ``git``,
+      ``branch``, ``tag``, ``rev``, ``cargo_home``, ``root``.
     """
 
     packages: tuple[str, ...]
@@ -542,16 +612,18 @@ class CargoInstallCommand(Command):
 class CargoRemoveCommand(Command):
     """``cargo uninstall [--root <root>] <pkg>[@<version>] ...``.
 
-    The ``present=False`` direction of ``cargo.packages`` (pyinfra's
-    ``uninstall_command``). Unlike go -- where the binary *is* the
-    installation and removal resolves the bin directory -- cargo tracks its
-    global installs, so removal is the toolchain's own verb. ``packages``
-    holds cargo's tokens, pins included: a ``<crate>@<version>`` package-ID
-    spec selects exactly that installed version, pyinfra's fixture shape.
-    Every token is ``shlex``-quoted, and ``cargo_home`` rides as the same
-    ``CARGO_HOME=<quoted> `` env prefix the install and the fact read use,
-    so a relocated tree is uninstalled from the tree it was listed in;
-    ``root`` keeps removal in the same installation root as the install.
+    The ``present=False`` direction of [`cargo.packages`][reemote.modules.cargo.cargo.packages]. Unlike go -- where the binary *is* the
+      installation and removal resolves the bin directory -- cargo tracks its global
+      installs, so removal is the toolchain's own verb. Every token is ``shlex``-quoted,
+      and ``cargo_home`` rides as the same ``CARGO_HOME=<quoted>`` env prefix the install and the fact read
+      use, so a relocated tree is uninstalled from the tree it was listed in; ``root``
+      keeps removal in the same installation root as the install.
+
+    Yielded by [`packages`][reemote.modules.cargo.cargo.packages] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``packages``, ``cargo_home``, ``root``.
     """
 
     packages: tuple[str, ...]
@@ -594,67 +666,68 @@ async def packages(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional): Crate
-            names to ensure, each spelled as crates.io writes it
-            (``"cargo-edit"``, ``"ripgrep"``). Prefer tuples when building
-            requests via ``op()``, since ``OperationRequest`` kwargs must stay
-            hashable. Versions can be pinned as ``<pkg>=<version>``, where the
-            special ``=latest`` asks for the newest crate version -- the same
-            thing an unpinned name asks for. With ``git`` the names select
-            packages inside the repository instead, so pins drop to bare
-            names. Defaults to None.
-        present (bool, optional): Whether the packages should be installed.
-            Defaults to True.
-        latest (bool, optional): Whether to re-install installed packages
-            whose latest published version differs from the installed version.
-            Pinned packages are never upgraded. Idempotent for registry
-            installs: up-to-date packages produce no command and no change.
-            Git installs remain unconditional. Defaults to False.
-        locked (bool, optional): Pass ``--locked`` so cargo asserts the
-            packaged ``Cargo.lock`` is current -- CI reproducibility.
+        packages (str | list[str] | tuple[str, ...] | None, optional): Crate names
+            to ensure, each spelled as crates.io writes it (``"cargo-edit"``, ``"ripgrep"``). Prefer
+            tuples when building requests via ``op()``, since ``OperationRequest`` kwargs must stay
+            hashable. Versions can be pinned as ``<pkg>=<version>``, where the special ``=latest`` asks
+            for the newest crate version -- the same thing an unpinned name asks for.
+            With ``git`` the names select packages inside the repository instead, so
+            pins drop to bare names. Defaults to None.
+        present (bool, optional): Whether the packages should be installed. Defaults
+            to True.
+        latest (bool, optional): Whether to re-install installed packages whose
+            latest published version differs from the installed version. Pinned packages
+            are never upgraded. Idempotent for registry installs: up-to-date packages
+            produce no command and no change. Git installs remain unconditional.
             Defaults to False.
-        features (Sequence[str] | None, optional): Feature names to activate,
-            joined into one comma-separated ``--features`` argument. Prefer a
-            tuple when building requests via ``op()``, which rejects
-            unhashable arguments. Defaults to None.
-        all_features (bool, optional): Pass ``--all-features`` to activate
-            every available feature. Defaults to False.
-        no_default_features (bool, optional): Pass ``--no-default-features``
-            to skip the default feature. Defaults to False.
-        git (str | None, optional): Git repository URL to install from
-            (``--git``). A git install is not idempotent: there is no
-            installed-source revision view to compare against, so it
-            re-installs (with ``--force``, since cargo refuses to overwrite
-            the binary its previous install left) and reports changed on
-            every run. Only meaningful with ``present=True``.
-            Defaults to None.
-        branch (str | None, optional): Branch to install from when ``git``
-            is set (``--branch``). Defaults to None.
+        locked (bool, optional): Pass ``--locked`` so cargo asserts the packaged ``Cargo.lock``
+            is current -- CI reproducibility. Defaults to False.
+        features (Sequence[str] | None, optional): Feature names to activate, joined
+            into one comma-separated ``--features`` argument. Prefer a tuple when building
+            requests via ``op()``, which rejects unhashable arguments. Defaults to None.
+        all_features (bool, optional): Pass ``--all-features`` to activate every available
+            feature. Defaults to False.
+        no_default_features (bool, optional): Pass ``--no-default-features`` to skip the default
+            feature. Defaults to False.
+        git (str | None, optional): Git repository URL to install from (``--git``). A
+            git install is not idempotent: there is no installed-source revision view to
+            compare against, so it re-installs (with ``--force``, since cargo refuses to
+            overwrite the binary its previous install left) and reports changed on every
+            run. Only meaningful with ``present=True``. Defaults to None.
+        branch (str | None, optional): Branch to install from when ``git`` is set
+            (``--branch``). Defaults to None.
         tag (str | None, optional): Tag to install from when ``git`` is set
             (``--tag``). Defaults to None.
-        rev (str | None, optional): Commit to install from when ``git`` is
-            set (``--rev``). Defaults to None.
-        cargo_home (str | None, optional): Cargo home to operate on: the
-            comparison read and every command run under a
-            ``CARGO_HOME=<quoted> `` env prefix, so fact and commands reach
-            one tree. Defaults to None (the host's own resolution).
-        root (str | None, optional): Installation root passed as cargo's
-            ``--root`` to the comparison read and both install and uninstall
-            commands. Binaries are installed below ``<root>/bin``, so
-            ``/usr/local`` selects ``/usr/local/bin``. Independent of
-            ``cargo_home``. Defaults to None (cargo's default root).
+        rev (str | None, optional): Commit to install from when ``git`` is set
+            (``--rev``). Defaults to None.
+        cargo_home (str | None, optional): Cargo home to operate on: the comparison
+            read and every command run under a ``CARGO_HOME=<quoted>`` env prefix, so fact and commands
+            reach one tree. Defaults to None.
+        root (str | None, optional): Installation root passed as cargo's ``--root`` to
+            the comparison read and both install and uninstall commands. Binaries are
+            installed below ``<root>/bin``, so ``/usr/local`` selects ``/usr/local/bin``. Independent of ``cargo_home``.
+            Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated cargo package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
+    ```bash
+    cargo install
     ```
 
+    Generated cargo package commands.
+
+    Descriptor types yielded on changes: ``CargoInstallCommand``, ``CargoRemoveCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import cargo, op
 
@@ -698,6 +771,16 @@ async def packages(
             git="https://github.com/rust-cli/rustup.git",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`CargoPackages`][reemote.modules.cargo.cargo.CargoPackages], [`CargoAvailableVersion`][reemote.modules.cargo.cargo.CargoAvailableVersion].
+        Early-return gates skip yielding when ``present and git is not None`` or ``not versions`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``CargoInstallCommand`` then ``CargoRemoveCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # pyinfra ``cargo.packages`` parity.
@@ -964,11 +1047,16 @@ async def packages(
 class CargoCleanCommand(Command):
     """``cargo clean --manifest-path <project>/Cargo.toml``.
 
-    The ``path`` direction of ``cargo.cache_clean``: the project's own
-    build-directory removal, cargo's verb for it. ``cargo_home`` rides as
-    the same ``CARGO_HOME=<quoted> `` env prefix ``cargo.packages`` uses
-    (it also decides where cargo's caches live, so a scoped clean stays
-    consistent with a scoped install); every path is ``shlex``-quoted.
+    The ``path`` direction of [`cargo.cache_clean`][reemote.modules.cargo.cargo.cache_clean]: the project's own build-directory removal,
+      cargo's verb for it. ``cargo_home`` rides as the same ``CARGO_HOME=<quoted>`` env prefix [`cargo.packages`][reemote.modules.cargo.cargo.packages] uses (it
+      also decides where cargo's caches live, so a scoped clean stays consistent with a
+      scoped install); every path is ``shlex``-quoted.
+
+    Yielded by [`cache_clean`][reemote.modules.cargo.cargo.cache_clean] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``cargo_home``.
     """
 
     #: Project directory holding the ``Cargo.toml`` to clean (the design's
@@ -991,17 +1079,21 @@ class CargoCleanCommand(Command):
 class CargoCacheRemoveCommand(Command):
     """Guarded ``rm -rf`` of the selected ``$CARGO_HOME`` cache subdirectories.
 
-    The registry/git direction of ``cargo.cache_clean``. Unlike go -- where
-    ``go clean -modcache`` is the tool's own verb -- cargo has no command to
-    purge ``$CARGO_HOME/registry`` or ``$CARGO_HOME/git``, so the descriptor
-    removes the directories itself, under the ``CFG="${CARGO_HOME:-
-    $HOME/.cargo}"`` resolution (or one quoted ``cargo_home``) that the
-    ``CargoConfig`` read uses. Each removal sits behind an ``if [ -d ]``
-    test -- the same record-the-difference shell shape, which also keeps
-    the compound exiting 0 when a cache was never populated -- and only the
-    selected subdirectories are touched. cargo stores nothing regenerable
-    in these trees, so no elevation: cleaning root's cache instead of the
-    connecting user's would need ``sudo`` on purpose.
+    The registry/git direction of [`cargo.cache_clean`][reemote.modules.cargo.cargo.cache_clean]. Unlike go -- where ``go clean -modcache`` is the tool's
+      own verb -- cargo has no command to purge ``$CARGO_HOME/registry`` or ``$CARGO_HOME/git``, so the descriptor
+      removes the directories itself, under the ``CFG="${CARGO_HOME:- $HOME/.cargo}"`` resolution (or one quoted
+      ``cargo_home``) that the [`CargoConfig`][reemote.modules.cargo.cargo.CargoConfig] read uses. Each removal sits behind an ``if [ -d ]`` test --
+      the same record-the-difference shell shape, which also keeps the compound exiting
+      0 when a cache was never populated -- and only the selected subdirectories are
+      touched. cargo stores nothing regenerable in these trees, so no elevation:
+      cleaning root's cache instead of the connecting user's would need ``sudo`` on
+      purpose.
+
+    Yielded by [`cache_clean`][reemote.modules.cargo.cargo.cache_clean] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``registry``, ``git``, ``cargo_home``.
     """
 
     #: Remove ``$CARGO_HOME/registry`` (downloaded crate sources/archives).
@@ -1038,29 +1130,33 @@ async def cache_clean(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        path (str | None, optional): A project directory to clean with
-            ``cargo clean --manifest-path <path>/Cargo.toml`` instead of the
-            cache removal below. Defaults to None.
-        cargo_home (str | None, optional): Cargo home to clean, passed as a
-            ``CARGO_HOME=<quoted> `` prefix/env resolution. Defaults to
-            None (the host's own ``$CARGO_HOME`` or ``~/.cargo``).
-        clean_registry (bool, optional): With no ``path``, remove
-            ``$CARGO_HOME/registry`` (cached crate sources and archives).
-            Defaults to True.
-        clean_git (bool, optional): With no ``path``, remove
-            ``$CARGO_HOME/git`` (cached git checkouts and databases).
-            Defaults to True.
+        path (str | None, optional): A project directory to clean with ``cargo clean --manifest-path <path>/Cargo.toml``
+            instead of the cache removal below. Defaults to None.
+        cargo_home (str | None, optional): Cargo home to clean, passed as a ``CARGO_HOME=<quoted>``
+            prefix/env resolution. Defaults to None.
+        clean_registry (bool, optional): With no ``path``, remove ``$CARGO_HOME/registry`` (cached
+            crate sources and archives). Defaults to True.
+        clean_git (bool, optional): With no ``path``, remove ``$CARGO_HOME/git`` (cached git
+            checkouts and databases). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The clean command, always when a direction is selected
-            (the operation is stateless); nothing when neither is.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
+    ```bash
+    cargo clean --manifest-path <path>/Cargo.toml
     ```
+
+    The clean command, always when a direction is selected (the operation is
+      stateless); nothing when neither is.
+
+    Descriptor types yielded on changes: ``CargoCleanCommand``, ``CargoCacheRemoveCommand``.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``CargoCleanCommand`` then ``CargoCacheRemoveCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # The design's ``cargo.cache_clean``, ported *without* its ``min_bytes``

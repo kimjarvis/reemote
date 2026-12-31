@@ -47,118 +47,47 @@
 # phase-unaware: each ``process`` coroutine just gathers the raw value.
 #
 # Operation side (design doc section 6): ``server.group`` plus the
-# ``GroupAddCommand``/``GroupDelCommand``/``GroupModCommand`` descriptors it
-# yields,
+# ``GroupAddCommand``/``GroupDelCommand``/``GroupModCommand`` descriptors it yields,
 # ``server.hostname`` plus the ``SetHostnameCommand`` descriptor it yields,
-# ``server.etc_hosts`` plus the ``EtcHostsUploadCommand``/
-# ``EtcHostsInstallCommand`` spool-and-install pair it yields,
-# ``server.fstab`` plus the ``FstabUploadCommand``/``FstabInstallCommand``
-# spool-and-install pair it yields,
-# ``server.kill`` plus the ``KillCommand`` descriptor it yields,
-# ``server.locale`` plus the ``LocaleUploadCommand``/``LocaleInstallCommand``/
-# ``LocaleGenCommand`` spool-and-install trio it yields,
-# ``server.modprobe`` plus the ``ModprobeCommand`` descriptor it yields,
-# ``server.mount`` plus the ``MountCommand`` descriptor it yields,
+# ``server.etc_hosts`` plus the ``EtcHostsUploadCommand``/ ``EtcHostsInstallCommand``
+# spool-and-install pair it yields, ``server.fstab`` plus the
+# ``FstabUploadCommand``/``FstabInstallCommand`` spool-and-install pair it yields,
+# ``server.kill`` plus the ``KillCommand`` descriptor it yields, ``server.locale`` plus
+# the ``LocaleUploadCommand``/``LocaleInstallCommand``/ ``LocaleGenCommand``
+# spool-and-install trio it yields, ``server.modprobe`` plus the ``ModprobeCommand``
+# descriptor it yields, ``server.mount`` plus the ``MountCommand`` descriptor it yields,
 # ``server.security_limit`` plus the ``SecurityLimitUploadCommand``/
-# ``SecurityLimitInstallCommand`` spool-and-install pair it yields,
-# ``server.timezone`` plus the ``SetTimezoneCommand`` descriptor it yields,
-# ``server.user`` plus the ``UserAddCommand``/``UserModCommand``/
+# ``SecurityLimitInstallCommand`` spool-and-install pair it yields, ``server.timezone``
+# plus the ``SetTimezoneCommand`` descriptor it yields, ``server.user`` plus the
+# ``UserAddCommand``/``UserModCommand``/
 # ``UserDelCommand``/``GroupMemberAddCommand``/``GroupMemberDelCommand``/
 # ``ChPasswdCommand`` descriptors it yields (with the private
 # ``_HomeMkdirCommand``/``_HomeChownCommand`` home-directory pair),
 # ``server.user_authorized_keys`` plus the ``AuthorizedKeysUploadCommand``/
-# ``AuthorizedKeysInstallCommand`` spool-and-install pair it yields (with
-# the private ``_KeysPathStat`` probe and the
-# ``_KeysChmodCommand``/``_KeysTouchCommand`` stand-ins beside the reused
-# home-directory pair), and
-# ``server.wait`` plus the ``WaitForFactCommand`` descriptor it yields, and
-# ``server.wait_service`` plus the ``WaitForFactCommand`` descriptor it yields.
-# ``server.group`` mirrors the baseline's ``server.group`` for ``group``,
-# ``present``, ``system`` and ``gid``: it yields ``groupadd``/``groupdel``.
-# A BusyBox host (detected by resolving the ``addgroup`` applet to the
-# busybox binary, overridable with ``busybox=``) renders ``addgroup``/
-# ``delgroup`` instead (issues #77, #89);
-# a drifted ``gid`` raises ``OperationError`` there, BusyBox having no
-# ``groupmod``.
-# ``server.hostname`` mirrors the baseline's ``server.hostname`` for the hostname
-# itself: the ``Which`` fact picks ``hostnamectl set-hostname`` when
-# ``hostnamectl`` is available and the bare ``hostname`` command otherwise;
-# The baseline's ``hostname_file`` upload branch is deliberately dropped.
-# ``server.etc_hosts`` mirrors the baseline's ``server.etc_hosts`` for ``ip``,
-# ``hostnames``, ``present`` and ``path``: the ``EtcHosts`` fact gates the
-# no-op and the ``AuthorizedKeysFile`` raw-content fact feeds a pure rewrite
-# that is spooled and installed over the hosts file (see the operation's
-# comment block for the family details).
-# ``server.fstab`` is the original Ansible-``mount``-parity operation for
-# the persistent half (issue #48): the ``Fstab`` fact gates the no-op and
-# the ``AuthorizedKeysFile`` raw-content fact feeds a pure six-column
-# rewrite that is spooled and installed over ``/etc/fstab``, keyed by mount
-# point (device for a ``none`` swap line).
-# ``server.kill`` mirrors the baseline's ``server.kill`` for ``pid`` and
-# ``signal``: stateless and non-idempotent, it reads no fact and always
-# yields one ``kill -<signal> <pid>`` command.
-# ``server.locale`` mirrors the baseline's ``server.locale`` for ``locale`` and
-# ``present``: the ``Locales`` fact gates the no-op and the
-# ``AuthorizedKeysFile`` raw-content fact feeds a pure definition-line edit
-# that is spooled and installed over ``/etc/locale.gen``, followed by one
-# ``locale-gen`` regeneration (see the operation's comment block for the
-# family details).
-# ``server.modprobe`` mirrors the baseline's ``server.modprobe`` for ``module``,
-# ``present`` and ``force``: it compares the names against the
-# ``KernelModules`` fact and yields one ``modprobe [-f] [-r] -a <modules>``
-# command only for the modules that differ from the request.
-# ``server.mount`` mirrors the baseline's ``server.mount`` for ``path``,
-# ``mounted``, ``options``, ``device`` and ``fs_type``: it compares against
-# the ``Mounts`` fact (with a lookup-by-device fallback) and yields one
-# ``MountCommand`` -- a fresh ``mount``, an ``umount`` or an options remount
-# (``mount -o remount,<options> <path>``).
-# ``server.security_limit`` mirrors the baseline's ``server.security_limit`` for
-# ``domain``, ``limit_type``, ``item`` and ``value``: the
-# ``AuthorizedKeysFile`` raw-content fact feeds a pure limits.conf line edit
-# that is spooled and installed over ``/etc/security/limits.conf`` (see the
-# operation's comment block for the family details).
-# ``server.service``, the ``SystemctlCommand`` descriptor and the
-# ``SystemdServiceState``/``SystemdServiceEnabled`` facts were relocated to
-# the ``systemd`` namespace and are re-exported here for backward
-# compatibility (``server.service`` is a deprecated alias of
-# ``systemd.service``). ``server.wait_service`` below still polls the
-# relocated ``SystemdServiceState`` fact. ``Sysctl`` was relocated to the
-# ``sysctl`` namespace -- the canonical home for everything sysctl -- and
-# is NOT re-exported here: ``reemote.Sysctl`` now binds ``sysctl.Sysctl``.
-# ``server.user`` mirrors the baseline's ``server.user`` for ``user``, ``present``,
-# ``home``, ``shell``, ``group``, ``groups``, ``append``, ``ensure_home``,
-# ``create_home``, ``system``, ``uid``, ``comment``, ``unique`` and
-# ``password``: the requested state is compared against the ``Users`` fact
-# and one ``useradd``/``usermod``/``userdel`` is yielded only where they
-# differ; a BusyBox host (the same applet-resolution detection and
-# ``busybox=`` override as ``server.group``) renders ``adduser -D`` and
-# ``deluser`` instead, pipes encrypted hashes through ``chpasswd -e`` and
-# reconciles secondary membership with the two-argument
-# ``adduser``/``delgroup`` forms, raising ``OperationError`` for the
-# changes BusyBox cannot express (issue #77); the
-# ``ensure_home`` branch reads a private ``_HomeDirectory`` stand-in for
-# ``files.Directory`` and yields the ``mkdir -p``/``chown`` pair. The baseline's
-# ``public_keys``/``delete_keys`` branch and its ``Which``
-# useradd/usermod/userdel existence checks are deliberately dropped -- both
-# halves of that branch now live in their own operation,
-# ``server.user_authorized_keys`` below (append and ``delete_keys`` rewrite
-# alike, through its spool-and-install pair), but ``server.user`` itself
-# still does not wire either option through it.
-# ``server.timezone`` mirrors the baseline's ``server.timezone`` for ``timezone``
-# on systemd systems only: it compares against the ``Timezone`` fact and
-# yields ``timedatectl set-timezone`` when they differ; the baseline's non-systemd
-# fallback (symlinking ``/etc/localtime`` and writing ``/etc/timezone``) is
-# deliberately dropped, and a host without ``timedatectl`` raises
-# ``OperationError`` during prepare instead.
+# ``AuthorizedKeysInstallCommand`` spool-and-install pair it yields (with the private
+# ``_KeysPathStat`` probe and the ``_KeysChmodCommand``/``_KeysTouchCommand`` stand-ins
+# beside the reused home-directory pair), and ``server.wait`` plus the
+# ``WaitForFactCommand`` descriptor it yields, and ``server.wait_service`` plus the
+# ``WaitForFactCommand`` descriptor it yields. A BusyBox host (detected by resolving the
+# ``addgroup`` applet to the busybox binary, overridable with ``busybox=``) renders
+# ``addgroup``/``delgroup`` instead; a drifted ``gid`` raises
+# ``OperationError`` there, BusyBox having no ``groupmod``. ``server.fstab`` is the
+# operation matching Ansible's ``mount`` for the persistent half: the ``Fstab``
+# fact gates the no-op and the ``AuthorizedKeysFile`` raw-content fact feeds a pure
+# six-column rewrite that is spooled and installed over ``/etc/fstab``, keyed by mount
+# point (device for a ``none`` swap line). ``server.service``, the ``SystemctlCommand``
+# descriptor and the ``SystemdServiceState``/``SystemdServiceEnabled`` facts were
+# relocated to the ``systemd`` namespace and are re-exported here for backward
+# compatibility (``server.service`` is a deprecated alias of ``systemd.service``).
+# ``server.wait_service`` below still polls the relocated ``SystemdServiceState`` fact.
+# ``Sysctl`` was relocated to the ``sysctl`` namespace -- the canonical home for
+# everything sysctl -- and is NOT re-exported here: ``reemote.Sysctl`` now binds
+# ``sysctl.Sysctl``.
 #
-# ``server.wait`` mirrors the baseline's ``server.wait`` for ``port``, the only
-# option upstream has: the baseline loops remotely over ``netstat`` until the port
-# appears, reemote describes the wait and lets the driver poll the ``Port``
-# fact until ``is_listening`` holds, bounded by ``timeout``/``interval``. Its
-# ``host`` option is the Ansible ``wait_for`` ``host`` (issue #56): for an
-# address that is not the target's own loopback the same descriptor polls the
-# ``TcpEndpoint`` fact -- a TCP connect probe run *from the target* -- until
-# ``is_reachable`` holds, so the local ``Port`` poll stays the default path.
+# Its ``host`` option is Ansible's ``wait_for`` ``host``: for an address that is
+# not the target's own loopback the same descriptor polls the ``TcpEndpoint`` fact -- a
+# TCP connect probe run *from the target* -- until ``is_reachable`` holds, so the local
+# ``Port`` poll stays the default path.
 #
 # ``WaitForFactCommand`` is the *non-shell* wait descriptor: it carries a fact,
 # its arguments and a predicate, and its ``wait`` polls the fact (bypassing
@@ -209,15 +138,18 @@ class Arch:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``uname -m`` is used rather than ``uname -p`` because the latter is not portable and
+          reports ``unknown`` on Debian. Empty output (the command failed) maps to ``""``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Arch``: the first line of ``uname -m`` output
@@ -258,6 +190,14 @@ _SAFE_USERNAME_RE = re.compile(r"^[a-zA-Z0-9._][a-zA-Z0-9._-]*$")
 
 
 def _check_tilde_username(user: str) -> None:
+    """Run the ``server._check_tilde_username`` helper.
+
+    Args:
+        user (str): The ``user`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if user and not _SAFE_USERNAME_RE.match(user):
         raise ValueError(f"Unsafe username for shell tilde expansion: {user!r}")
 
@@ -296,7 +236,9 @@ _PATH_HIDDEN = "#reemote-path-hidden"
 
 
 class _HiddenPath:
-    """Sentinel type: absence an unprivileged read had no right to report."""
+    """Sentinel type: absence an unprivileged read had no right to report.
+
+    """
 
 
 #: The single sentinel the two-tier facts' first-tier reads return for a path the
@@ -311,12 +253,14 @@ _HIDDEN = _HiddenPath()
 def _ancestor_dirs(path: str) -> list[str]:
     """The path's directories, nearest first: ``/a/b/c`` -> ``["/a/b", "/a", "/"]``.
 
-    ``PurePosixPath``, not ``os.path``: the remote is always *nix while the
-    controller might be Windows (the operations' own reasoning). The walk stops at
-    a bare anchor -- ``/``, or a ``~user`` word -- so nothing above the filesystem
-    root or the home shorthand is ever asked about, and a bare relative name
-    contributes nothing: the working directory's own bits are not this probe's
-    business.
+    ``PurePosixPath``, not ``os.path``: the remote is always *nix while the controller might be
+      Windows (the operations' own reasoning). The walk stops at a bare anchor --
+      ``/``, or a ``~user`` word -- so nothing above the filesystem root or the home
+      shorthand is ever asked about, and a bare relative name contributes nothing: the
+      working directory's own bits are not this probe's business.
+
+    Args:
+        path (str): The ``path`` parameter.
     """
     dirs: list[str] = []
     directory = str(PurePosixPath(path).parent)
@@ -331,10 +275,13 @@ def _ancestor_dirs(path: str) -> list[str]:
 def _quote_ancestor(directory: str) -> str:
     """Quote one ancestor for the gate, leaving a leading ``~`` for the shell.
 
-    The ``File`` family's tilde rule: a ``~``, ``~/`` or ``~user`` head stays
-    unquoted so the remote shell expands it into the home directory the probe was
-    addressed to, while any later segment is quoted normally. ``~user`` is only
-    ever built after ``_check_tilde_username`` accepted the name.
+    The ``File`` family's tilde rule: a ``~``, ``~/`` or ``~user`` head stays unquoted
+      so the remote shell expands it into the home directory the probe was addressed to,
+      while any later segment is quoted normally. ``~user`` is only ever built after
+      ``_check_tilde_username`` accepted the name.
+
+    Args:
+        directory (str): The ``directory`` parameter.
     """
     if directory.startswith("~"):
         head, _, tail = directory.partition("/")
@@ -346,14 +293,17 @@ def _hidden_parent_clause(path: str) -> str:
     """Shell printing ``_PATH_HIDDEN`` when a directory above ``path`` hides it.
 
     The ancestors are chained ``if``/``elif``, so the search stops at the first
-    directory the login user can ``test -e``: reaching *it* needed only its own
-    parent's search bit, and a traversable nearest ancestor makes everything
-    below it nameable, so a deeper miss is genuine absence rather than
-    invisibility. Only that one directory's ``-x`` is consulted -- on a directory
-    the execute bit *is* the search permission. Every branch ends in a successful
-    ``[ -x ]`` or ``printf`` (and an ``if`` with no branch taken exits zero), so
-    the clause never fails the shell that embeds it, which matters on the elevated
-    tier where ``run_shell_privileged`` turns any non-zero exit into an error.
+      directory the login user can ``test -e``: reaching *it* needed only its own parent's
+      search bit, and a traversable nearest ancestor makes everything below it nameable,
+      so a deeper miss is genuine absence rather than invisibility. Only that one
+      directory's ``-x`` is consulted -- on a directory the execute bit *is* the search
+      permission. Every branch ends in a successful ``[ -x ]`` or ``printf`` (and an ``if``
+      with no branch taken exits zero), so the clause never fails the shell that embeds
+      it, which matters on the elevated tier where ``run_shell_privileged`` turns any non-zero exit into
+      an error.
+
+    Args:
+        path (str): The ``path`` parameter.
     """
     dirs = _ancestor_dirs(path)
     if not dirs:
@@ -375,8 +325,11 @@ def _answer_hidden(stdout: str) -> bool:
     """Whether a probe's stdout reports the path as unnameable rather than absent.
 
     The marker is matched as a whole line, so file content or a key that merely
-    mentions it cannot buy an elevation; and because the gate only runs in the
-    probe's no-answer arm, the marker can never travel beside a real answer.
+      mentions it cannot buy an elevation; and because the gate only runs in the probe's
+      no-answer arm, the marker can never travel beside a real answer.
+
+    Args:
+        stdout (str): The ``stdout`` parameter.
     """
     return _PATH_HIDDEN in stdout.splitlines()
 
@@ -384,11 +337,17 @@ def _answer_hidden(stdout: str) -> bool:
 def _seam_target(host: Host, user: str, path: str | None, suffix: str) -> str | None:
     """The literal path a simulated read addresses, tilde form resolved.
 
-    An explicit ``path`` is the answer. The tilde form (``path=None``) resolves
-    through ``SimulatedHost.home_directories`` -- the seam the ``Home`` fact
-    reads -- so the traversal model sees the file the remote shell would expand
-    to. No seeded home leaves the model with nothing to test, which is
-    permissive: an unseeded host answers as though the login could reach it.
+    An explicit ``path`` is the answer. The tilde form (``path=None``) resolves through
+      ``SimulatedHost.home_directories`` -- the seam the [`Home`][reemote.modules.server.server.Home] fact reads -- so the traversal model sees the file
+      the remote shell would expand to. No seeded home leaves the model with nothing to
+      test, which is permissive: an unseeded host answers as though the login could
+      reach it.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        user (str): The ``user`` parameter.
+        path (str | None): The ``path`` parameter.
+        suffix (str): The ``suffix`` parameter.
     """
     if path is not None:
         return path
@@ -400,12 +359,16 @@ def _seam_target(host: Host, user: str, path: str | None, suffix: str) -> str | 
 def _seam_hidden(host: Host, path: str | None) -> bool:
     """Whether the simulated host must answer this read as an unseen path.
 
-    ``SimulatedHost.login_path_visible`` is the traversal model the facts consult
-    before trusting an absent answer: the seeded ``directory_stats`` modes decide
-    whether the login user can name the path at all. Only the unprivileged tier
-    asks, so the elevated re-read falls back to the seam state and answers there
-    -- which is what makes the hidden-then-elevated scenario run offline. A host
-    without the model (or with no resolvable path) answers permissively.
+    ``SimulatedHost.login_path_visible`` is the traversal model the facts consult before trusting an absent answer:
+      the seeded ``directory_stats`` modes decide whether the login user can name the path at all.
+      Only the unprivileged tier asks, so the elevated re-read falls back to the seam
+      state and answers there -- which is what makes the hidden-then-elevated scenario
+      run offline. A host without the model (or with no resolvable path) answers
+      permissively.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        path (str | None): The ``path`` parameter.
     """
     if path is None:
         return False
@@ -417,10 +380,11 @@ class AuthorizedKeys:
     """The SSH public keys listed in a user's ``~/.ssh/authorized_keys`` file.
 
     A key file the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with the host's own escalation tool, so a
-    hidden file is never reported as a file with no keys; the run-as user and
-    any password come from the inventory ``privilege`` data, never from a fact
-    or an operation.
+      traversal -- is re-probed elevated with the host's own escalation tool, so a
+      hidden file is never reported as a file with no keys; the run-as user and any
+      password come from the inventory ``privilege`` data, never from a fact or an operation.
+
+    Pass ``user`` (``str``) and ``path`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -428,20 +392,33 @@ class AuthorizedKeys:
     sh -c 'if test -e <target>; then cat -- <target> || true; else if [ -e <dir> ]; then [ -x <dir> ] || printf "#reemote-path-hidden\\n"; elif [ -e <parent> ]; then [ -x <parent> ] || printf "#reemote-path-hidden\\n"; fi; fi'
     ```
 
-    The second half runs only when the guard found nothing, and walks the path's
-    directories outward to the nearest existing one.
-
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError, ValueError
-    ```
+    Note: Implementation details
+        A missing or empty file reads as ``[]`` (the ``|| true`` guard tolerates
+          ``cat``'s failure), for example::
+        [ "ssh-ed25519 AAAAC3Nz... user@host", "ssh-rsa AAAAB3Nz... other@host", ]
+        ``user`` selects whose file is read via shell tilde expansion (``~user/.ssh/authorized_keys``); an
+          empty ``user`` means the login user's own ``~``. Because ``~user`` must stay an
+          unquoted bare word, an unsafe username raises ``ValueError`` instead of reaching the
+          shell.
+        The read is two-tier (the note above). A missing file and a file the login
+          user cannot name both leave the guard's ``test -e`` failing, so the ``else`` arm
+          asks the one question the guard cannot answer itself: whether a directory
+          above the path withheld its ``x`` bit. Only a hidden answer sends the same
+          shell through ``run_shell_privileged``; a plain ``ENOENT`` still reads as []. The whole shell
+          rides ``sh -c`` so the elevated tier elevates the read rather than exec'ing a
+          program named ``test`` with an unexpanded ``~user`` argument (the ``FileContents`` read
+          and the self-wrap rule).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.AuthorizedKeys``: the full key strings are
@@ -477,15 +454,14 @@ class AuthorizedKeys:
     def command(cls, user: str, path: str | None = None) -> str:
         """Shell cats the key file, mapping a missing one to no stdout.
 
-        Tilde expansion resolves the user's home without another fact
-        round-trip, so the username is validated rather than quoted; an
-        explicit path is quoted normally. ``|| true`` keeps a missing file from
-        failing the shell -- which the elevated tier would otherwise report as
-        ``CommandError`` -- and the ``else`` arm is the traversal gate, printing
-        the hidden marker when a directory above the path denied the lookup, so
-        the refusal is reported on stdout rather than as a tool's error text.
-        The composite rides ``sh -c`` so elevation reaches the ``cat`` and the
-        tilde still expands.
+        Tilde expansion resolves the user's home without another fact round-trip, so the
+          username is validated rather than quoted; an explicit path is quoted normally.
+          ``|| true`` keeps a missing file from failing the shell -- which the elevated tier
+          would otherwise report as ``CommandError`` -- and the ``else`` arm is the traversal gate,
+          printing the hidden marker when a directory above the path denied the lookup, so
+          the refusal is reported on stdout rather than as a tool's error text. The
+          composite rides ``sh -c`` so elevation reaches the ``cat`` and the tilde still
+          expands.
         """
         if path is not None:
             raw = path
@@ -504,8 +480,8 @@ class AuthorizedKeys:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``cat`` output into the list of full key strings.
 
-        Lines are stripped; blank lines and ``#`` comments are skipped and
-        the file's order is preserved (no dedup, no sorting).
+        Lines are stripped; blank lines and ``#`` comments are skipped and the file's
+          order is preserved (no dedup, no sorting).
         """
         keys: list[str] = []
         for raw in output:
@@ -579,17 +555,17 @@ class AuthorizedKeys:
 class AuthorizedKeysFile:
     """The current content of one remote file, or None when absent.
 
-    The namespace's path-generic raw-content fact: read by
-    ``server.user_authorized_keys`` for the key file, by
-    ``server.etc_hosts`` for the hosts file it rewrites, by
-    ``server.locale`` for ``/etc/locale.gen`` and by
-    ``server.security_limit`` for ``/etc/security/limits.conf``.
+    The namespace's path-generic raw-content fact: read by [`server.user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] for the key file,
+      by [`server.etc_hosts`][reemote.modules.server.server.etc_hosts] for the hosts file it rewrites, by [`server.locale`][reemote.modules.server.server.locale] for ``/etc/locale.gen`` and by [`server.security_limit`][reemote.modules.server.server.security_limit]
+      for ``/etc/security/limits.conf``.
 
-    A file the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with the host's own escalation tool, so a
-    hidden file is never reported as an absent one, nor as the empty file an
-    operation would rewrite from scratch; the run-as user and any password come
-    from the inventory ``privilege`` data, never from an operation.
+    A file the login user cannot see -- because a directory above it denies traversal
+      -- is re-probed elevated with the host's own escalation tool, so a hidden file is
+      never reported as an absent one, nor as the empty file an operation would rewrite
+      from scratch; the run-as user and any password come from the inventory ``privilege``
+      data, never from an operation.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(AuthorizedKeysFile, <path>)``).
 
     **Commands:**
 
@@ -597,20 +573,36 @@ class AuthorizedKeysFile:
     sh -c 'if test -e <path>; then printf "#reemote-authorizedkeysfile\\n"; cat -- <path> || true; else if [ -e <dir> ]; then [ -x <dir> ] || printf "#reemote-path-hidden\\n"; elif [ -e <parent> ]; then [ -x <parent> ] || printf "#reemote-path-hidden\\n"; fi; fi'
     ```
 
-    The second half runs only when the guard found nothing, and walks the path's
-    directories outward to the nearest existing one.
-
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The path-generic raw-content fact of this namespace (the ``AptSourcesFile``/``DnfRepoFile``
+          pattern): [`server.user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] reads it to compute the content it spools back, in the
+          append and the ``delete_keys`` rewrite direction alike, and [`server.etc_hosts`][reemote.modules.server.server.etc_hosts], [`server.locale`][reemote.modules.server.server.locale] and
+          [`server.security_limit`][reemote.modules.server.server.security_limit] are its further readers (the ``AptSourcesFile``-backs-[`apt.repo`][reemote.modules.apt.apt.repo] reuse) -- the fact
+          never interprets the text. Where [`AuthorizedKeys`][reemote.modules.server.server.AuthorizedKeys] parses the key lines into a list
+          (stripping whitespace, skipping blanks and ``#`` comments), this reports
+          the raw text of a *single* file so the operation can preserve every comment,
+          blank line and ordering the parser drops, and can tell an existing file from a
+          missing one. Absence is reported as ``None`` -- never the empty string -- so a
+          file that exists but is empty stays distinguishable from one that is missing.
+          Unlike [`AuthorizedKeys`][reemote.modules.server.server.AuthorizedKeys] there is no tilde branch: the operation resolves [`Home`][reemote.modules.server.server.Home]
+          first and always passes the explicit key-file path, which is also what lets
+          the simulated read ride the literal-path ``remote_files`` seam.
+        The read is two-tier. The ``test -e`` guard cannot tell a missing file from a
+          file the login user was never allowed to name -- under a directory that
+          withholds its ``x`` bit every path below it answers "no such file" -- so the
+          ``else`` arm carries the traversal gate, and only its marker re-runs the same
+          shell elevated. Without it an ``authorized_keys`` file the login could not reach would read as absent.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The path-generic raw-content fact of this namespace (the
@@ -648,22 +640,16 @@ class AuthorizedKeysFile:
     def command(cls, path: str) -> str:
         """Shell printing ``MARKER`` then the file's content, only if it exists.
 
-        The ``test -e`` guard means a missing file prints no content at all (not
-        even the marker), while an existing one -- empty or not -- always leads
-        with the marker line. ``|| true`` absorbs a ``cat`` the login user was
-        refused, exactly as the baseline's unwrapped chain did, and the ``else``
-        arm is the traversal gate: the marker it prints is the one sign a
-        non-traversable directory leaves, since the guard itself cannot report
-        the refusal.
+        The ``test -e`` guard means a missing file prints no content at all (not even the
+          marker), while an existing one -- empty or not -- always leads with the marker
+          line.
 
-        The whole read rides an explicit ``sh -c`` composite (the
-        ``FileContents``/issue #69 rule): ``process`` re-reads through
-        ``run_shell_privileged_auto``, and ``sudo``/``doas`` exec their command
-        rather than running a shell, so an unwrapped ``if``/``&&`` chain would
-        elevate nothing. The ``printf`` formats are double-quoted to keep the
-        composite free of nested single-quote escaping, and every arm ends in a
-        truthy command so a missing file is never the non-zero exit the elevated
-        tier would raise ``CommandError`` for.
+        The whole read rides an explicit ``sh -c`` composite (the ``FileContents``/ rule): ``process``
+          re-reads through ``run_shell_privileged_auto``, and ``sudo``/``doas`` exec their command rather than
+          running a shell, so an unwrapped ``if``/``&&`` chain would elevate nothing. The
+          ``printf`` formats are double-quoted to keep the composite free of nested
+          single-quote escaping, and every arm ends in a truthy command so a missing file is
+          never the non-zero exit the elevated tier would raise ``CommandError`` for.
         """
         quoted = shlex.quote(path)
         inner = (
@@ -752,15 +738,21 @@ class Date:
 
     **Returns:**
 
-    ```python
-    datetime | None
-    ```
+    ``datetime`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``2019-01-01T00:00:00+0000``), which is parsed with ``datetime.strptime`` into an aware ``datetime``, for example::
+        datetime(2019, 1, 1, 0, 0, tzinfo=timezone.utc)
+        The first non-blank line is the answer; anything after it is ignored. Empty
+          output (the command failed) maps to ``None``.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # Mirrors the baseline's ``server.Date``: ``date +'%Y-%m-%dT%H:%M:%S%z'`` prints
@@ -782,8 +774,8 @@ class Date:
     def parse(cls, output: Iterable[str]) -> datetime | None:
         """Parse ``date`` output into an aware ``datetime``, or None if empty.
 
-        The first non-blank line is parsed with ``strptime``; a line that is
-        not an ISO 8601 timestamp raises ``ValueError``.
+        The first non-blank line is parsed with ``strptime``; a line that is not an ISO 8601
+          timestamp raises ``ValueError``.
         """
         for line in output:
             stripped = line.strip()
@@ -811,6 +803,14 @@ _SAFE_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _check_env_name(name: str) -> None:
+    """Run the ``server._check_env_name`` helper.
+
+    Args:
+        name (str): The ``name`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not _SAFE_ENV_NAME_RE.match(name):
         raise ValueError(
             f"Unsafe environment variable name for shell expansion: {name!r}"
@@ -820,6 +820,8 @@ def _check_env_name(name: str) -> None:
 class Env:
     """The value of a given environment variable on the server (e.g. ``PATH``).
 
+    Pass ``name`` to ``process`` (``ctx.facts.get(Env, <name>)``).
+
     **Commands:**
 
     ```bash
@@ -828,15 +830,23 @@ class Env:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        The first non-blank line is the answer; anything after it is ignored (``echo``
+          prints the value on one line). Empty output -- the variable is unset or empty
+          -- maps to ``""``, like [`Arch`][reemote.modules.server.server.Arch]. Because ``$<name>`` must stay an unquoted bare
+          word for the shell to expand it, an unsafe name raises ``ValueError`` instead of
+          reaching the shell (the [`Home`][reemote.modules.server.server.Home] tilde-validation pattern). ``echo`` is a shell
+          builtin, so the read never exits 127. [`User`][reemote.modules.server.server.User] keeps its own dedicated ``echo $USER``
+          fact.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Original reemote fact replacing the migrated ``server.Path``: it
@@ -856,8 +866,8 @@ class Env:
     def command(cls, name: str) -> str:
         """Shell echoes the named variable, an unset one printing a blank line.
 
-        The name is validated rather than quoted: quoting ``$name`` would
-        disable the expansion the fact relies on.
+        The name is validated rather than quoted: quoting ``$name`` would disable the
+          expansion the fact relies on.
         """
         _check_env_name(name)
         return f"echo ${name}"
@@ -893,6 +903,8 @@ class Env:
 class EtcHosts:
     """``/etc/hosts`` parsed as a mapping of IP address to hostnames.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(EtcHosts, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -901,15 +913,23 @@ class EtcHosts:
 
     **Returns:**
 
-    ```python
-    dict[str, list[str]]
-    ```
+    ``dict[str, list[str]]``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        { "127.0.0.1": ["localhost", "localhost.localdomain"], "::1": ["localhost"],
+          "192.168.1.10": ["db.internal"], }
+        Comments (everything from ``#`` on) and blank lines are ignored, lines
+          without at least two tokens are skipped, and when the same IP is listed more
+          than once its hostnames are merged in file order without duplicates. The
+          simulated seam rides the literal-path ``remote_files`` store (the ``sysctl.SysctlConf`` pattern)
+          rather than a dedicated parsed field: the same store the ``install_etc_hosts_file`` mutator
+          writes the installed bytes back into, so a simulated write always reads back
+          consistently through this fact with no second store to keep in sync.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.EtcHosts``: the hosts file at ``path``
@@ -937,8 +957,8 @@ class EtcHosts:
     def command(cls, path: str = "/etc/hosts") -> str:
         """Shell cats the hosts file, a missing one printing nothing.
 
-        The path is ``shlex``-quoted (the baseline's ``QuoteString``); the
-        ``|| true`` guard makes a missing file an empty read, never an error.
+        The path is ``shlex``-quoted; the ``|| true`` guard makes a missing file an empty read,
+          never an error.
         """
         return f"cat {shlex.quote(path)} 2>/dev/null || true"
 
@@ -946,9 +966,8 @@ class EtcHosts:
     def parse(cls, output: Iterable[str]) -> dict[str, list[str]]:
         """Parse hosts-file rows into the IP -> hostnames mapping.
 
-        Comments and blank lines are dropped, lines with fewer than two
-        tokens are skipped, and repeated IPs merge their hostnames in file
-        order without duplicates (the baseline's parse verbatim).
+        Comments and blank lines are dropped, lines with fewer than two tokens are
+          skipped, and repeated IPs merge their hostnames in file order without duplicates.
         """
         entries: dict[str, list[str]] = {}
         for raw in output:
@@ -991,15 +1010,23 @@ class FipsEnabled:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Matches Ansible's ``ansible_facts.fips``: the kernel exposes its FIPS (Federal Information
+          Processing Standards) crypto mode through ``/proc/sys/crypto/fips_enabled`` -- ``1`` when the host
+          booted with ``fips=1`` and the crypto self-tests passed, ``0`` otherwise. The
+          file is absent on kernels without FIPS support (and on non-Linux hosts), so
+          the ``cat`` error is swallowed by ``|| true`` and an absent file reads as ``False``,
+          exactly like an explicit ``0``. Only a ``1`` line means enabled; anything
+          else -- ``0``, blank or stray output -- is ``False``. A deploy can branch on
+          it the way ``geerlingguy.postgresql`` does: ``postgresql_auth_method: "{{ ansible_facts.fips | ternary('scram-sha-256', 'md5') }}"`` becomes a plain ``"scram-sha-256" if fips else "md5"`` in the program's
+          gather-then-plan step, because md5 is unavailable on a FIPS host.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Ansible's ``ansible_facts.fips`` parity: the kernel exposes its FIPS
@@ -1022,9 +1049,8 @@ class FipsEnabled:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse the ``/proc/sys/crypto/fips_enabled`` row into the flag.
 
-        The first non-blank line is the answer and only ``"1"`` reads as
-        True; ``"0"``, empty output (the file is absent) and stray lines all
-        read as False.
+        The first non-blank line is the answer and only ``"1"`` reads as True; ``"0"``,
+          empty output (the file is absent) and stray lines all read as False.
         """
         for line in output:
             stripped = line.strip()
@@ -1055,15 +1081,26 @@ class Fqdn:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Ansible's ``ansible_fqdn`` counterpart: the name the host's own resolver canonicalizes
+          its hostname to. Where [`Hostname`][reemote.modules.server.server.Hostname] reports what the kernel calls itself (``uname -n``),
+          this is the spelling every local mapping and DNS lookup answers to -- the two
+          differ on a host whose kernel name is the short label and whose FQDN lives
+          only in ``/etc/hosts``. ``hostname -f`` exits non-zero when the name does not resolve, so the
+          command is guarded with ``|| uname -n``: an unresolvable host answers with its kernel
+          name -- what Ansible's pipeline resolves to from ``ansible_nodename``, and what the ``hosts``
+          role has already read through [`Hostname`][reemote.modules.server.server.Hostname], so its dotted test is unaffected. Only
+          when both spellings fail does the read come back ``""``: a failed probe is
+          data, never a raised error.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Ansible's ``ansible_fqdn`` counterpart: the name the host's own
@@ -1086,8 +1123,8 @@ class Fqdn:
     def parse(cls, output: Iterable[str]) -> str:
         """Parse ``hostname -f`` output into the FQDN string.
 
-        The first non-blank line is the answer; anything after it is ignored
-        (``hostname -f`` prints exactly one line).
+        The first non-blank line is the answer; anything after it is ignored (``hostname -f``
+          prints exactly one line).
         """
         for line in output:
             stripped = line.strip()
@@ -1108,17 +1145,32 @@ class Fqdn:
 
 
 class FstabEntry(TypedDict):
-    """
+    """``FstabEntry`` response fields.
+
+    Returned by [`Fstab`][reemote.modules.server.server.Fstab].
+
     Attributes:
-        device: The first column verbatim -- the device path or its
+        device (str): The first column verbatim -- the device path or its
             ``UUID=``/``LABEL=``/``PARTUUID=`` spelling, exactly as written.
-        mountpoint: The second column (``none`` for a swap entry).
-        fs_type: The third column (``swap`` for a swap entry).
-        options: The fourth column split on commas, in file order.
-        dump: The fifth column as an int, or ``None`` when the row spells it
-            non-numerically (a stray or malformed line the parser keeps).
-        passno: The sixth column as an int, or ``None`` on a non-numeric
+        mountpoint (str): The second column (``none`` for a swap entry).
+        fs_type (str): The third column (``swap`` for a swap entry).
+        options (tuple[str, ...]): The fourth column split on commas, in file order.
+        dump (int | None): The fifth column as an int, or ``None`` when the row
+            spells it non-numerically (a stray or malformed line the parser keeps).
+        passno (int | None): The sixth column as an int, or ``None`` on a non-numeric
             spelling.
+
+    Note: Implementation details
+        The single record [`Fstab`][reemote.modules.server.server.Fstab] returns for one entry, the [`PortInfo`][reemote.modules.server.server.PortInfo]/ ``AptSource`` shape:
+          ``options`` is a tuple so the record stays hashable and value-equal across the two
+          deploy phases, and the numeric columns are ``None`` rather than a crash when
+          the file spells them oddly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The single record ``Fstab`` returns for one entry, the ``PortInfo``/
@@ -1137,6 +1189,8 @@ class FstabEntry(TypedDict):
 class Fstab:
     """``/etc/fstab`` parsed as a mapping of mount point to fstab entry.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(Fstab, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -1145,15 +1199,32 @@ class Fstab:
 
     **Returns:**
 
-    ```python
-    dict[str, FstabEntry]
-    ```
+    `dict[str, `[`FstabEntry`][reemote.modules.server.server.FstabEntry]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Gives Ansible's ``mount`` module its persistent half:
+          each active line of the file at ``path`` (``/etc/fstab`` by default) becomes a [`FstabEntry`][reemote.modules.server.server.FstabEntry]
+          keyed by its mount point, for example::
+        { "/": {"device": "/dev/mapper/root", "mountpoint": "/", "fs_type": "ext4",
+          "options": ("errors=remount-ro",), "dump": 0, "passno": 1}, "/swapfile":
+          {"device": "/swapfile", "mountpoint": "none", "fs_type": "swap", "options":
+          ("sw",), "dump": 0, "passno": 0}, }
+        Comments (everything from ``#`` on) and blank lines are skipped, lines with
+          fewer than six columns are not entries, and whitespace -- tabs included --
+          separates the columns, so an equivalent line in another spacing parses
+          identically. Swap entries all spell ``none`` as their mount point -- Ansible's
+          ``name: none`` form, where the fstab line is the managed object and the mount point
+          cannot key it -- so a ``none`` line is keyed by its device instead: the fact
+          keys each entry exactly the way Ansible's ``mount`` module identifies it (by
+          ``name``, by ``src`` when the name is ``none``). A repeated key keeps the later
+          line, like [`Mounts`][reemote.modules.server.server.Mounts]. The file is world-readable, so the plain unprivileged
+          ``cat`` of the [`EtcHosts`][reemote.modules.server.server.EtcHosts] shape suffices; a missing file (the ``cat`` error
+          swallowed by ``|| true``) reads as ``{}``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Original reemote fact giving Ansible's ``mount`` module its persistent
@@ -1188,22 +1259,20 @@ class Fstab:
     def command(cls, path: str = "/etc/fstab") -> str:
         """Shell cats the fstab file, a missing one printing nothing.
 
-        The path is ``shlex``-quoted (the baseline's ``QuoteString``); the
-        ``|| true`` guard makes a missing file an empty read, never an error
-        (``EtcHosts.command``'s form).
+        The path is ``shlex``-quoted; the ``|| true`` guard makes a missing file an empty read,
+          never an error (``EtcHosts.command``'s form).
         """
         return f"cat {shlex.quote(path)} 2>/dev/null || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FstabEntry]:
-        """Parse fstab rows into the mount point -> ``FstabEntry`` mapping.
+        """Parse fstab rows into the mount point -> [`FstabEntry`][reemote.modules.server.server.FstabEntry] mapping.
 
-        Comments and blank lines are dropped, lines with fewer than six
-        columns are skipped, tabs and spaces separate fields alike, and a
-        non-numeric ``dump``/``passno`` column reads as ``None`` rather than
-        failing the whole parse. A ``none`` mount point keys the entry by
-        device (the ``name: none`` swap form); anything else by mount point.
-        Pure and testable.
+        Comments and blank lines are dropped, lines with fewer than six columns are
+          skipped, tabs and spaces separate fields alike, and a non-numeric ``dump``/``passno``
+          column reads as ``None`` rather than failing the whole parse. A ``none`` mount point
+          keys the entry by device (the ``name: none`` swap form); anything else by mount point.
+          Pure and testable.
         """
         entries: dict[str, FstabEntry] = {}
         for raw in output:
@@ -1245,14 +1314,29 @@ class Fstab:
 
 
 class GroupEntry(TypedDict):
-    """
+    """``GroupEntry`` response fields.
+
+    Returned by [`GroupDetails`][reemote.modules.server.server.GroupDetails].
+
     Attributes:
-        gid: The group's numeric id (the third ``/etc/group`` column) as an
-            int, or ``None`` when the column spells it non-numerically (a
-            malformed row the parser keeps rather than fails).
-        members: The fourth column split on commas, in file order, with any
-            empty member dropped (an empty column is a group with no
-            members, not a member named by the empty string).
+        gid (int | None): The group's numeric id (the third ``/etc/group`` column) as an
+            int, or ``None`` when the column spells it non-numerically (a malformed row
+            the parser keeps rather than fails).
+        members (tuple[str, ...]): The fourth column split on commas, in file order,
+            with any empty member dropped (an empty column is a group with no members,
+            not a member named by the empty string).
+
+    Note: Implementation details
+        The single record [`GroupDetails`][reemote.modules.server.server.GroupDetails] returns for one group, the [`FstabEntry`][reemote.modules.server.server.FstabEntry]/[`PortInfo`][reemote.modules.server.server.PortInfo] shape:
+          ``members`` is a tuple so the record stays hashable and value-equal across the two
+          deploy phases, and a non-numeric gid reads as ``None`` rather than crashing the
+          parse.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The single record ``GroupDetails`` returns for one group, the
@@ -1274,15 +1358,31 @@ class GroupDetails:
 
     **Returns:**
 
-    ```python
-    dict[str, GroupEntry]
-    ```
+    `dict[str, `[`GroupEntry`][reemote.modules.server.server.GroupEntry]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Gives Ansible's ``group`` module its reconciliation half. Each colon-bearing line of ``/etc/group`` becomes a [`GroupEntry`][reemote.modules.server.server.GroupEntry] keyed by its group
+          name, for example::
+        { "developers": {"gid": 10000, "members": ("alice", "bob")}, "nogroup":
+          {"gid": 65534, "members": ()}, }
+        Lines without a colon (blank lines, stray output) are skipped, the file's
+          order is preserved -- no dedup, no sorting, like [`Groups`][reemote.modules.server.server.Groups] -- and a repeated
+          name keeps the later line, like [`Fstab`][reemote.modules.server.server.Fstab]. The second (password) column is never
+          read; it is an ``x`` placeholder on modern hosts and carries no information
+          here. The third column is the group's numeric id, parsed as an int when it
+          spells one and as ``None`` when it does not, rather than failing the whole
+          parse. The fourth column is the comma-separated member list, kept as a tuple
+          so the record stays hashable, and an empty column reads as ``()`` rather than
+          a one-member list holding ``""``. The file is world-readable, so the plain
+          unprivileged ``cat`` of the [`Groups`][reemote.modules.server.server.Groups] shape suffices; empty output (the command
+          failed or the file is empty) reads as ``{}``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # An original reemote fact giving Ansible's ``group`` module its
@@ -1315,12 +1415,11 @@ class GroupDetails:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, GroupEntry]:
-        """Parse ``/etc/group`` rows into the name -> ``GroupEntry`` mapping.
+        """Parse ``/etc/group`` rows into the name -> [`GroupEntry`][reemote.modules.server.server.GroupEntry] mapping.
 
-        Lines without a colon are dropped, the second (password) column is
-        skipped, a non-numeric third column reads as ``None``, and the
-        comma-separated fourth column becomes a tuple with any empty member
-        dropped. Pure and testable.
+        Lines without a colon are dropped, the second (password) column is skipped, a
+          non-numeric third column reads as ``None``, and the comma-separated fourth column
+          becomes a tuple with any empty member dropped. Pure and testable.
         """
         entries: dict[str, GroupEntry] = {}
         for line in output:
@@ -1369,15 +1468,19 @@ class Groups:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The file's order is preserved -- no dedup, no sorting -- for example::
+        ["lpadmin", "sambashare", "vboxsf"]
+        Empty output (the command failed or the file is empty) reads as ``[]``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Groups``: ``cat /etc/group`` is parsed by
@@ -1396,8 +1499,8 @@ class Groups:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``/etc/group`` rows into the list of group names.
 
-        Only the first field of each colon-bearing line is kept; lines
-        without a colon are ignored and the file's order is preserved.
+        Only the first field of each colon-bearing line is kept; lines without a colon are
+          ignored and the file's order is preserved.
         """
         groups: list[str] = []
         for line in output:
@@ -1440,15 +1543,16 @@ class HasGui:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Empty output -- no ``*session`` match, the ``ls`` error swallowed by ``|| true`` --
+          reads as ``False``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.HasGui``: ``ls /usr/bin/*session || true``
@@ -1473,8 +1577,8 @@ class HasGui:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse ``ls`` rows into whether a known session binary is listed.
 
-        Lines are matched exactly (the baseline does not strip them); anything
-        else -- other ``*session`` files, stray output -- is ignored.
+        Lines are matched exactly; anything else -- other ``*session`` files, stray output --
+          is ignored.
         """
         return any(line in cls.GUI_SESSION_BINARIES for line in output)
 
@@ -1493,6 +1597,8 @@ class HasGui:
 class Home:
     """A user's home directory (e.g. ``/home/reemote``), or None.
 
+    Pass ``user`` to ``process`` (``ctx.facts.get(Home, <user>)``).
+
     **Commands:**
 
     ```bash
@@ -1501,15 +1607,21 @@ class Home:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        Because ``~user`` must stay an unquoted bare word, an unsafe username raises
+          ``ValueError`` instead of reaching the shell. The first non-blank line is the answer;
+          anything after it is ignored. Empty output (the command failed) reads as
+          ``None``, and so does an unexpanded ``~user`` echo.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # Mirrors the baseline's ``server.Home``: ``echo ~user`` lets the shell resolve
@@ -1526,8 +1638,8 @@ class Home:
     def command(cls, user: str = "") -> str:
         """Shell echoes ``~user`` so tilde expansion resolves the home.
 
-        The username is validated rather than quoted: quoting ``~user``
-        would disable the expansion (the baseline's ``_check_tilde_username``).
+        The username is validated rather than quoted: quoting ``~user`` would disable the
+          expansion.
         """
         _check_tilde_username(user)
         return f"echo ~{user}"
@@ -1536,9 +1648,9 @@ class Home:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse ``echo ~user`` output into the home directory, or None.
 
-        The first non-blank line is the answer; a line still starting with
-        ``~`` means the shell could not expand the user, and empty output
-        means the command failed -- both read as ``None``.
+        The first non-blank line is the answer; a line still starting with ``~`` means
+          the shell could not expand the user, and empty output means the command failed --
+          both read as ``None``.
         """
         for line in output:
             stripped = line.strip()
@@ -1573,15 +1685,19 @@ class Hostname:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The first non-blank line is the answer; anything after it is ignored (``uname -n``
+          prints exactly one line). Empty output (the command failed) maps to ``""``,
+          like [`Arch`][reemote.modules.server.server.Arch].
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Hostname``: the first line of ``uname -n``
@@ -1627,15 +1743,32 @@ class InitSystem:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Matches Ansible's ``ansible_facts.service_mgr``: which init system
+          owns PID 1, so a role that branches on it -- ``geerlingguy.firewall``'s mutually exclusive
+          ``firewall.init.j2`` -> ``/etc/init.d/firewall`` (``service_mgr != 'systemd'``) and ``firewall.unit.j2`` -> ``/etc/systemd/system/ firewall.service`` (``service_mgr == 'systemd'``) tasks -- can
+          select its branch from a frozen snapshot instead of a hard-coded target.
+        The evidence is gathered in one guarded shell and mapped to a closed
+          vocabulary in ``parse``. ``/run/systemd/system`` is the marker systemd itself uses and only
+          exists when a systemd manager owns PID 1 -- a Devuan or Debian-systemV host
+          with the systemd *package* installed does not create it, which is exactly the
+          distinction ``Which( "systemctl")`` cannot make. ``/sbin/openrc`` is checked as a marker because OpenRC
+          does not replace PID 1 (its init is a SysVinit-compatible ``/sbin/init``), so PID 1
+          alone cannot name it. ``/proc/1/comm`` and ``readlink -f /proc/1/exe`` name the rest (runit, dinit,
+          SysVinit's ``init``), and ``initctl --version`` distinguishes upstart, whose PID 1 is also
+          spelled ``init``, from SysVinit.
+        The answer is one of ``"systemd"``, ``"openrc"``, ``"upstart"``, ``"sysvinit"``, ``"runit"``, ``"dinit"`` or
+          ``"unknown"``. It never raises on an unreadable ``/proc``: every read is swallowed by
+          ``2>/dev/null``/``|| true``, so an unreadable PID 1 or an unrecognised manager reads as
+          ``"unknown"`` -- the ``SystemdSystemState`` empty-to-``unknown`` precedent, applied to a fact that
+          must be able to answer "no known init" rather than abort the gather.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Original reemote fact giving Ansible's ``ansible_facts.service_mgr``
@@ -1682,13 +1815,12 @@ class InitSystem:
     def parse(cls, output: Iterable[str]) -> str:
         """Map PID 1's gathered evidence onto the init-system vocabulary.
 
-        The ``systemd=``/``openrc=`` markers and the ``comm=``/``exe=``
-        identity lines are read out of the labeled rows; anything else is
-        the ``initctl`` banner. systemd wins first (its runtime marker, then
-        a ``systemd`` token in PID 1's identity), then OpenRC's marker, then
-        upstart's banner, then the remaining managers named by PID 1's
-        identity, then a bare ``init`` as SysVinit. An unreadable ``/proc``
-        or an unrecognised manager reads as ``"unknown"``. Pure and testable.
+        The ``systemd=``/``openrc=`` markers and the ``comm=``/``exe=`` identity lines are read out of
+          the labeled rows; anything else is the ``initctl`` banner. systemd wins first (its
+          runtime marker, then a ``systemd`` token in PID 1's identity), then OpenRC's marker,
+          then upstart's banner, then the remaining managers named by PID 1's identity, then
+          a bare ``init`` as SysVinit. An unreadable ``/proc`` or an unrecognised manager reads
+          as ``"unknown"``. Pure and testable.
         """
         systemd = ""
         openrc = ""
@@ -1753,15 +1885,19 @@ class Kernel:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The first non-blank line is the answer; anything after it is ignored (``uname -s``
+          prints exactly one line). Empty output (the command failed) maps to ``""``,
+          like [`Arch`][reemote.modules.server.server.Arch].
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Kernel``: the first line of ``uname -s``
@@ -1810,15 +1946,21 @@ class KernelModules:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, Any]]
-    ```
+    ``dict[str, dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Each ``/proc/modules`` row becomes, for example::
+        { "libahci": { "size": "32768", "instances": 1, "state": "Live", "depends":
+          ["ahci"], }, }
+        ``size`` stays the raw string and only ``instances`` is converted to an int; ``depends``
+          is present only when the row lists dependencies (``-`` means none). The guard prints nothing when ``/proc/modules`` is absent.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.KernelModules`` on Linux: ``/proc/modules``
@@ -1850,10 +1992,9 @@ class KernelModules:
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, Any]]:
         """Parse ``/proc/modules`` rows into the name -> info dict. Pure.
 
-        Each row is ``name size instances depends state address``; only
-        ``instances`` becomes an int, ``depends`` is kept as a list only
-        when the row lists dependencies (``-`` means none, empty entries
-        are dropped) and the trailing address field is ignored.
+        Each row is ``name size instances depends state address``; only ``instances`` becomes an int, ``depends`` is kept as a list only
+          when the row lists dependencies (``-`` means none, empty entries are dropped)
+          and the trailing address field is ignored.
         """
         modules: dict[str, dict[str, Any]] = {}
         for line in output:
@@ -1898,15 +2039,19 @@ class KernelVersion:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The first non-blank line is the answer; anything after it is ignored (``uname -r``
+          prints exactly one line). Empty output (the command failed) maps to ``""``,
+          like [`Arch`][reemote.modules.server.server.Arch].
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.KernelVersion`` -- the renamed
@@ -1954,15 +2099,23 @@ class Last:
 
     **Returns:**
 
-    ```python
-    list[dict[str, str]]
-    ```
+    ``list[dict[str, str]]``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        [ { "user": "alice", "tty": "pts/0", "host": "192.168.1.5", "time": "Thu Apr
+          17 14:00 still logged in", }, { "user": "reboot", "tty": "system boot",
+          "host": "6.19.10-arch1-1", "time": "Thu Apr 17 11:00 - 12:00 (01:00)", }, ]
+        Parsing is intentionally light: ``time`` holds the raw trailing string from the
+          ``last`` output. Blank lines, ``wtmp begins``/``btmp begins`` footers, ``user``/``username`` header
+          rows and rows with fewer than three fields are skipped; a ``reboot`` row's
+          ``system boot`` counts as one tty, and a row whose remainder starts with a weekday has
+          no host column (``""``). Empty output -- ``last`` missing or failed, swallowed
+          by the shell's ``|| true``. ``last -Fwi`` (util-linux) prints full timestamps, wide columns and IPs instead of hostnames; ``last -w`` alone works on FreeBSD, while busybox ``last`` rejects all flags, so the bare command is the final fallback.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Last``: each record holds ``user``, ``tty``,
@@ -2011,9 +2164,8 @@ class Last:
     def parse(cls, output: Iterable[str]) -> list[dict[str, str]]:
         """Parse ``last`` rows into the list of login-record dicts.
 
-        Skips blank lines, ``wtmp``/``btmp begins`` footers, header rows and
-        short rows; the file's order is preserved (no dedup, no sorting).
-        Pure and testable.
+        Skips blank lines, ``wtmp``/``btmp begins`` footers, header rows and short rows; the file's
+          order is preserved (no dedup, no sorting). Pure and testable.
         """
         records: list[dict[str, str]] = []
         for raw in output:
@@ -2074,11 +2226,13 @@ class Last:
 
 
 def _try_int(value: str) -> int | str:
-    """``int()`` that returns its input unchanged on failure (the baseline's ``try_int``).
+    """``int()`` that returns its input unchanged on failure.
 
-    ``distro``'s ``major_version``/``minor_version`` answer ``""`` when no
-    source provides the part, so a missing version comes back as a string
-    rather than raising.
+    ``distro``'s ``major_version``/``minor_version`` answer ``""`` when no source provides the part, so a
+      missing version comes back as a string rather than raising.
+
+    Args:
+        value (str): The ``value`` parameter.
     """
     try:
         return int(value)
@@ -2097,15 +2251,36 @@ class LinuxDistribution:
 
     **Returns:**
 
-    ```python
-    dict[str, Any]
-    ```
+    `dict[str, ```Any```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``major`` and ``minor`` are resolved from the most precise source available: when
+          ``/etc/os-release`` exposes only a major version (e.g. CentOS 8's ``VERSION_ID="8"``), the minor is
+          read from the distro-specific release file instead; ``minor`` is None when no
+          source provides it (e.g. CentOS Stream). For example::
+        { "name": "Ubuntu", "family": "Debian", "major": 20, "minor": 4,
+          "release_meta": { "NAME": "Ubuntu", "VERSION": "20.04 LTS (Focal Fossa)",
+          "VERSION_ID": "20.04", "CODENAME": "Focal Fossa", }, }
+        ``name`` is the pretty form of the distro id (``centos`` -> ``CentOS``, ``rhel`` ->
+          ``RedHat``); an id outside the known map keeps the name ``distro`` reports. ``family``
+          is the Ansible-style OS family the distro groups under
+          (``centos``/``rhel``/``fedora``/``rocky``/``almalinux`` -> ``RedHat``, ``ubuntu``/``debian`` ->
+          ``Debian``, ``arch`` -> ``Archlinux``, ``alpine`` -> ``Alpine``, ``opensuse-leap`` -> ``Suse``),
+          so an ``include_vars: "{{ os_family }}.yml"`` dispatch becomes a single-key family lookup instead of an
+          enumeration of every rebuild's name. It is resolved from ``ID_TO_FAMILY`` on the id,
+          then on the ``ID_LIKE`` tokens, then on the pretty name, and falls back to the
+          name itself for an unrecognised distro -- Ansible's own ``os_family`` fallback.
+          ``release_meta`` holds the upper-cased ``/etc/os-release`` key/values (distro 1.7+'s ``RELEASE_CODENAME`` is
+          dropped. Empty release files (Arch's empty ``/etc/arch-release``) are skipped, and no
+          release files at all read as {"name": None, "family": None, "major": None,
+          "minor": None
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.LinuxDistribution``: the shell cats every
@@ -2245,16 +2420,12 @@ class LinuxDistribution:
     def _family(cls, distro_id: str, like: str, name: str | None) -> str | None:
         """Resolve the Ansible-style OS family for a parsed distribution.
 
-        ``ID_TO_FAMILY`` is consulted on the ``distro`` id first, then on each
-        ``ID_LIKE`` token -- so an unenumerated rebuild declaring
-        ``ID_LIKE="rhel fedora"`` still groups under ``RedHat`` -- then on the
-        pretty name lower-cased, which equals the id for the single-word
-        distributions and rescues a minimal ``os-release`` that omits ``ID=``
-        (the baseline's ubuntu fixture, ``NAME="Ubuntu"`` -> ``Debian``). A
-        distro with no recognised family falls back to ``name`` itself,
-        mirroring Ansible's ``os_family`` fallback for an unlisted
-        distribution; ``None`` (no release files at all) stays ``None``. Pure
-        and testable.
+        ``ID_TO_FAMILY`` is consulted on the ``distro`` id first, then on each ``ID_LIKE`` token -- so an
+          unenumerated rebuild declaring ``ID_LIKE="rhel fedora"`` still groups under ``RedHat`` -- then on the
+          pretty name lower-cased, which equals the id for the single-word distributions and
+          rescues a minimal ``os-release`` that omits ``ID=``. A distro with no recognised family
+          falls back to ``name`` itself, mirroring Ansible's ``os_family`` fallback for an unlisted
+          distribution; ``None`` (no release files at all) stays ``None``. Pure and testable.
         """
         family = cls.ID_TO_FAMILY.get(distro_id)
         if family is not None:
@@ -2273,10 +2444,10 @@ class LinuxDistribution:
     def parse(cls, output: Iterable[str]) -> dict[str, Any]:
         """Parse the ``---``-separated release-file dump into the info dict.
 
-        The only side effect is local scratch space: the parts are written
-        into a temporary ``etc`` directory so ``distro`` can parse them with
-        its own precedence rules, and the directory is removed afterwards.
-        Pure and testable -- feed it the canned shell output.
+        The only side effect is local scratch space: the parts are written into a
+          temporary ``etc`` directory so ``distro`` can parse them with its own precedence
+          rules, and the directory is removed afterwards. Pure and testable -- feed it the
+          canned shell output.
         """
         parts: dict[str, str] = {}
         for part in "\n".join(output).strip().split("---"):
@@ -2367,15 +2538,19 @@ class LinuxGui:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Lines are matched exactly; anything else -- other ``*session`` files, stray output
+          -- is ignored, and the listing order is preserved (no dedup, no sorting).
+          Empty output -- no ``*session`` match, the ``ls`` error swallowed by ``|| true``.
+          [`HasGui`][reemote.modules.server.server.HasGui] is the boolean projection of this list, sharing the same shell and
+          known-binary map.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.LinuxGui``: ``ls /usr/bin/*session || true``
@@ -2400,9 +2575,8 @@ class LinuxGui:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``ls`` rows into the list of recognised GUI names.
 
-        Lines are matched exactly against ``KNOWN_GUI_BINARIES`` (the baseline
-        does not strip them); unknown lines are skipped and the listing
-        order is preserved. Pure and testable.
+        Lines are matched exactly against ``KNOWN_GUI_BINARIES``; unknown lines are skipped and the
+          listing order is preserved. Pure and testable.
         """
         gui_names: list[str] = []
         for line in output:
@@ -2434,15 +2608,20 @@ class LinuxName:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The delegation also means the two facts share the ``linux_distribution`` SimulatedHost seam:
+          there is deliberately no separate state field, so a simulated name can never
+          disagree with the simulated distribution info. No release files at all read as
+          ``None``.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors the baseline's ``server.LinuxName``: a shortcut for the ``name`` key
@@ -2476,15 +2655,19 @@ class Locales:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Lines are kept verbatim otherwise -- the command's order is preserved, with no
+          dedup or sorting -- for example::
+        ["C.UTF-8", "en_US.UTF-8"]
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Locales``: every output line is a locale
@@ -2505,8 +2688,8 @@ class Locales:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse ``locale -a`` rows into the list of locale names.
 
-        Only the ``utf8`` -> ``UTF-8`` normalization is applied (the baseline
-        does not strip lines); the command's order is preserved.
+        Only the ``utf8`` -> ``UTF-8`` normalization is applied; the command's order is
+          preserved.
         """
         return [line.replace("utf8", "UTF-8") for line in output]
 
@@ -2533,15 +2716,22 @@ class LsbRelease:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        { "id": "Ubuntu", "description": "Ubuntu 18.04.3 LTS", "release": "18.04",
+          "codename": "bionic", }
+        Lines without a colon -- the ``No LSB modules are available.`` hint, blank lines, stray output -- are
+          skipped, and only the first colon splits (a value may contain colons). A
+          *missing* ``lsb_release`` exits 127, which ``run_shell`` reports as ``CommandNotFoundError`` rather than an
+          empty dict.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.LsbRelease``: ``lsb_release -ca`` prints
@@ -2570,9 +2760,8 @@ class LsbRelease:
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
         """Parse ``lsb_release -ca`` rows into the release info dict.
 
-        Keys are stripped, lower-cased and reduced to their last word;
-        values are stripped and kept verbatim otherwise. Lines without a
-        colon are ignored. Pure and testable.
+        Keys are stripped, lower-cased and reduced to their last word; values are stripped
+          and kept verbatim otherwise. Lines without a colon are ignored. Pure and testable.
         """
         items: dict[str, str] = {}
         for line in output:
@@ -2599,15 +2788,22 @@ class LsbRelease:
 
 
 def _unescape_octal(match: re.Match[str]) -> str:
+    """Run the ``server._unescape_octal`` helper.
+
+    Args:
+        match (re.Match[str]): The ``match`` parameter.
+    """
     return chr(int(match.group(0)[1:], base=8))
 
 
 def _replace_octal(value: str) -> str:
     """Decode Linux's ESCAPE_OCTAL escapes (``\\040`` space, ``\\054`` comma).
 
-    ``/proc/self/mountinfo`` encodes special characters in mount points,
-    devices and super-block options as three-digit octal escapes (linux's
-    ``string_escape_mem`` with the ESCAPE_OCTAL flag).
+    ``/proc/self/mountinfo`` encodes special characters in mount points, devices and super-block
+      options as three-digit octal escapes (linux's ``string_escape_mem`` with the ESCAPE_OCTAL flag).
+
+    Args:
+        value (str): The ``value`` parameter.
     """
     return re.sub(r"\\[0-7]{3}", _unescape_octal, value)
 
@@ -2623,15 +2819,25 @@ class Mounts:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, Any]]
-    ```
+    ``dict[str, dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Each mount point maps to a ``{device, type, options}`` dict, for example::
+        { "/": { "device": "/dev/mv2", "type": "ext4", "options": ["rw", "relatime"],
+          }, }
+        The octal escapes in mount points, devices and super-block options (``\\\\040``
+          space, ``\\\\054`` comma, ``\\\\134`` backslash) are decoded, the optional
+          ``shared``/``master``/``propagate_from``/``unbindable`` tags are skipped, and ``options`` combines the
+          per-mount options with the super-block ones -- ``ro``/``rw`` are filtered
+          from the super-block side because the per-mount options override them. Empty
+          output reads as ``{}``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Mounts`` on Linux: ``/proc/self/mountinfo``
@@ -2662,11 +2868,10 @@ class Mounts:
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, Any]]:
         """Parse ``/proc/self/mountinfo`` rows into the mount point -> info dict.
 
-        Blank lines are skipped. The per-mount options override the
-        super-block ``ro``/``rw``, which are filtered so they never appear
-        twice; mount point, device and super-block options are octal-
-        unescaped. A repeated mount point keeps the last row, like the
-        baseline. Pure and testable.
+        Blank lines are skipped. The per-mount options override the super-block
+          ``ro``/``rw``, which are filtered so they never appear twice; mount point,
+          device and super-block options are octal-unescaped. A repeated mount point keeps
+          the last row. Pure and testable.
         """
         devices: dict[str, dict[str, Any]] = {}
         for line in output:
@@ -2711,14 +2916,28 @@ class Mounts:
 
 
 class PortInfo(TypedDict):
-    """
+    """``PortInfo`` response fields.
+
+    Returned by [`Port`][reemote.modules.server.server.Port].
+
     Attributes:
-        listening: Whether the port has at least one listening socket; the
-            answer ``server.wait`` polls.
-        process: Name of the process owning one of those sockets, or ``None``
-            when the tool reports no owner -- an unprivileged read, or a
-            socket with no process information.
-        pid: PID behind ``process``, or ``None`` under the same conditions.
+        listening (bool): Whether the port has at least one listening socket; the
+            answer [`server.wait`][reemote.modules.server.server.wait] polls.
+        process (str | None): Name of the process owning one of those sockets, or
+            ``None`` when the tool reports no owner -- an unprivileged read, or a socket
+            with no process information.
+        pid (int | None): PID behind ``process``, or ``None`` under the same conditions.
+
+    Note: Implementation details
+        The single record [`Port`][reemote.modules.server.server.Port] returns. ``listening`` is decided by any socket row that
+          survives the port filter, so it is tool- and privilege-independent; the owner
+          pair is best-effort.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The single record ``Port`` returns. ``listening`` is decided by any
@@ -2742,6 +2961,16 @@ def _check_port(port: int, protocol: str) -> None:
     # Both values are interpolated into a grep pattern or an awk program, so
     # they are validated up front (the baseline validates neither) and a bad
     # argument is rejected identically on both transports.
+    """Run the ``server._check_port`` helper.
+
+    Args:
+        port (int): The ``port`` parameter.
+        protocol (str): The ``protocol`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if not isinstance(port, int):
         raise TypeError(f"port must be an int, got {port!r}")
     if not 1 <= port <= 65535:
@@ -2755,6 +2984,8 @@ def _check_port(port: int, protocol: str) -> None:
 class Port:
     """Whether a port has a listening socket, and what owns it.
 
+    Pass ``port`` (``int``) and ``protocol`` (``str``), default ``'tcp'`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -2763,15 +2994,19 @@ class Port:
 
     **Returns:**
 
-    ```python
-    PortInfo
-    ```
+    [`PortInfo`][reemote.modules.server.server.PortInfo]
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        Two deliberate deviations:
+        1. Presence is decided by any surviving row, because the tools print rows
+          without owner information to an unprivileged caller and [`server.wait`][reemote.modules.server.server.wait] (like every
+          wait) runs unprivileged. 2. ``_check_port`` rejects a non-int or out-of-range port and
+          an unknown protocol, and a malformed PID reads as no PID rather than raising. In the command template ``{flag}`` is the protocol letter and ``{pattern}`` the ``:<port>`` match; ``|| true`` swallows ``grep``'s no-match exit.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Port`` on Linux: the tool prefers ``ss``
@@ -2801,7 +3036,7 @@ class Port:
     def _tool(cls, has_ss: bool) -> str:
         """Tool name for whether ``ss`` is installed.
 
-        Prefers ``ss`` and falls back to ``netstat``, exactly like the baseline.
+        Prefers ``ss`` and falls back to ``netstat``, exactly.
         """
         return "ss" if has_ss else "netstat"
 
@@ -2809,9 +3044,8 @@ class Port:
     def command(cls, tool: str, port: int, protocol: str = "tcp") -> str:
         """Shell listing the port's sockets, as one tool prints them.
 
-        The port and protocol are quoted (the baseline's ``QuoteString``) after
-        ``_check_port`` has rejected anything out of range, so a name
-        carrying shell metacharacters can never reach the command line.
+        The port and protocol are quoted after ``_check_port`` has rejected anything out of range,
+          so a name carrying shell metacharacters can never reach the command line.
         """
         _check_port(port, protocol)
         flag = _PROTOCOL_FLAGS[protocol]
@@ -2823,13 +3057,11 @@ class Port:
 
     @classmethod
     def parse(cls, output: Iterable[str], tool: str) -> PortInfo:
-        """Parse the tool's rows into the ``PortInfo`` record. Pure.
+        """Parse the tool's rows into the [`PortInfo`][reemote.modules.server.server.PortInfo] record. Pure.
 
-        Dispatches on the tool name exactly like ``command``. Blank lines are
-        never rows, and the ``ss``/``netstat`` shells have already filtered by
-        port, so empty output reads as "nothing listening" (the baseline's
-        ``(None, None)`` default). The owner pair comes from the first row
-        that carries one.
+        Dispatches on the tool name exactly like ``command``. Blank lines are never rows, and
+          the ``ss``/``netstat`` shells have already filtered by port, so empty output reads as
+          "nothing listening". The owner pair comes from the first row that carries one.
         """
         rows = [line.strip() for line in output if line.strip()]
         if tool == "netstat":
@@ -2842,9 +3074,7 @@ class Port:
     def _owner_ss(cls, rows: list[str]) -> tuple[str | None, int | None]:
         """Owner from the first ``users:(("name",pid=N,fd=F))`` row.
 
-        A row without process information -- what an unprivileged ``ss -p``
-        prints -- is skipped and no owner is reported (the baseline's
-        ``_process_ss``); the caller still counts the row as listening.
+        A row without process information -- what an unprivileged ``ss -p`` prints.
         """
         for line in rows:
             if '"' not in line or "pid=" not in line:
@@ -2860,9 +3090,8 @@ class Port:
     def _owner_netstat(cls, rows: list[str]) -> tuple[str | None, int | None]:
         """Owner from the first ``PID/Program name`` cell (``1234/nginx``).
 
-        An unprivileged netstat prints ``-`` or ``?`` there, and a cell whose
-        PID is not a number is no owner either (the baseline's
-        ``_process_netstat``).
+        An unprivileged netstat prints ``-`` or ``?`` there, and a cell whose PID is
+          not a number is no owner either.
         """
         for line in rows:
             for part in line.split():
@@ -2903,6 +3132,15 @@ def _check_url(url: str) -> None:
     # pinned to ``http``/``https``: a readiness poll should never reach a
     # ``file://`` or another local scheme through the host's curl. Rejected
     # identically on both transports.
+    """Run the ``server._check_url`` helper.
+
+    Args:
+        url (str): The ``url`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if not isinstance(url, str):
         raise TypeError(f"url must be a str, got {url!r}")
     if not url.startswith(("http://", "https://")):
@@ -2910,15 +3148,30 @@ def _check_url(url: str) -> None:
 
 
 class HttpEndpointInfo(TypedDict):
-    """
+    """``HttpEndpointInfo`` response fields.
+
+    Returned by [`HttpEndpoint`][reemote.modules.server.server.HttpEndpoint].
+
     Attributes:
-        status: The HTTP status code the endpoint returned, or ``None`` when it
-            could not be reached (curl exits non-zero and prints the ``000``
-            write-out for "no response") -- the answer
-            ``server.wait_url`` polls through ``EndpointReady``.
-        body: The response body as text, empty when the endpoint sent none or
-            was unreachable. ``EndpointReady`` matches ``contains``/``absent``
-            substrings against it.
+        status (int | None): The HTTP status code the endpoint returned, or ``None``
+            when it could not be reached (curl exits non-zero and prints the ``000``
+            write-out for "no response") -- the answer [`server.wait_url`][reemote.modules.server.server.wait_url] polls through [`EndpointReady`][reemote.modules.server.server.EndpointReady].
+        body (str): The response body as text, empty when the endpoint sent none or
+            was unreachable. [`EndpointReady`][reemote.modules.server.server.EndpointReady] matches ``contains``/``absent`` substrings against it.
+
+    Note: Implementation details
+        The single record [`HttpEndpoint`][reemote.modules.server.server.HttpEndpoint] returns. ``status`` separates "answered with a code"
+          from "reached nothing" (the ``000`` curl prints for a refused connection or a
+          failed transfer is normalised to ``None``), so a wait can tell a not-yet-up
+          server from one answering 503; ``body`` is the verbatim text, which the
+          readiness slice checks for markers such as Jenkins' "Please wait while"
+          upgrade page.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The single record ``HttpEndpoint`` returns. ``status`` separates "answered
@@ -2935,6 +3188,8 @@ class HttpEndpointInfo(TypedDict):
 class HttpEndpoint:
     """The HTTP status code and body of a URL, read on the host with ``curl``.
 
+    Pass ``url`` to ``process`` (``ctx.facts.get(HttpEndpoint, <url>)``).
+
     **Commands:**
 
     ```bash
@@ -2943,15 +3198,31 @@ class HttpEndpoint:
 
     **Returns:**
 
-    ```python
-    HttpEndpointInfo
-    ```
+    [`HttpEndpointInfo`][reemote.modules.server.server.HttpEndpointInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        The host-local half of the Ansible ``uri`` + ``until`` readiness slice (#43):
+          exactly one GET, whose status code and body are read back so a module-level
+          predicate can decide. Deliberately *not* a control-side ``urllib`` read like
+          [`files.fetch_url`][reemote.modules.files.files.fetch_url] (#20): running curl on the target keeps a ``localhost`` URL meaning the
+          host's own loopback -- what a role like ``geerlingguy.jenkins`` checks against its freshly
+          started daemon -- where the controller could not reach it. Unlike ``fetch_url`` a
+          non-2xx response is no error here: the status code is the answer, so the
+          accepted states (``200`` *or* ``403`` for Jenkins' ``/cli/``) are observable
+          rather than raised. Only a missing curl (exit 127) raises, ``CommandNotFoundError`` -- like
+          [`Port`][reemote.modules.server.server.Port] needing ``ss``/``netstat``.
+        The status rides the write-out: curl appends ``\\n%{http_code}`` after the body, so the
+          last newline is the separator and the body keeps any of its own. ``-s``
+          silences the progress meter (it would otherwise corrupt the body) but not
+          fatal errors, which go to stderr and leave stdout as the ``\\n000`` write-out of
+          a failed transfer. The URL is appended ``shlex``-quoted by ``command``, kept as a concatenation prefix rather than a ``{url}`` template because ``str.format`` would choke on curl's own ``%{http_code}`` braces.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The host-local half of the Ansible ``uri`` + ``until`` readiness slice
@@ -2982,8 +3253,8 @@ class HttpEndpoint:
     def command(cls, url: str) -> str:
         """Shell reading the endpoint's body and status code.
 
-        The URL is validated by ``_check_url`` and quoted, so a URL carrying
-        shell metacharacters can never reach the command line.
+        The URL is validated by ``_check_url`` and quoted, so a URL carrying shell metacharacters
+          can never reach the command line.
         """
         _check_url(url)
         return cls.COMMAND + shlex.quote(url)
@@ -2992,9 +3263,9 @@ class HttpEndpoint:
     def parse(cls, output: str) -> HttpEndpointInfo:
         """Split curl's body-plus-write-out into the record. Pure.
 
-        The status is whatever follows the last newline; a non-numeric trailing
-        line (no write-out) or the ``000`` curl prints for "no response" reads
-        as ``None``. Everything before the last newline is the body, verbatim.
+        The status is whatever follows the last newline; a non-numeric trailing line (no
+          write-out) or the ``000`` curl prints for "no response" reads as ``None``.
+          Everything before the last newline is the body, verbatim.
         """
         body, _, code = output.rpartition("\n")
         code = code.strip()
@@ -3037,6 +3308,15 @@ def _check_host(host: str) -> None:
     # baseline validates neither) and rejected identically on both transports.
     # The word is ``shlex``-quoted as well, so nothing survives here that the
     # shell could execute.
+    """Run the ``server._check_host`` helper.
+
+    Args:
+        host (str): The ``host`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     if not isinstance(host, str):
         raise TypeError(f"host must be a str, got {host!r}")
     if not _SAFE_ADDRESS_RE.fullmatch(host):
@@ -3044,10 +3324,25 @@ def _check_host(host: str) -> None:
 
 
 class TcpEndpointInfo(TypedDict):
-    """
+    """``TcpEndpointInfo`` response fields.
+
+    Returned by [`TcpEndpoint`][reemote.modules.server.server.TcpEndpoint].
+
     Attributes:
-        reachable: Whether a TCP connect from the host to the endpoint
+        reachable (bool): Whether a TCP connect from the host to the endpoint
             succeeded -- the answer ``server.wait(host=...)`` polls.
+
+    Note: Implementation details
+        The single record [`TcpEndpoint`][reemote.modules.server.server.TcpEndpoint] returns. A refused connection, a timeout and an
+          unresolvable name all collapse into "not reachable", which is what the Ansible
+          ``wait_for`` probe reports too; only the missing probe tool is an error rather than
+          an answer (see the fact).
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The single record ``TcpEndpoint`` returns. A refused connection, a
@@ -3061,6 +3356,8 @@ class TcpEndpointInfo(TypedDict):
 class TcpEndpoint:
     """Whether a TCP connect from the host to ``address:port`` succeeds.
 
+    Pass ``address`` (``str``) and ``port`` (``int``) to ``process``.
+
     **Commands:**
 
     ```bash
@@ -3070,15 +3367,35 @@ class TcpEndpoint:
 
     **Returns:**
 
-    ```python
-    TcpEndpointInfo
-    ```
+    [`TcpEndpointInfo`][reemote.modules.server.server.TcpEndpointInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
-    ```
+    Note: Implementation details
+        The target-side half of Ansible's ``wait_for`` ``host``/``port`` check: the
+          probe runs **on the target**, so the address keeps its role's meaning -- a LAN
+          address, a hostname or a peer node -- and an endpoint the controller has no
+          route to is still probeable. Where [`Port`][reemote.modules.server.server.Port] reads the target's own socket
+          table, this answers "can the target reach that endpoint", which is the
+          question a role asks before it talks to a service on another machine.
+        Two probe forms, chosen by the [`Which`][reemote.modules.server.server.Which] fact exactly like [`Port`][reemote.modules.server.server.Port] picks ``ss``
+          over ``netstat``: bash's ``/dev/tcp`` redirection first (bash needs no extra package
+          where ``nc`` does), ``nc -z`` on a host without it, such as a minimal Alpine
+          image. A host with neither tool cannot answer the question at all, and that is
+          raised rather than polled: the ``&& echo open || echo closed`` chain which turns the connect's exit
+          status into the answer line also swallows the shell's 127, which ``Host.run_shell`` would
+          otherwise report as ``CommandNotFoundError`` -- so the absence is checked here, before the
+          probe runs, instead of reading as an endpoint that never opens.
+        Neither form takes a per-attempt connect timeout: bash's redirection has no
+          option for one and ``nc -w`` disagrees between the netcat flavours, so a
+          filtered address can stall one attempt on the kernel's connect timeout.
+          ``timeout`` bounds the whole wait, which is the documented contract, and Ansible's
+          ``wait_for`` blocks on the same socket connect.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # The target-side half of the Ansible ``wait_for`` ``host``/``port`` parity
@@ -3130,8 +3447,8 @@ class TcpEndpoint:
     def command(cls, address: str, port: int, tool: str = "bash") -> str:
         """Shell probing the endpoint, as one tool answers it.
 
-        The address is validated by ``_check_host`` and quoted, and the port by
-        ``_check_port``, so neither can carry anything the shell would execute.
+        The address is validated by ``_check_host`` and quoted, and the port by ``_check_port``, so
+          neither can carry anything the shell would execute.
         """
         _check_host(address)
         _check_port(port, "tcp")
@@ -3151,9 +3468,9 @@ class TcpEndpoint:
     def parse(cls, output: str) -> TcpEndpointInfo:
         """Parse the probe's answer line into the record. Pure.
 
-        The first non-blank line is the answer (both forms redirect the tool's
-        own output away): ``open`` is reachable, anything else -- the ``closed``
-        line, or no line at all -- is not.
+        The first non-blank line is the answer (both forms redirect the tool's own output
+          away): ``open`` is reachable, anything else -- the ``closed`` line, or no line at all
+          -- is not.
         """
         for line in output.splitlines():
             stripped = line.strip()
@@ -3194,12 +3511,22 @@ class TcpEndpoint:
 def _check_pid(pid: int | None) -> None:
     # The BusyBox branch interpolates the pid into an awk program, where
     # shell quoting cannot protect it, so a non-int pid is rejected outright.
+    """Run the ``server._check_pid`` helper.
+
+    Args:
+        pid (int | None): The ``pid`` parameter.
+
+    Raises:
+        TypeError: When an argument has an unsupported type.
+    """
     if pid is not None and not isinstance(pid, int):
         raise TypeError(f"pid must be an int or None, got {pid!r}")
 
 
 class Processes:
     """The running processes, as a dict of PID -> info dict.
+
+    Pass ``pid`` to ``process`` (``ctx.facts.get(Processes, <pid>)``).
 
     **Commands:**
 
@@ -3210,15 +3537,24 @@ class Processes:
 
     **Returns:**
 
-    ```python
-    dict[int, dict[str, Any]]
-    ```
+    ``dict[int, dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError
-    ```
+    Note: Implementation details
+        Each PID maps to a ``{user, state, cpu_percent, mem_percent, command, args}`` dict, for example::
+        { 1: { "user": "root", "state": "Ss", "cpu_percent": 0.0, "mem_percent": 0.1,
+          "command": "init", "args": "/sbin/init", }, }
+        An optional ``pid`` restricts the listing to that single process (an absent
+          PID reads as ``{}``). On BusyBox ``cpu_percent``/``mem_percent`` are always ``0.0`` and
+          ``command`` is the basename of ``args``' first word. Header rows, blank lines,
+          short rows and non-integer PIDs are skipped; empty output reads as ``{}``.
+        The BusyBox detection reads the [`Which`][reemote.modules.server.server.Which] fact (``command -v busybox || true``).
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Processes`` on Linux: the shell is chosen
@@ -3270,10 +3606,6 @@ class Processes:
     def command(cls, busybox: bool = False, pid: int | None = None) -> str:
         """Shell for the BusyBox presence, optionally restricted to one PID.
 
-        A ``pid`` switches to ``ps -p`` (BusyBox has no ``-p``, so ``awk``
-        keeps the header and the one PID row); otherwise BusyBox takes the
-        limited-column listing with ``-A`` and every other Linux the full one,
-        the baseline's command bar that flag.
         """
         _check_pid(pid)
         if busybox:
@@ -3297,9 +3629,8 @@ class Processes:
     ) -> dict[int, dict[str, Any]]:
         """Parse ``ps`` rows into the PID -> info dict for the chosen shell.
 
-        Dispatches exactly like ``command``: BusyBox rows the five-column
-        listing, everything else the seven-column Linux listing. Pure and
-        testable.
+        Dispatches exactly like ``command``: BusyBox rows the five-column listing, everything
+          else the seven-column Linux listing. Pure and testable.
         """
         if busybox:
             return cls._parse_busybox(output)
@@ -3307,13 +3638,11 @@ class Processes:
 
     @classmethod
     def _parse_posix(cls, output: Iterable[str]) -> dict[int, dict[str, Any]]:
-        """Parse seven-column ``ps`` rows (the baseline's Linux branch).
+        """Parse seven-column ``ps`` rows.
 
-        Each row is ``pid user stat %cpu %mem comm args``; ``args`` keeps
-        the whole remainder (spaces included) and falls back to ``comm``
-        when the row carries no separate args column. Blank lines, header
-        rows, rows with fewer than six fields and non-integer PIDs are
-        skipped.
+        Each row is ``pid user stat %cpu %mem comm args``; ``args`` keeps the whole remainder (spaces included) and falls
+          back to ``comm`` when the row carries no separate args column. Blank lines, header
+          rows, rows with fewer than six fields and non-integer PIDs are skipped.
         """
         processes: dict[int, dict[str, Any]] = {}
         for raw in output:
@@ -3339,11 +3668,10 @@ class Processes:
 
     @classmethod
     def _parse_busybox(cls, output: Iterable[str]) -> dict[int, dict[str, Any]]:
-        """Parse five-column BusyBox ``ps`` rows (the baseline's BusyBox branch).
+        """Parse five-column BusyBox ``ps`` rows.
 
-        Each row is ``pid user vsz stat args``; ``vsz`` is ignored,
-        ``cpu_percent``/``mem_percent`` are always ``0.0`` (BusyBox reports
-        neither) and ``command`` is the basename of ``args``' first word.
+        Each row is ``pid user vsz stat args``; ``vsz`` is ignored, ``cpu_percent``/``mem_percent`` are always ``0.0``
+          (BusyBox reports neither) and ``command`` is the basename of ``args``' first word.
         """
         processes: dict[int, dict[str, Any]] = {}
         for raw in output:
@@ -3390,13 +3718,27 @@ class Processes:
 
 
 class PythonVersionInfo(TypedDict):
-    """
+    """``PythonVersionInfo`` response fields.
+
+    Returned by [`PythonVersion`][reemote.modules.server.server.PythonVersion].
+
     Attributes:
-        major: The interpreter's major version number (``3``).
-        minor: The interpreter's minor version number (``12`` for
-            ``python3.12``).
-        micro: The interpreter's micro/patch version number (``1`` for
+        major (int): The interpreter's major version number (``3``).
+        minor (int): The interpreter's minor version number (``12`` for ``python3.12``).
+        micro (int): The interpreter's micro/patch version number (``1`` for
             ``3.12.1``).
+
+    Note: Implementation details
+        One Python interpreter's version -- the entry of the [`PythonVersion`][reemote.modules.server.server.PythonVersion] fact. A TypedDict
+          rather than a class instance: the answer is an ordinary triple of ints, so
+          equality against a literal dict works and ``json.dumps`` serializes it directly --
+          the ``PipPackageInfo`` / ``DebPackageInfo`` convention of every structured version entry here.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One Python interpreter's version -- the entry of the ``PythonVersion``
@@ -3411,7 +3753,9 @@ class PythonVersionInfo(TypedDict):
 
 
 class PythonVersion:
-    """The version of a Python interpreter, as a ``PythonVersionInfo`` entry.
+    """The version of a Python interpreter, as a [`PythonVersionInfo`][reemote.modules.server.server.PythonVersionInfo] entry.
+
+    Pass ``command`` to ``process`` (``ctx.facts.get(PythonVersion, <command>)``).
 
     **Commands:**
 
@@ -3421,15 +3765,35 @@ class PythonVersion:
 
     **Returns:**
 
-    ```python
-    PythonVersionInfo
-    ```
+    [`PythonVersionInfo`][reemote.modules.server.server.PythonVersionInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        Reports ``ansible_facts['python']['version']`` (the pip role's EXTERNALLY-MANAGED path, the
+          same interpreter question [`pip.virtualenv`][reemote.modules.pip.pip.virtualenv]/[`pip.venv`][reemote.modules.pip.pip.venv] must ask to reconcile a requested
+          base interpreter): the interpreter's own ``sys.version_info`` triple is the only reliable
+          source, since a distro's ``python3`` symlink chain (``python3`` -> ``python3.12`` -> ``/usr/bin/...``)
+          says nothing about the version the running interpreter actually reports, and a
+          stale ``pyvenv.cfg`` says even less (see the ``pip`` namespace's own deviation note).
+          The ``command`` argument selects which interpreter answers -- a bare
+          ``python``/``python3`` on the PATH, a versioned name (``python3.12``) or an absolute path
+          (a virtualenv's ``bin/python``) -- and defaults to ``"python3"``, the spelling the
+          Ansible fact and the pip role's path interpolation both assume.
+        Like ``PipPackages`` and [`KernelVersion`][reemote.modules.server.server.KernelVersion] the command runs bare: a missing interpreter exits
+          127 and surfaces as ``CommandNotFoundError``, not a silently ``None`` answer -- the caller named
+          that interpreter and an environment without it is an error the deployer hears
+          about, not a state to branch on. A *tolerant*, may-be-absent probe -- an
+          already-created virtualenv's own interpreter -- is a different question,
+          answered by a different, guarded read (the ``pip`` namespace's private ``_VirtualenvPython``
+          fact), which is why this fact stays the strict one. : The ``sys.version_info`` triple the
+          ``-c`` snippet prints, dotted.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Closes the missing ``ansible_facts['python']['version']`` parity (the
@@ -3463,21 +3827,20 @@ class PythonVersion:
     def command(cls, command: str = "python3") -> str:
         """Shell asking ``command`` to print its ``major.minor.micro``.
 
-        The interpreter is ``shlex``-quoted, so a path carrying a
-        metacharacter cannot break out of the argument; the ``-c`` snippet
-        is quoted as one whole argument.
+        The interpreter is ``shlex``-quoted, so a path carrying a metacharacter cannot break
+          out of the argument; the ``-c`` snippet is quoted as one whole argument.
         """
         return f"{shlex.quote(command)} -c {shlex.quote(cls.VERSION_SNIPPET)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> PythonVersionInfo:
-        """Parse the printed ``major.minor.micro`` into a ``PythonVersionInfo``.
+        """Parse the printed ``major.minor.micro`` into a [`PythonVersionInfo`][reemote.modules.server.server.PythonVersionInfo].
 
-        The first non-blank line is split on ``.`` into three ints. Empty
-        output, a non-dotted line, a wrong number of parts or a non-integer
-        part raises ``ValueError`` -- an interpreter that got this far
-        printed something, and anything unreadable is a broken interpreter
-        or a broken snippet, never a state to guess at. Pure and testable.
+        The first non-blank line is split on ``.`` into three ints. Empty output, a
+          non-dotted line, a wrong number of parts or a non-integer part raises ``ValueError`` --
+          an interpreter that got this far printed something, and anything unreadable is a
+          broken interpreter or a broken snippet, never a state to guess at. Pure and
+          testable.
         """
         for line in output:
             stripped = line.strip()
@@ -3514,7 +3877,9 @@ class PythonVersion:
 
 
 class _UnreadableKeyPair:
-    """Sentinel type: a public key file the login user cannot read."""
+    """Sentinel type: a public key file the login user cannot read.
+
+    """
 
 
 #: The single sentinel instance ``SshKeyPair._read`` returns for a present
@@ -3527,14 +3892,15 @@ _UNREADABLE_KEY_PAIR = _UnreadableKeyPair()
 class SshKeyPair:
     """The fingerprint of a user's SSH key pair, or None when it is absent.
 
-    Reads the public half of the pair with ``ssh-keygen -lf`` and reports
-    its ``SHA256:...`` fingerprint. A key the login user cannot see -- because a
-    directory above it denies traversal, as under Ubuntu's ``0750``
-    ``useradd -m`` home -- or cannot read is re-probed elevated with the host's
-    own escalation tool, so restrictive modes keep key-pair idempotence instead
-    of planning a regeneration over the key that is really there; the run-as
-    user and any password come from the inventory ``privilege`` data, never
-    from a fact or operation.
+    Reads the public half of the pair with ``ssh-keygen -lf`` and reports its ``SHA256:...``
+      fingerprint. A key the login user cannot see -- because a directory above it
+      denies traversal, as under Ubuntu's ``0750`` ``useradd -m`` home -- or cannot read is
+      re-probed elevated with the host's own escalation tool, so restrictive modes keep
+      key-pair idempotence instead of planning a regeneration over the key that is
+      really there; the run-as user and any password come from the inventory ``privilege``
+      data, never from a fact or operation.
+
+    Pass ``user`` (``str``) and ``path`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -3542,20 +3908,41 @@ class SshKeyPair:
     sh -c 'if test -e <target>; then printf "#reemote-sshkeypair\\n"; ssh-keygen -lf <target> 2>/dev/null || printf "#reemote-sshkeypair-unreadable\\n"; else if [ -e <dir> ]; then [ -x <dir> ] || printf "#reemote-path-hidden\\n"; elif [ -e <parent> ]; then [ -x <parent> ] || printf "#reemote-path-hidden\\n"; fi; fi'
     ```
 
-    The second half runs only when the guard found nothing, and walks the path's
-    directories outward to the nearest existing one.
-
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    HostConnectionError, PrivilegeError, ValueError
-    ```
+    Note: Implementation details
+        Existence plus fingerprint of the pair's public half is exactly the state
+        [`server.ssh_keypair`][reemote.modules.server.server.ssh_keypair] compares against,
+        and the ``ssh-keygen -lf`` fingerprint is the human-readable identity a deployer
+        diffs or verifies. The read is two-tier
+          (the [`files.FileContents`][reemote.modules.files.files.FileContents] precedent): the first read rides unprivileged, and a file that is
+          present but unreadable -- another user's ``700`` ``.ssh`` directory, the normal
+          case for an elevated read -- prints the ``UNREADABLE`` marker line instead of the
+          row, which ``process`` turns into one elevated re-read. A missing file produces no
+          output at all and reads as ``None`` -- never the empty string -- so absence
+          stays distinguishable from a present key. The guarded shell also masks a
+          missing ``ssh-keygen`` (exit 127 lands on the ``UNREADABLE`` arm), so this fact never
+          raises ``CommandNotFoundError``.
+        Two signals raise the elevated re-read, because one alone was not enough:
+          the ``UNREADABLE`` line reports a key the login cannot *read*, and the ``else`` arm's
+          traversal gate reports a lookup the login was never allowed to *make* -- a
+          state ``test -e`` hides, since a directory without its ``x`` bit makes every
+          path under it answer "no such file". Without the second signal an Ubuntu
+          ``0750`` home read the pair as absent, the operation planned a generation over
+          the existing key, and ``ssh-keygen`` prompted for an overwrite no channel could
+          answer. The composite rides ``sh -c`` so the elevated tier elevates the whole
+          read rather than exec'ing a program named ``test`` (the rule).
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # Closes the missing idempotence half of the Ansible ``user`` module's
@@ -3600,22 +3987,19 @@ class SshKeyPair:
     def command(cls, user: str, path: str | None = None) -> str:
         """Shell printing ``MARKER`` then the ``ssh-keygen -lf`` row, if the key exists.
 
-        The ``test -e`` guard means a missing file prints no content at all (not
-        even the marker), while an existing one always leads with the marker
-        line; a failing read prints ``UNREADABLE`` instead of the row. The
-        ``else`` arm is the traversal gate, whose marker is the one sign a
-        non-traversable directory leaves -- the guard cannot report the refusal
-        it caused. Tilde expansion resolves the user's home without another fact
-        round-trip, so the username is validated rather than quoted; the
-        default file is the conventional ``id_rsa.pub``. An explicit path
-        (what ``server.ssh_keypair`` always passes, since it knows the key
-        type) is quoted normally.
+        The ``test -e`` guard means a missing file prints no content at all (not even the
+          marker), while an existing one always leads with the marker line; a failing read
+          prints ``UNREADABLE`` instead of the row. The ``else`` arm is the traversal gate, whose
+          marker is the one sign a non-traversable directory leaves -- the guard cannot
+          report the refusal it caused. Tilde expansion resolves the user's home without
+          another fact round-trip, so the username is validated rather than quoted; the
+          default file is the conventional ``id_rsa.pub``. An explicit path (what [`server.ssh_keypair`][reemote.modules.server.server.ssh_keypair] always
+          passes, since it knows the key type) is quoted normally.
 
-        The whole read rides an explicit ``sh -c`` composite for the elevated
-        re-read to mean anything (issue #69), its ``printf`` formats are
-        double-quoted to avoid nested single quotes, and both failure arms end
-        in a truthy guard so the elevated tier's non-zero-exit check never fires
-        and a missing ``ssh-keygen`` never surfaces as ``CommandNotFoundError``.
+        The whole read rides an explicit ``sh -c`` composite for the elevated re-read to
+          mean anything, its ``printf`` formats are double-quoted to avoid nested single
+          quotes, and both failure arms end in a truthy guard so the elevated tier's
+          non-zero-exit check never fires and a missing ``ssh-keygen`` never surfaces as ``CommandNotFoundError``.
         """
         if path is None:
             _check_tilde_username(user)
@@ -3636,13 +4020,11 @@ class SshKeyPair:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse the ``ssh-keygen -lf`` row into the bare fingerprint, or None.
 
-        The row reads ``<bits> <fingerprint> <comment> (<type>)``; the second
-        token is the answer -- a modern ``SHA256:...`` digest or the legacy
-        colon-separated ``MD5`` one -- and is returned verbatim. Blank output
-        reads as ``None``; a non-blank row without a colon-bearing second
-        token raises ``ValueError`` -- the tool answered with something this
-        parser does not know, which is a format change, never a state to
-        guess at. Pure and testable.
+        The row reads ``<bits> <fingerprint> <comment> (<type>)``; the second token is the answer -- a modern ``SHA256:...`` digest
+          or the legacy colon-separated ``MD5`` one -- and is returned verbatim. Blank
+          output reads as ``None``; a non-blank row without a colon-bearing second token
+          raises ``ValueError`` -- the tool answered with something this parser does not know,
+          which is a format change, never a state to guess at. Pure and testable.
         """
         for line in output:
             stripped = line.strip()
@@ -3729,15 +4111,20 @@ class Timezone:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        When ``/etc/localtime`` is a copied file rather than a symlink into zoneinfo, the sed
+          matches nothing and the resolved path is returned verbatim. The first
+          non-blank line is the answer; anything after it is ignored (the pipeline
+          prints exactly one line). Empty output (the command failed) maps to ``""``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Timezone``: ``readlink -f /etc/localtime``
@@ -3789,15 +4176,18 @@ class Uptime:
 
     **Returns:**
 
-    ```python
-    int | None
-    ```
+    ``int`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The integer part is cut out of ``/proc/uptime``, so the answer is whole seconds (for example ``86400`` -- one day). Blank lines are skipped and empty output reads as ``None``; a non-integer line raises ``ValueError``.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # Mirrors the baseline's ``server.Uptime`` on Linux: the integer part is
@@ -3816,8 +4206,8 @@ class Uptime:
     def parse(cls, output: Iterable[str]) -> int | None:
         """Parse the ``/proc/uptime`` row into whole seconds. Pure.
 
-        Blank lines are skipped and empty output reads as None; the first
-        surviving line is the integer uptime.
+        Blank lines are skipped and empty output reads as None; the first surviving line
+          is the integer uptime.
         """
         lines = [line.strip() for line in output if line.strip()]
         if not lines:
@@ -3847,15 +4237,19 @@ class User:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The first non-blank line is the answer; anything after it is ignored (``echo $USER``
+          prints exactly one line). Empty output -- the command failed, or ``USER`` is
+          unset or empty -- maps to ``""``, like [`Env`][reemote.modules.server.server.Env].
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.User``: ``echo $USER`` prints the login
@@ -3907,15 +4301,28 @@ class Users:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, Any]]
-    ```
+    ``dict[str, dict[str, Any]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Each row becomes, for example::
+        { "user_name": { "home": "/home/user_name", "comment": "Full Name", "shell":
+          "/bin/bash", "group": "main_user_group", "groups": ["other", "groups"], "uid":
+          1000, "gid": 1000, "lastlog": "Sat Jun 5 12:03:23 -0600 2021", "login_time":
+          datetime(2021, 6, 5, 12, 3, 23, ...), "password": "$6$...", }, }
+        ``home``, ``comment`` and ``shell`` are ``None`` when the passwd field is empty;
+          ``groups`` holds only the secondary groups (``id -Gn`` repeats the primary one);
+          ``uid``/``gid`` are ints; ``lastlog`` is the raw timestamp matched out of the
+          lastlog row (``None`` when the user never logged in) and ``password`` is the raw
+          hash string (``""`` when the shadow file cannot be read). Empty output reads
+          as ``{}``; blank lines are skipped, and a row missing its four ``|``
+          separators raises ``ValueError``.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``server.Users``: a shell loop joins each
@@ -3982,9 +4389,8 @@ class Users:
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, Any]]:
         """Parse the ``|``-joined user rows into the name -> details dict.
 
-        Blank lines are skipped; each remaining row must carry the four
-        ``|`` separators (a malformed row raises ``ValueError``, like
-        the baseline). Pure and testable.
+        Blank lines are skipped; each remaining row must carry the four ``|`` separators
+          (a malformed row raises ``ValueError``. Pure and testable.
         """
         users: dict[str, dict[str, Any]] = {}
         for line in output:
@@ -4020,7 +4426,9 @@ class Users:
 
     @classmethod
     def _parse_login_time(cls, raw: str) -> datetime | None:
-        """Try the known lastlog layouts; an unmatched layout stays None."""
+        """Try the known lastlog layouts; an unmatched layout stays None.
+
+        """
         for fmt in cls._LASTLOG_FORMATS:
             try:
                 return datetime.strptime(raw, fmt)
@@ -4050,6 +4458,8 @@ class Users:
 class Which:
     """The path of a given command according to ``command -v``, or None.
 
+    Pass ``command`` to ``process`` (``ctx.facts.get(Which, <command>)``).
+
     **Commands:**
 
     ```bash
@@ -4058,15 +4468,19 @@ class Which:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The name is ``shlex``-quoted, so a name carrying shell metacharacters is looked
+          up literally rather than executed. The first non-blank line is the answer;
+          anything after it is ignored (``command -v`` prints at most one line). Empty output
+          -- the command is unavailable.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # Mirrors the baseline's ``server.Which``: ``command -v <command> || true``
@@ -4084,8 +4498,8 @@ class Which:
     def command(cls, command: str) -> str:
         """Shell looks the name up, mapping an unknown command to no output.
 
-        The name is quoted normally (unlike the tilde facts), so even a
-        name carrying shell metacharacters is a literal lookup.
+        The name is quoted normally (unlike the tilde facts), so even a name carrying
+          shell metacharacters is a literal lookup.
         """
         return f"command -v {shlex.quote(command)} || true"
 
@@ -4093,8 +4507,8 @@ class Which:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse ``command -v`` output into the path string, or None.
 
-        The first non-blank line is the answer; empty output means the
-        command is unavailable and reads as ``None``.
+        The first non-blank line is the answer; empty output means the command is
+          unavailable and reads as ``None``.
         """
         for line in output:
             stripped = line.strip()
@@ -4121,15 +4535,20 @@ class Which:
 class _BusyboxApplets:
     """Whether the account applets are BusyBox applets (server-local probe).
 
-    One shell line answers the question the ``server.group``/``server.user``
-    backend dispatch actually needs -- is ``addgroup`` the BusyBox applet --
-    by resolving both names to their final targets and comparing them: on
-    Alpine ``addgroup`` is a symlink into the busybox binary, so the two
-    resolve to the same path, while on Debian/Ubuntu ``/usr/sbin/addgroup`` is
-    the ``adduser`` package's Perl script (a different real path) even though
-    the ``busybox`` binary is installed, and a stock RHEL/CentOS host has no
-    ``addgroup`` at all. BusyBox answers with one ``busybox`` line; every other
-    layout answers with no output (issue #89).
+    One shell line answers the question the [`server.group`][reemote.modules.server.server.group]/[`server.user`][reemote.modules.server.server.user] backend dispatch actually
+      needs -- is ``addgroup`` the BusyBox applet -- by resolving both names to their final
+      targets and comparing them: on Alpine ``addgroup`` is a symlink into the busybox
+      binary, so the two resolve to the same path, while on Debian/Ubuntu ``/usr/sbin/addgroup`` is the
+      ``adduser`` package's Perl script (a different real path) even though the ``busybox``
+      binary is installed, and a stock RHEL/CentOS host has no ``addgroup`` at all. BusyBox
+      answers with one ``busybox`` line; every other layout answers with no output.
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     # The probe extends ``PATH`` with the sbin directories before looking the
@@ -4155,11 +4574,11 @@ class _BusyboxApplets:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse the probe output into the applet answer.
 
-        A ``busybox`` line means ``addgroup`` landed on the busybox binary;
-        any other output -- empty above all, which is what a host without
-        either name prints -- is not a BusyBox layout. The leading non-empty
-        guard is what keeps two *absent* names from matching as two empty
-        strings, which is why the comparison is not a bare string equality.
+        A ``busybox`` line means ``addgroup`` landed on the busybox binary; any other output --
+          empty above all, which is what a host without either name prints -- is not a
+          BusyBox layout. The leading non-empty guard is what keeps two *absent* names from
+          matching as two empty strings, which is why the comparison is not a bare string
+          equality.
         """
         for line in output:
             if line.strip() == "busybox":
@@ -4181,22 +4600,23 @@ class _BusyboxApplets:
 
 
 async def _busybox_backend(ctx: OpContext, busybox: bool | None) -> bool:
-    """Decide which account tooling ``server.group``/``server.user`` render.
+    """Decide which account tooling [`server.group`][reemote.modules.server.server.group]/[`server.user`][reemote.modules.server.server.user] render.
 
-    An explicit ``busybox`` argument from the caller always wins; ``None``
-    falls back to one ``_BusyboxApplets`` lookup, which asks whether the
-    ``addgroup`` applet *resolves to the busybox binary* rather than whether
-    the binary exists (issue #89). The ``Processes``/``Port`` precedent of
-    keying on ``Which("busybox")`` does not transfer here: those facts settle
-    the output format of a command they run through busybox themselves, while
-    this probe has to predict what a *different* command on ``PATH`` actually
-    is -- and Ubuntu ships ``/usr/bin/busybox`` (``busybox-static``) while its
-    ``addgroup``/``adduser`` stay the Debian ``adduser`` package's Perl
-    scripts, whose flag grammar rejects the BusyBox spelling: ``addgroup -S``
-    exits 51 on an ambiguous ``-s``, and the ``adduser -D`` counterpart exits
-    0 having created no user at all. The operations call this only on branches
-    that actually change something, so a converged host never pays for the
-    probe.
+    An explicit ``busybox`` argument from the caller always wins; ``None`` falls back to
+      one ``_BusyboxApplets`` lookup, which asks whether the ``addgroup`` applet *resolves to the busybox
+      binary* rather than whether the binary exists. The [`Processes`][reemote.modules.server.server.Processes]/[`Port`][reemote.modules.server.server.Port] precedent of
+      keying on ``Which("busybox")`` does not transfer here: those facts settle the output format of
+      a command they run through busybox themselves, while this probe has to predict
+      what a *different* command on ``PATH`` actually is -- and Ubuntu ships ``/usr/bin/busybox``
+      (``busybox-static``) while its ``addgroup``/``adduser`` stay the Debian ``adduser`` package's Perl
+      scripts, whose flag grammar rejects the BusyBox spelling: ``addgroup -S`` exits 51 on an
+      ambiguous ``-s``, and the ``adduser -D`` counterpart exits 0 having created no user at
+      all. The operations call this only on branches that actually change something, so
+      a converged host never pays for the probe.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        busybox (bool | None): The ``busybox`` parameter.
     """
     if busybox is not None:
         return busybox
@@ -4207,10 +4627,15 @@ async def _busybox_backend(ctx: OpContext, busybox: bool | None) -> bool:
 class GroupAddCommand(Command):
     """One ``groupadd`` (or BusyBox ``addgroup``) invocation.
 
-    ``system`` renders ``-r`` and ``gid`` renders ``--gid``. With
-    ``busybox=True`` the same fields render the BusyBox applet instead:
-    ``-S`` for a system group and ``-g`` for the gid, before the group
-    name (issue #77).
+    ``system`` renders ``-r`` and ``gid`` renders ``--gid``. With ``busybox=True`` the same fields
+      render the BusyBox applet instead: ``-S`` for a system group and ``-g`` for the
+      gid, before the group name.
+
+    Yielded by [`group`][reemote.modules.server.server.group] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``group``, ``system``, ``gid``, ``busybox``.
     """
 
     group: str
@@ -4242,8 +4667,13 @@ class GroupAddCommand(Command):
 class GroupDelCommand(Command):
     """One ``groupdel`` (or BusyBox ``delgroup``) invocation.
 
-    ``busybox=True`` renders the BusyBox applet name over the same single
-    group argument (issue #77).
+    ``busybox=True`` renders the BusyBox applet name over the same single group argument.
+
+    Yielded by [`group`][reemote.modules.server.server.group] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``group``, ``busybox``.
     """
 
     group: str
@@ -4260,6 +4690,12 @@ class GroupModCommand(Command):
     """One ``groupmod -g`` invocation.
 
     ``gid`` renders ``-g``; the group name is ``shlex``-quoted.
+
+    Yielded by [`group`][reemote.modules.server.server.group] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``group``, ``gid``.
     """
 
     group: str
@@ -4287,35 +4723,42 @@ async def group(
         group (str): Name of the group to ensure.
         present (bool, optional): Whether the group should be present or not.
             Defaults to True.
-        system (bool, optional): Whether to create a system group
-            (``groupadd -r``). Defaults to False.
-        gid (int | str | None, optional): Use a specific group id number; a
-            falsy gid (``None`` or ``0``) is skipped, exactly like the baseline's
-            ``if gid:`` check. On an already-present group a requested gid is
-            reconciled (``groupmod -g``) when the ``GroupDetails`` fact reports
-            a different one; a group whose current gid is unknown (a fact read
-            predating the gid dimension, or a malformed ``/etc/group`` row)
-            is left alone rather than guessed at. Defaults to None.
-        busybox (bool | None, optional): Force the BusyBox
-            (``addgroup``/``delgroup``) or shadow (``groupadd``/
-            ``groupdel``) command backend; ``None`` (the default) probes
-            once -- by resolving the ``addgroup`` applet to the busybox
-            binary, not by looking for that binary (issue #89) -- and only
-            when there is a change to make. BusyBox has no
-            ``groupmod``, so reconciling a drifted ``gid`` there raises
-            ``OperationError``. Defaults to None.
+        system (bool, optional): Whether to create a system group (``groupadd -r``).
+            Defaults to False.
+        gid (int | str | None, optional): Use a specific group id number; a falsy
+            gid (``None`` or ``0``) is skipped. On an already-present group a
+            requested gid is reconciled (``groupmod -g``) when the [`GroupDetails`][reemote.modules.server.server.GroupDetails] fact reports a
+            different one; a group whose current gid is unknown (a fact read predating
+            the gid dimension, or a malformed ``/etc/group`` row) is left alone rather than
+            guessed at. Defaults to None.
+        busybox (bool | None, optional): Force the BusyBox (``addgroup``/``delgroup``) or
+            shadow (``groupadd``/ ``groupdel``) command backend; ``None`` (the default) probes once
+            -- by resolving the ``addgroup`` applet to the busybox binary, not by looking for
+            that binary -- and only when there is a change to make. BusyBox has no
+            ``groupmod``, so reconciling a drifted ``gid`` there raises ``OperationError``. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated group add/remove/modify commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
+    ```bash
+    groupadd -r
+    if gid:
+    groupmod -g
     ```
 
+    Generated group add/remove/modify commands.
+
+    Descriptor types yielded on changes: ``GroupDelCommand``, ``GroupAddCommand``, ``GroupModCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -4366,6 +4809,14 @@ async def group(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Groups`][reemote.modules.server.server.Groups], [`GroupDetails`][reemote.modules.server.server.GroupDetails].
+        Descriptors are constructed in code order (``GroupDelCommand`` then ``GroupAddCommand`` then ``GroupModCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.group``, extended with Ansible's
@@ -4447,18 +4898,26 @@ async def group(
 class _HomeDirectory:
     """Whether a path is a directory, with its owner pair (server-local probe).
 
-    A private, in-namespace stand-in for ``files.Directory``: ``server.user``
-    must learn whether a home directory exists and who owns it, but the
-    zero-cross-module-import invariant forbids reaching into the ``files``
-    namespace for its fact -- the ``git._DirectoryExists`` pattern of an
-    in-namespace probe instead. Only the ownership pair matters here, not
-    ``Directory``'s full metadata, so this reads the *same*
-    ``directory_stats`` seam and projects it: a dict (a directory's
-    metadata) answers a ``(user, group)`` pair, ``False`` (an existing
-    non-directory) and an absent key (a missing path) answer ``False`` and
-    ``None`` exactly like ``Directory``. On the real transport a
-    ``test -d`` guard short-circuits a missing path to no output, and the
-    GNU ``stat`` behind it prints only the owner fields.
+    A private, in-namespace stand-in for [`files.Directory`][reemote.modules.files.files.Directory]: [`server.user`][reemote.modules.server.server.user] must learn whether a home
+      directory exists and who owns it, but the zero-cross-module-import invariant
+      forbids reaching into the ``files`` namespace for its fact -- the ``git._DirectoryExists`` pattern of
+      an in-namespace probe instead. Only the ownership pair matters here, not ``Directory``'s
+      full metadata, so this reads the *same* ``directory_stats`` seam and projects it: a dict (a
+      directory's metadata) answers a ``(user, group)`` pair, ``False`` (an existing non-directory)
+      and an absent key (a missing path) answer ``False`` and ``None`` exactly like
+      ``Directory``. On the real transport a ``test -d`` guard short-circuits a missing path to
+      no output, and the GNU ``stat`` behind it prints only the owner fields.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_HomeDirectory, <path>)``).
+
+    **Returns:**
+
+    ``dict[str, Any] | Literal[False]`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     # The GNU stat owner-only format, the half of the baseline's ``Directory``
@@ -4470,8 +4929,7 @@ class _HomeDirectory:
     def command(cls, path: str) -> str:
         """Shell describing ``path``'s owners only when it is a directory.
 
-        A missing path produces no output at all (the ``test -d`` guard
-        short-circuits), like the baseline's ``Directory`` chain.
+        A missing path produces no output at all (the ``test -d`` guard short-circuits).
         """
         quoted = shlex.quote(path)
         return f"test -d {quoted} && stat -c '{cls._GNU_STAT_FORMAT}' {quoted}"
@@ -4480,9 +4938,9 @@ class _HomeDirectory:
     def parse(cls, output: Iterable[str]) -> dict[str, Any] | Literal[False] | None:
         """Parse the owner row into a ``{"user", "group"}`` dict, False or None.
 
-        The first line decides: a ``user= group=`` row is a directory's
-        pair, any other output means the path exists but is not a
-        directory (``False``), and empty output means absent (``None``).
+        The first line decides: a ``user= group=`` row is a directory's pair, any other output
+          means the path exists but is not a directory (``False``), and empty output means
+          absent (``None``).
         """
         line = next(iter(output), None)
         if line is None or not line.strip():
@@ -4511,19 +4969,29 @@ class _HomeDirectory:
 
 
 class _HomeIsLink:
-    """Whether a path is a symlink (server-local ``files.Link`` stand-in).
+    """Whether a path is a symlink (server-local [`files.Link`][reemote.modules.files.files.Link] stand-in).
 
-    ``server.user``'s home check mirrors the baseline's ``files.directory``
-    ``_no_fail_on_link`` knob: a home that exists as a symlink is accepted
-    as-is instead of raising. The boolean answer reads the *same*
-    ``link_stats`` seam ``files.Link`` uses (a dict row means a symlink is
-    there), and on the real transport runs ``test -L``, whose non-zero exit
-    on anything else maps to ``False`` exactly like the seam.
+    The boolean answer reads the *same* ``link_stats`` seam [`files.Link`][reemote.modules.files.files.Link] uses (a dict row means a
+      symlink is there), and on the real transport runs ``test -L``, whose non-zero exit on
+      anything else maps to ``False`` exactly like the seam.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_HomeIsLink, <path>)``).
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell echoing ``yes`` only when the path is a symlink."""
+        """Shell echoing ``yes`` only when the path is a symlink.
+
+        """
         return f"test -L {shlex.quote(path)} && echo yes"
 
     @classmethod
@@ -4542,11 +5010,11 @@ class _HomeIsLink:
 class _HomeMkdirCommand(Command):
     """One ``mkdir -p <path>`` home-directory creation.
 
-    A server-local twin of ``files``' mkdir descriptor (the
-    zero-cross-module-import invariant forbids reusing it): it renders the
-    same ``mkdir -p`` shell the baseline's ``files.directory`` emits behind
-    ``server.user``, and the simulated host maps it onto the same
-    ``make_directory`` mutation.
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -4559,11 +5027,15 @@ class _HomeMkdirCommand(Command):
 class _HomeChownCommand(Command):
     """One ``chown <user>:<group> <path>`` home-ownership change.
 
-    A server-local twin of ``files``' chown descriptor: ``server.user``
-    always requests a full ``user:group`` pair (the baseline passes both, the
-    group defaulting to the user name), so this renders only that form --
-    both halves ``shlex``-quoted inside the spec (the baseline's
-    ``QuoteString``), like ``chown 'some user; whoami':'grp' /home/x``.
+    A server-local twin of ``files``' chown descriptor: [`server.user`][reemote.modules.server.server.user] always requests a full
+      ``user:group`` pair, so this renders only that form -- both halves ``shlex``-quoted inside
+      the spec, like ``chown 'some user; whoami':'grp' /home/x``.
+
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``user``, ``group``.
     """
 
     path: str
@@ -4579,19 +5051,19 @@ class _HomeChownCommand(Command):
 class UserAddCommand(Command):
     """One ``useradd`` invocation.
 
-    Renders the baseline's argument order verbatim: ``-d`` home, ``-s`` shell,
-    ``-g`` group, ``-G`` the comma-joined secondary groups, ``-r`` for a
-    system account, ``--uid`` for the uid, ``-c`` comment, ``-o`` for a
-    non-unique uid, then ``-m``/``-M`` for ``create_home`` and ``-p`` for the
-    encrypted password. Falsy ``uid`` renders nothing (the baseline's
-    ``if uid:`` truthiness check). With ``busybox=True`` the same fields
-    render the BusyBox ``adduser`` applet in Ansible's argument order:
-    ``-D`` (no password), ``-u``, ``-G`` group, ``-g`` GECOS comment,
-    ``-h`` home, ``-s`` shell, ``-S`` system, then ``-H`` when the home
-    must *not* be created. Secondary ``groups`` and a ``password`` never
-    ride the BusyBox creation -- the operation emits separate
-    ``adduser USER GROUP`` and ``chpasswd`` descriptors for them
-    (issue #77).
+    Falsy ``uid`` renders nothing. With ``busybox=True`` the same fields render the BusyBox
+      ``adduser`` applet in Ansible's argument order: ``-D`` (no password), ``-u``,
+      ``-G`` group, ``-g`` GECOS comment, ``-h`` home, ``-s`` shell, ``-S`` system,
+      then ``-H`` when the home must *not* be created. Secondary ``groups`` and a
+      ``password`` never ride the BusyBox creation -- the operation emits separate ``adduser USER GROUP``
+      and ``chpasswd`` descriptors for them.
+
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``home``, ``shell_path``, ``group``, ``groups``, ``system``, ``uid``,
+      ``comment``, ``unique``, ``create_home``, ``password``, ``busybox``.
     """
 
     user: str
@@ -4656,17 +5128,20 @@ class UserAddCommand(Command):
 class UserModCommand(Command):
     """One ``usermod`` invocation.
 
-    The operation fills only the fields that differ from the ``Users``
-    fact, in the baseline's argument order: ``-d`` home, ``-s`` shell, ``-g``
-    primary group, ``-a -G``/``-G`` secondary groups, ``-c`` comment, and
-    ``-p`` password. The user name trails the flags.
+    The user name trails the flags.
 
-    ``groups`` and ``comment`` distinguish "unset" from "set but empty":
-    ``groups=None`` renders no group argument (membership left alone) while
-    an explicit empty tuple renders ``-G ''`` -- removal from every secondary
-    group, the Ansible ``groups: ""`` state; ``comment=None`` renders no
-    ``-c`` while ``comment=""`` renders ``-c ''``, clearing the GECOS field.
-    An empty ``groups`` never rides ``-a`` (appending nothing must not clear).
+    ``groups`` and ``comment`` distinguish "unset" from "set but empty": ``groups=None`` renders no
+      group argument (membership left alone) while an explicit empty tuple renders
+      ``-G ''`` -- removal from every secondary group, the Ansible ``groups: ""`` state; ``comment=None``
+      renders no ``-c`` while ``comment=""`` renders ``-c ''``, clearing the GECOS field. An
+      empty ``groups`` never rides ``-a`` (appending nothing must not clear).
+
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``home``, ``shell_path``, ``group``, ``groups``, ``append``, ``comment``,
+      ``password``.
     """
 
     user: str
@@ -4703,16 +5178,20 @@ class UserModCommand(Command):
 class UserDelCommand(Command):
     """One ``userdel`` invocation.
 
-    The name is ``shlex``-quoted (the baseline's ``QuoteString``), so a username
-    carrying shell metacharacters is removed literally rather than
-    executed. ``remove_home`` renders ``-r`` (delete the home directory and
-    mail spool) and ``force`` renders ``-f`` (force removal even while the
-    user is logged in); the flags combine into one short-option cluster in
-    ``userdel(8)`` order (``-rf``). Both default ``False``, and with neither
-    set the rendering is a byte-identical bare ``userdel <user>``. With
-    ``busybox=True`` the removal renders BusyBox ``deluser``:
-    ``remove_home`` becomes ``--remove-home`` and ``force`` is never set
-    (the applet has no ``-f``; the operation raises instead, issue #77).
+    The name is ``shlex``-quoted, so a username carrying shell metacharacters is removed
+      literally rather than executed. ``remove_home`` renders ``-r`` (delete the home directory
+      and mail spool) and ``force`` renders ``-f`` (force removal even while the user is
+      logged in); the flags combine into one short-option cluster in ``userdel(8)`` order
+      (``-rf``). Both default ``False``, and with neither set the rendering is a
+      byte-identical bare ``userdel <user>``. With ``busybox=True`` the removal renders BusyBox ``deluser``:
+      ``remove_home`` becomes ``--remove-home`` and ``force`` is never set (the applet has no ``-f``;
+      the operation raises instead,).
+
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``remove_home``, ``force``, ``busybox``.
     """
 
     user: str
@@ -4737,9 +5216,14 @@ class UserDelCommand(Command):
 class GroupMemberAddCommand(Command):
     """One BusyBox ``adduser <user> <group>`` membership invocation.
 
-    BusyBox has no ``usermod -G``: adding a user to a secondary group is
-    the two-argument ``adduser`` form, exactly as Ansible's BusyBox
-    backend does it (issue #77).
+    BusyBox has no ``usermod -G``: adding a user to a secondary group is the two-argument
+      ``adduser`` form, exactly as Ansible's BusyBox backend does it.
+
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``group``.
     """
 
     user: str
@@ -4753,8 +5237,13 @@ class GroupMemberAddCommand(Command):
 class GroupMemberDelCommand(Command):
     """One BusyBox ``delgroup <user> <group>`` membership invocation.
 
-    The two-argument ``delgroup`` form removes one user from one group
-    without deleting the group itself (issue #77).
+    The two-argument ``delgroup`` form removes one user from one group without deleting the group itself.
+
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``group``.
     """
 
     user: str
@@ -4768,11 +5257,15 @@ class GroupMemberDelCommand(Command):
 class ChPasswdCommand(Command):
     """One BusyBox ``chpasswd -e`` invocation, fed through stdin.
 
-    BusyBox ``adduser``/``deluser`` carry no password-hash option (no
-    ``useradd -p`` equivalent), so the *encrypted* hash is piped to
-    ``chpasswd -e`` -- wrapped in ``sh -c`` so the request's elevation
-    covers the whole pipeline rather than just the ``echo``
-    (issue #77).
+    BusyBox ``adduser``/``deluser`` carry no password-hash option (no ``useradd -p`` equivalent), so
+      the *encrypted* hash is piped to ``chpasswd -e`` -- wrapped in ``sh -c`` so the request's
+      elevation covers the whole pipeline rather than just the ``echo``.
+
+    Yielded by [`user`][reemote.modules.server.server.user] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``password``.
     """
 
     user: str
@@ -4811,80 +5304,77 @@ async def user(
     Args:
         ctx (OpContext): Execution context for the operation.
         user (str): Name of the user to ensure.
-        present (bool, optional): Whether the user should exist.
-            Defaults to True.
-        remove_home (bool, optional): On removal (``present=False``), delete
-            the user's home directory and mail spool too (``userdel -r``, the
-            Ansible ``remove`` option). Ignored when the user is kept. Only
-            honoured when there is actually a user to remove, so a converged
-            host plans nothing. Defaults to False.
-        force (bool, optional): On removal (``present=False``), force the
-            removal even while the user is logged in or owned files cannot be
-            found (``userdel -f``, the Ansible ``force`` option). Ignored when
-            the user is kept. Defaults to False.
-        home (str | None, optional): The user's home directory; defaults
-            to ``/home/<user>`` for a new user, or the recorded home for a
-            present one. Defaults to None.
-        shell (str | None, optional): The user's login shell. Defaults to
-            None.
-        group (str | None, optional): The user's primary group. Defaults
-            to None.
-        groups (tuple[str, ...] | None, optional): The user's secondary
-            groups. ``None`` (the default) leaves an existing user's
-            membership alone; an explicit empty tuple ``()`` reconciles it
-            to *no* secondary groups (``usermod -G ''``, the Ansible
-            ``groups: ""`` state), a no-op with ``append=True`` since
-            appending never removes. A tuple, never a list:
-            ``OperationRequest`` hashes every argument for
-            ``compose(dedupe=True)``, so a list would be rejected with
-            ``UnhashableArgumentError``. Defaults to None.
-        append (bool, optional): Whether to add the user to ``groups``
-            without losing membership of other groups. Defaults to False.
-        ensure_home (bool, optional): Whether to ensure the ``home``
-            directory exists and belongs to the user. Defaults to True.
-        create_home (bool, optional): Whether a new user's home directory
-            is built from the system skeleton (``useradd -m``). Defaults
-            to False.
-        system (bool, optional): Whether to create a system account
-            (``useradd -r``). Defaults to False.
-        uid (int | None, optional): Use a specific user id number; a
-            falsy uid (``None`` or ``0``) is skipped, exactly like
-            the baseline's ``if uid:`` check. Defaults to None.
-        comment (str | None, optional): The user's GECOS comment. ``None``
-            (the default) leaves an existing comment alone; an explicit
-            empty string ``""`` clears it (``usermod -c ''``, the Ansible
-            ``comment: ""`` state). Defaults to None.
-        unique (bool, optional): Whether to prevent creating a user with
-            a duplicate UID (``False`` renders ``-o``). Defaults to True.
-        password (str | None, optional): The *encrypted* password hash to
-            set. Defaults to None.
+        present (bool, optional): Whether the user should exist. Defaults to True.
+        remove_home (bool, optional): On removal (``present=False``), delete the user's home
+            directory and mail spool too (``userdel -r``, the Ansible ``remove`` option). Ignored
+            when the user is kept. Only honoured when there is actually a user to
+            remove, so a converged host plans nothing. Defaults to False.
+        force (bool, optional): On removal (``present=False``), force the removal even while
+            the user is logged in or owned files cannot be found (``userdel -f``, the Ansible
+            ``force`` option). Ignored when the user is kept. Defaults to False.
+        home (str | None, optional): The user's home directory; defaults to ``/home/<user>``
+            for a new user, or the recorded home for a present one. Defaults to None.
+        shell (str | None, optional): The user's login shell. Defaults to None.
+        group (str | None, optional): The user's primary group. Defaults to None.
+        groups (tuple[str, ...] | None, optional): The user's secondary groups.
+            ``None`` (the default) leaves an existing user's membership alone; an
+            explicit empty tuple ``()`` reconciles it to *no* secondary groups
+            (``usermod -G ''``, the Ansible ``groups: ""`` state), a no-op with ``append=True`` since appending
+            never removes. A tuple, never a list: ``OperationRequest`` hashes every argument for
+            ``compose(dedupe=True)``, so a list would be rejected with ``UnhashableArgumentError``. Defaults to None.
+        append (bool, optional): Whether to add the user to ``groups`` without losing
+            membership of other groups. Defaults to False.
+        ensure_home (bool, optional): Whether to ensure the ``home`` directory exists
+            and belongs to the user. Defaults to True.
+        create_home (bool, optional): Whether a new user's home directory is built
+            from the system skeleton (``useradd -m``). Defaults to False.
+        system (bool, optional): Whether to create a system account (``useradd -r``).
+            Defaults to False.
+        uid (int | None, optional): Use a specific user id number; a falsy uid
+            (``None`` or ``0``) is skipped. Defaults to None.
+        comment (str | None, optional): The user's GECOS comment. ``None`` (the
+            default) leaves an existing comment alone; an explicit empty string ``""``
+            clears it (``usermod -c ''``, the Ansible ``comment: ""`` state). Defaults to None.
+        unique (bool, optional): Whether to prevent creating a user with a duplicate
+            UID (``False`` renders ``-o``). Defaults to True.
+        password (str | None, optional): The *encrypted* password hash to set.
+            Defaults to None.
         busybox (bool | None, optional): Force the BusyBox (``adduser``/
-            ``deluser``/``delgroup``/``chpasswd``) or shadow (``useradd``/
-            ``usermod``/``userdel``) command backend; ``None`` (the
-            default) probes once -- by resolving the ``addgroup`` applet to
-            the busybox binary, not by looking for that binary, so a
-            Debian/Ubuntu host whose Perl ``adduser`` ships a
-            ``busybox-static`` binary next to it is not mistaken for
-            BusyBox (issue #89) -- and only when there is a change to make.
-            BusyBox cannot express every shadow option: forcing a
-            removal (``force``), pinning a non-unique ``uid``
-            (``unique=False``) and changing ``home``/``shell``/``group``/
-            ``comment`` on a present user each raise ``OperationError``
-            there; secondary groups and the password hash are covered
-            with their own commands. Defaults to None.
+            ``deluser``/``delgroup``/``chpasswd``) or shadow (``useradd``/ ``usermod``/``userdel``) command
+            backend; ``None`` (the default) probes once -- by resolving the ``addgroup``
+            applet to the busybox binary, not by looking for that binary, so a
+            Debian/Ubuntu host whose Perl ``adduser`` ships a ``busybox-static`` binary next to it is
+            not mistaken for BusyBox -- and only when there is a change to make.
+            BusyBox cannot express every shadow option: forcing a removal (``force``),
+            pinning a non-unique ``uid`` (``unique=False``) and changing
+            ``home``/``shell``/``group``/ ``comment`` on a present user each raise ``OperationError``
+            there; secondary groups and the password hash are covered with their own
+            commands. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated user add/update/remove and home-directory
-            commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
+    ```bash
+    userdel -r
+    userdel -f
+    usermod -G ''
+    useradd -m
+    useradd -r
     ```
 
+    Generated user add/update/remove and home-directory commands.
+
+    Descriptor types yielded on changes: ``UserDelCommand``, ``UserAddCommand``, ``ChPasswdCommand``, ``GroupMemberAddCommand``, ``_HomeMkdirCommand``,
+      ``_HomeChownCommand``, ``UserModCommand``, ``GroupMemberDelCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -4957,6 +5447,17 @@ async def user(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Users`][reemote.modules.server.server.Users], [`Groups`][reemote.modules.server.server.Groups], ``_HomeDirectory``, ``_HomeIsLink``.
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``UserDelCommand`` then ``UserAddCommand`` then ``ChPasswdCommand``
+          then ``GroupMemberAddCommand`` then ``_HomeMkdirCommand`` then ``_HomeChownCommand`` then ``UserModCommand`` then ``GroupMemberDelCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Mirrors the baseline's ``server.user``. Idempotent: the requested state is
@@ -5219,30 +5720,38 @@ _AUTHORIZED_KEYS_MODE = 600
 class _KeysPathStat:
     """Existence, ownership and mode of one ``user_authorized_keys`` path.
 
-    A private, in-namespace stand-in for ``files.File``/``files.Directory``:
-    ``server.user_authorized_keys`` must know whether the ``.ssh`` directory
-    and the ``authorized_keys`` file already carry the requested owner and
-    mode, but the zero-cross-module-import invariant forbids reaching into
-    the ``files`` namespace for either fact -- the ``_HomeDirectory`` pattern
-    of an in-namespace probe instead, extended to also project ``mode``
-    (which ``_HomeDirectory`` drops since ``server.user`` never requests one)
-    and to accept a ``directory`` flag picking which of the two shared seams
-    to read. Only the ``user``/``group``/``mode`` fields matter here, not the
-    full stat metadata, so this reads the *same* ``directory_stats``
-    (``directory=True``) or ``file_stats`` (``directory=False``) seam and
-    projects the three fields, or ``False``/``None`` for an existing path of
-    the wrong type or a missing one. Like ``_HomeDirectory``, the real
-    transport's ``test -d``/``test -f`` guard cannot distinguish "missing"
-    from "wrong type" (both short-circuit to no output and read as ``None``)
-    -- the same simplification ``_HomeDirectory`` already accepts, since
-    only a test seeds a deliberately wrong-typed path.
+    A private, in-namespace stand-in for [`files.File`][reemote.modules.files.files.File]/[`files.Directory`][reemote.modules.files.files.Directory]: [`server.user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] must know whether
+      the ``.ssh`` directory and the ``authorized_keys`` file already carry the requested owner and
+      mode, but the zero-cross-module-import invariant forbids reaching into the ``files``
+      namespace for either fact -- the ``_HomeDirectory`` pattern of an in-namespace probe instead,
+      extended to also project ``mode`` (which ``_HomeDirectory`` drops since [`server.user`][reemote.modules.server.server.user] never requests
+      one) and to accept a ``directory`` flag picking which of the two shared seams to read.
+      Only the ``user``/``group``/``mode`` fields matter here, not the full stat
+      metadata, so this reads the *same* ``directory_stats`` (``directory=True``) or ``file_stats`` (``directory=False``) seam
+      and projects the three fields, or ``False``/``None`` for an existing path of the
+      wrong type or a missing one. Like ``_HomeDirectory``, the real transport's ``test -d``/``test -f``
+      guard cannot distinguish "missing" from "wrong type" (both short-circuit to no
+      output and read as ``None``) -- the same simplification ``_HomeDirectory`` already accepts,
+      since only a test seeds a deliberately wrong-typed path.
 
-    A path the login user cannot even name -- every entry under a home that
-    withholds its ``x`` bit, as Ubuntu's ``0750`` ``useradd -m`` homes do --
-    re-probes elevated with the host's own escalation tool, so a ``.ssh``
-    directory that exists but cannot be seen is not chmod'd and chown'd again
-    on every pass; the run-as user and any password come from the inventory
-    ``privilege`` data, never from a fact or an operation.
+    A path the login user cannot even name -- every entry under a home that withholds
+      its ``x`` bit, as Ubuntu's ``0750`` ``useradd -m`` homes do -- re-probes elevated with
+      the host's own escalation tool, so a ``.ssh`` directory that exists but cannot be
+      seen is not chmod'd and chown'd again on every pass; the run-as user and any
+      password come from the inventory ``privilege`` data, never from a fact or an operation.
+
+    Pass ``path`` (``str``) and ``directory`` (``bool``), default ``True`` to ``process``.
+
+    **Returns:**
+
+    ``dict[str, Any] | Literal[False]`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
     """
 
     # GNU stat owner/mode format. ``%a`` prints the mode as its octal digits
@@ -5256,18 +5765,15 @@ class _KeysPathStat:
     def command(cls, path: str, directory: bool) -> str:
         """Shell describing ``path``'s owner/mode only for the wanted type.
 
-        A missing or wrong-typed path prints nothing at all (the
-        ``test -d``/``test -f`` guard short-circuits), like the baseline's
-        ``Directory``/``File`` chains. A *hidden* path prints nothing too, which
-        is why the ``elif`` arm -- taken only when the guard failed and the path
-        is not even nameable -- carries the traversal gate: its marker is the one
-        sign a directory above the path refused the lookup, the state a bare
-        ``test`` cannot report (issue #71).
+        A missing or wrong-typed path prints nothing at all (the ``test -d``/``test -f`` guard
+          short-circuits). A *hidden* path prints nothing too, which is why the ``elif`` arm
+          -- taken only when the guard failed and the path is not even nameable -- carries
+          the traversal gate: its marker is the one sign a directory above the path refused
+          the lookup, the state a bare ``test`` cannot report.
 
-        The composite rides an explicit ``sh -c`` so the elevated re-probe
-        elevates the whole probe instead of exec'ing a program named ``test``
-        (the issue #69 rule), and the ``stat`` format is double-quoted to keep
-        it free of nested single-quote escaping.
+        The composite rides an explicit ``sh -c`` so the elevated re-probe elevates the
+          whole probe instead of exec'ing a program named ``test`` (the rule), and the
+          ``stat`` format is double-quoted to keep it free of nested single-quote escaping.
         """
         test = "-d" if directory else "-f"
         quoted = shlex.quote(path)
@@ -5282,12 +5788,11 @@ class _KeysPathStat:
     def parse(cls, output: Iterable[str]) -> dict[str, Any] | Literal[False] | None:
         """Parse the stat row into a ``{"user", "group", "mode"}`` dict, False or None.
 
-        The first line decides: a ``user= group= mode=`` row is the wanted
-        type's metadata, any other output means the path exists but is not
-        the wanted type (``False``), and empty output means absent
-        (``None``, unreachable on the real transport since the guard already
-        short-circuits both cases there -- only a seeded seam can produce a
-        literal ``False`` row).
+        The first line decides: a ``user= group= mode=`` row is the wanted type's metadata, any other
+          output means the path exists but is not the wanted type (``False``), and empty
+          output means absent (``None``, unreachable on the real transport since the guard
+          already short-circuits both cases there -- only a seeded seam can produce a
+          literal ``False`` row).
         """
         line = next(iter(output), None)
         if line is None or not line.strip():
@@ -5368,14 +5873,11 @@ class _KeysPathStat:
 class _KeysChmodCommand(Command):
     """One ``chmod <mode> <path>`` for a ``user_authorized_keys`` path.
 
-    A server-local twin of ``files``' chmod descriptor (the
-    zero-cross-module-import invariant forbids reusing it): it renders the
-    same bare, non-recursive ``chmod`` shell the baseline's ``files.file``/
-    ``files.directory`` emit behind ``server.user_authorized_keys``, and the
-    simulated host maps it onto the same ``chmod_path`` mutation. The mode
-    is always one of the two fixed, caller-invisible constants above, never
-    a user-supplied value, so it renders unquoted exactly as the baseline's own
-    chmod helper does; only the target is shell-quoted.
+    Yielded by [`user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``mode``.
     """
 
     path: str
@@ -5389,12 +5891,11 @@ class _KeysChmodCommand(Command):
 class _KeysTouchCommand(Command):
     """One ``touch <path>`` creating a missing ``authorized_keys`` file.
 
-    A server-local twin of ``files``' create-file descriptor (the
-    zero-cross-module-import invariant forbids reusing it): it renders the
-    same ``touch`` shell the baseline's ``files.file`` emits behind
-    ``server.user_authorized_keys`` to bring a key file into existence
-    before its mode/ownership are fixed up, and the simulated host maps it
-    onto the same ``create_file`` mutation.
+    Yielded by [`user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
     """
 
     path: str
@@ -5406,20 +5907,21 @@ class _KeysTouchCommand(Command):
 def _keys_spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool *file* path ``user_authorized_keys`` uploads to.
 
-    The content is spooled to a fixed ``authorized_keys`` file *inside* a
-    sha1-derived ``/tmp`` directory rather than at the top level of ``/tmp``;
-    the elevated install ``rm -rf``s the whole directory afterwards.
+    The content is spooled to a fixed ``authorized_keys`` file *inside* a sha1-derived ``/tmp``
+      directory rather than at the top level of ``/tmp``; the elevated install ``rm -rf``s
+      the whole directory afterwards.
 
-    Derived from the managed key file's sha1 (``files.install``'s
-    ``_install_spool_path`` / ``apt.repo``'s ``_repo_spool_path`` pattern),
-    even though each request edits exactly one file: the
-    ``authorized_key_directory``/``authorized_key_filename`` options mean two
-    requests in one deploy can target different key files, and they must not
-    clobber each other's spool. The same ``dest`` always yields the same name
-    in both phases, so the descriptors stay deterministic. The name avoids
-    *collisions*, not a hostile local user: it is predictable, so on a
-    multi-tenant host the ``/tmp`` spool is still a symlink-race exposure
-    (the trade-off every spool-and-install operation here makes).
+    Derived from the managed key file's sha1 ([`files.install`][reemote.modules.files.files.install]'s ``_install_spool_path`` / [`apt.repo`][reemote.modules.apt.apt.repo]'s ``_repo_spool_path``
+      pattern), even though each request edits exactly one file: the ``authorized_key_directory``/``authorized_key_filename``
+      options mean two requests in one deploy can target different key files, and they
+      must not clobber each other's spool. The same ``dest`` always yields the same name
+      in both phases, so the descriptors stay deterministic. The name avoids
+      *collisions*, not a hostile local user: it is predictable, so on a multi-tenant
+      host the ``/tmp`` spool is still a symlink-race exposure (the trade-off every
+      spool-and-install operation here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-server-user-authorized-keys-{digest}/authorized_keys"
@@ -5428,19 +5930,20 @@ def _keys_spool_path(dest: str) -> str:
 def _add_keys(content: str | None, keys: tuple[str, ...]) -> str:
     """The pure append transform: ``content`` plus each of ``keys`` it lacks.
 
-    ``user_authorized_keys(delete_keys=False)``'s edit of the key file's
-    current text: an absent file (``None``) becomes just the keys, a key the
-    text already carries as a whole line is never duplicated -- presence is
-    the ``AuthorizedKeys`` parser's own stripped whole-line comparison, so a
-    commented-out ``# <key>`` line does *not* suppress the append of the live
-    key (the deliberate difference from ``apt.repo``'s substring line
-    pattern) -- and repeated entries in ``keys`` land once, in the caller's
-    own order. Untouched lines, comments, blank lines and the file's own
-    trailing-newline state are preserved; a newline-less last line gets its
-    separator here, functionally, replacing the old descriptor's
-    ``tail -c1`` shell guard. Idempotent (``f(f(x)) == f(x)``) and
-    side-effect free, so both deploy phases compute the same content from
-    the same fact value.
+    ``user_authorized_keys(delete_keys=False)``'s edit of the key file's current text: an absent file (``None``) becomes
+      just the keys, a key the text already carries as a whole line is never duplicated
+      -- presence is the [`AuthorizedKeys`][reemote.modules.server.server.AuthorizedKeys] parser's own stripped whole-line comparison, so a
+      commented-out ``# <key>`` line does *not* suppress the append of the live key (the
+      deliberate difference from [`apt.repo`][reemote.modules.apt.apt.repo]'s substring line pattern) -- and repeated
+      entries in ``keys`` land once, in the caller's own order. Untouched lines,
+      comments, blank lines and the file's own trailing-newline state are preserved; a
+      newline-less last line gets its separator here, functionally, replacing the old
+      descriptor's ``tail -c1`` shell guard. Idempotent (``f(f(x)) == f(x)``) and side-effect free, so
+      both deploy phases compute the same content from the same fact value.
+
+    Args:
+        content (str | None): The ``content`` parameter.
+        keys (tuple[str, ...]): The ``keys`` parameter.
     """
     rows = content.splitlines() if content else []
     present = {row.strip() for row in rows}
@@ -5455,14 +5958,11 @@ def _add_keys(content: str | None, keys: tuple[str, ...]) -> str:
 def _rewrite_keys(keys: tuple[str, ...]) -> str:
     """The pure whole-file rewrite transform ``delete_keys=True`` spools.
 
-    The baseline's ``"{}\\n".format("\\n".join(public_keys))`` verbatim: the file
-    becomes exactly the requested keys in the caller's order, one per line,
-    with a trailing newline -- every other key, comment and blank line is
-    discarded (that is what ``delete_keys`` means upstream). An empty key
-    tuple therefore yields a lone ``"\\n"``, the baseline's own quirk, kept for
-    parity. The current text is deliberately not an input: the rewrite is a
-    function of the request alone, so it is trivially deterministic across
-    phases.
+    The current text is deliberately not an input: the rewrite is a function of the
+      request alone, so it is trivially deterministic across phases.
+
+    Args:
+        keys (tuple[str, ...]): The ``keys`` parameter.
     """
     return "\n".join(keys) + "\n"
 
@@ -5471,18 +5971,20 @@ def _rewrite_keys(keys: tuple[str, ...]) -> str:
 class AuthorizedKeysUploadCommand(TransferCommand):
     """Spool the transformed key-file content to a ``/tmp`` path on the target.
 
-    The first half of ``user_authorized_keys``' write and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``AptRepoUploadCommand`` the
-    content is not a caller-supplied stream but the whole key-file text the
-    operation just derived from the file's current content, so the field is
-    a plain ``str`` -- hashable and identical across phases -- wrapped in a
-    fresh ``io.BytesIO`` only at transfer time. The copy rides as the login
-    user (transfers are unprivileged, so the request's ``sudo`` does not
-    apply to it), which is why the spool path is world-writable ``/tmp``
-    rather than the other user's ``700``-mode ``.ssh`` directory.
+    The first half of ``user_authorized_keys``' write and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. Like ``AptRepoUploadCommand`` the content is not a caller-supplied stream but the
+      whole key-file text the operation just derived from the file's current content, so
+      the field is a plain ``str`` -- hashable and identical across phases -- wrapped in
+      a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user (transfers
+      are unprivileged, so the request's ``sudo`` does not apply to it), which is why the
+      spool path is world-writable ``/tmp`` rather than the other user's ``700``-mode
+      ``.ssh`` directory.
+
+    Yielded by [`user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the whole transformed authorized_keys text
@@ -5503,36 +6005,38 @@ class AuthorizedKeysUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class AuthorizedKeysInstallCommand(Command):
-    """Install the spooled key file account-owned and ``600``, then remove
-    the spool file.
+    """Install the spooled key file account-owned and ``600``, then remove the spool
+      file.
 
-    The second half of ``user_authorized_keys``' write and the elevated one
-    when the keys belong to another user: the whole sequence is wrapped in
-    ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
-    of the ``&&`` chain and leave the cleanup running as the login user,
-    whereas ``sudo sh -c '...'`` runs every step elevated, which can always
-    remove the login-user spool file. The sequence ensures the destination
-    directory, copies the spooled content over the key file, chowns it to
-    the managed account, chmods it ``600`` (this operation's fixed mode, the
-    ``AptRepoInstallCommand`` pattern with apt's ``0644`` replaced) and
-    removes the spool.
+    The second half of ``user_authorized_keys``' write and the elevated one when the keys belong to
+      another user: the whole sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix
+      would elevate only the first command of the ``&&`` chain and leave the cleanup
+      running as the login user, whereas ``sudo sh -c '...'`` runs every step elevated, which can
+      always remove the login-user spool file. The sequence ensures the destination
+      directory, copies the spooled content over the key file, chowns it to the managed
+      account, chmods it ``600`` (this operation's fixed mode, the ``AptRepoInstallCommand`` pattern with
+      apt's ``0644`` replaced) and removes the spool.
 
-    The chown sits *after* the ``cp`` and inside this chain, exactly as
-    ``InstallCommand`` does it. The operation's state block has already
-    touched/chowned the key file earlier in the same request, but that is not
-    enough: a BusyBox ``cp`` -- Alpine's ``/bin/cp``, measured on v1.37.0 --
-    replaces the destination inode instead of truncating it, so the installed
-    file comes out owned by whoever ran the chain (``root`` under
-    ``sudo``/``doas``) and the earlier ``_HomeChownCommand`` is undone.
-    GNU coreutils ``cp`` (measured on 9.4) truncates in place and does
-    preserve the owner, which is why the drift only shows on BusyBox
-    targets. The chown precedes the chmod on purpose: a ``chown`` clears a
-    file's setuid/setgid bits, so the mode must be applied last to stick.
-    The owner step mirrors ``InstallCommand`` -- a user alone or a
-    ``user:group`` pair render ``chown``, a group alone switches to
-    ``chgrp``, and neither set skips the step entirely, leaving the original
-    owner-less rendering. For the login user's own keys the whole chain also
-    runs unprivileged. All paths and the owner spec are shell-quoted.
+    The chown sits *after* the ``cp`` and inside this chain, exactly as ``InstallCommand`` does
+      it. The operation's state block has already touched/chowned the key file earlier
+      in the same request, but that is not enough: a BusyBox ``cp`` -- Alpine's
+      ``/bin/cp``, measured on v1.37.0 -- replaces the destination inode instead of
+      truncating it, so the installed file comes out owned by whoever ran the chain
+      (``root`` under ``sudo``/``doas``) and the earlier ``_HomeChownCommand`` is undone. GNU coreutils
+      ``cp`` (measured on 9.4) truncates in place and does preserve the owner, which is
+      why the drift only shows on BusyBox targets. The chown precedes the chmod on
+      purpose: a ``chown`` clears a file's setuid/setgid bits, so the mode must be applied
+      last to stick. The owner step mirrors ``InstallCommand`` -- a user alone or a ``user:group`` pair
+      render ``chown``, a group alone switches to ``chgrp``, and neither set skips the
+      step entirely, leaving the original owner-less rendering. For the login user's own
+      keys the whole chain also runs unprivileged. All paths and the owner spec are
+      shell-quoted.
+
+    Yielded by [`user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``user``, ``group``.
     """
 
     spool: str  # where AuthorizedKeysUploadCommand wrote the content
@@ -5576,38 +6080,40 @@ async def user_authorized_keys(
     Args:
         ctx (OpContext): Execution context for the operation.
         user (str): Name of the user whose keys to manage.
-        public_keys (str | list[str] | tuple[str, ...]): Public key strings
-            to attach to the user. Prefer tuples when building requests via
-            ``op()``, since ``OperationRequest`` kwargs must stay hashable.
-            Every entry is always a literal key, never a path to a key file.
-        group (str | None, optional): The group to own the ``.ssh``
-            directory and key file; defaults to the user's own name.
-            Defaults to None.
-        delete_keys (bool, optional): Whether to remove any keys not
-            specified in ``public_keys``: the file is rewritten to exactly
-            the requested keys (comments and blank lines included in the
-            discard), instead of only appending the missing ones.
-            Defaults to False.
-        authorized_key_directory (str | None, optional): The directory to
-            write into; defaults to the user's ``Home`` fact resolved to
-            ``<home>/.ssh`` -- a user with no resolvable home directory
-            (unknown to the host) raises ``OperationError``. Defaults to None.
-        authorized_key_filename (str | None, optional): The file name to
-            write inside ``authorized_key_directory``; defaults to
-            ``authorized_keys``. Defaults to None.
+        public_keys (str | list[str] | tuple[str, ...]): Public key strings to
+            attach to the user. Prefer tuples when building requests via ``op()``, since
+            ``OperationRequest`` kwargs must stay hashable. Every entry is always a literal key,
+            never a path to a key file.
+        group (str | None, optional): The group to own the ``.ssh`` directory and key
+            file; defaults to the user's own name. Defaults to None.
+        delete_keys (bool, optional): Whether to remove any keys not specified in
+            ``public_keys``: the file is rewritten to exactly the requested keys (comments and
+            blank lines included in the discard), instead of only appending the missing
+            ones. Defaults to False.
+        authorized_key_directory (str | None, optional): The directory to write
+            into; defaults to the user's [`Home`][reemote.modules.server.server.Home] fact resolved to ``<home>/.ssh`` -- a user with
+            no resolvable home directory (unknown to the host) raises ``OperationError``. Defaults
+            to None.
+        authorized_key_filename (str | None, optional): The file name to write
+            inside ``authorized_key_directory``; defaults to ``authorized_keys``. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ``.ssh`` directory/key-file setup commands and
-            the spool-and-install pair carrying the new key-file content.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated ``.ssh`` directory/key-file setup commands and the spool-and-install pair
+      carrying the new key-file content.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``AuthorizedKeysUploadCommand``, ``AuthorizedKeysInstallCommand``, ``_HomeMkdirCommand``, ``_KeysChmodCommand``, ``_HomeChownCommand``,
+      ``_KeysTouchCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -5630,6 +6136,16 @@ async def user_authorized_keys(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_KeysPathStat``, [`AuthorizedKeys`][reemote.modules.server.server.AuthorizedKeys], [`AuthorizedKeysFile`][reemote.modules.server.server.AuthorizedKeysFile], [`Home`][reemote.modules.server.server.Home].
+        Early-return gates skip yielding when ``not keys_differ`` or ``new == (current or '')`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``AuthorizedKeysUploadCommand`` then ``AuthorizedKeysInstallCommand`` then ``_HomeMkdirCommand``
+          then ``_KeysChmodCommand`` then ``_HomeChownCommand`` then ``_KeysTouchCommand``) and their ``shell()``/``transfer()`` methods
+          render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.user_authorized_keys`` for ``user``,
@@ -5826,22 +6342,24 @@ _SIZEFUL_KEY_TYPES = ("rsa", "rsa1")
 class SshKeyPairGenerateCommand(Command):
     """One ``ssh-keygen`` key-pair generation, run as the target user.
 
-    The elevated half of ``ssh_keypair``, wrapped in ``sh -c`` -- a bare
-    ``sudo`` prefix would elevate only the first command of the ``&&``
-    chain, whereas ``sudo sh -c '...'`` runs every step elevated (the
-    ``AuthorizedKeysInstallCommand`` precedent). Inside the chain,
-    ``su -s /bin/sh <user> -c '<ssh-keygen ...>'`` drops to the target user
-    so the pair is created with the right owner outright -- no chown
-    follow-up, where the key file itself needs none of the
-    ``user_authorized_keys`` fix-ups. ``-q`` silences the banner,
-    ``-t``/``-f`` pass the key type and private-key path, and ``-b`` is
-    rendered only for the types that take a free bit length
-    (``_SIZEFUL_KEY_TYPES``). ``-N ''`` always writes an unprotected key --
-    ``ssh_keypair`` refuses a passphrase, so no secret ever rides a plan or
-    log (the ``gpg.gen_key`` ``%no-protection`` precedent). With ``force`` an
-    ``rm -f`` of both halves runs first (the operation decides regeneration
-    from the ``SshKeyPair`` fact; the prefix keeps the command
-    self-contained). Usernames and all paths are shell-quoted.
+    The elevated half of ``ssh_keypair``, wrapped in ``sh -c`` -- a bare ``sudo`` prefix would
+      elevate only the first command of the ``&&`` chain, whereas ``sudo sh -c '...'`` runs every
+      step elevated (the ``AuthorizedKeysInstallCommand`` precedent). Inside the chain, ``su -s /bin/sh <user> -c '<ssh-keygen ...>'`` drops to the
+      target user so the pair is created with the right owner outright -- no chown
+      follow-up, where the key file itself needs none of the ``user_authorized_keys`` fix-ups. ``-q``
+      silences the banner, ``-t``/``-f`` pass the key type and private-key path, and
+      ``-b`` is rendered only for the types that take a free bit length (``_SIZEFUL_KEY_TYPES``).
+      ``-N ''`` always writes an unprotected key -- ``ssh_keypair`` refuses a passphrase, so no
+      secret ever rides a plan or log (the [`gpg.gen_key`][reemote.modules.gpg.gpg.gen_key] ``%no-protection`` precedent). With ``force``
+      an ``rm -f`` of both halves runs first (the operation decides regeneration from the
+      [`SshKeyPair`][reemote.modules.server.server.SshKeyPair] fact; the prefix keeps the command self-contained). Usernames and all
+      paths are shell-quoted.
+
+    Yielded by [`ssh_keypair`][reemote.modules.server.server.ssh_keypair] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``private_path``, ``public_path``, ``key_type``, ``size``, ``comment``, ``force``.
     """
 
     user: str  # the account the pair is generated for (run as via su)
@@ -5884,44 +6402,48 @@ async def ssh_keypair(
     Args:
         ctx (OpContext): Execution context for the operation.
         user (str): Name of the user the key pair belongs to.
-        type (str, optional): Key type passed to ``ssh-keygen -t``; the
-            default private-key name embeds it (``id_<type>``). Only
-            ``rsa``/``rsa1`` receive the ``size`` as ``-b``. Defaults to "rsa".
-        size (int, optional): Bit length passed to ``ssh-keygen -b`` for the
-            key types that take a free size; skipped for ``ed25519``,
-            ``ecdsa`` and ``dsa``, where the tool rejects or fixes it.
-            Defaults to 4096.
+        type (str, optional): Key type passed to ``ssh-keygen -t``; the default private-key
+            name embeds it (``id_<type>``). Only ``rsa``/``rsa1`` receive the ``size`` as
+            ``-b``. Defaults to 'rsa'.
+        size (int, optional): Bit length passed to ``ssh-keygen -b`` for the key types that
+            take a free size; skipped for ``ed25519``, ``ecdsa`` and ``dsa``, where the tool
+            rejects or fixes it. Defaults to 4096.
         path (str | None, optional): The *private* key file path, mirroring
-            Ansible's ``generate_ssh_key_file``; the public half is
-            ``<path>.pub``. Defaults to the user's ``Home`` fact resolved to
-            ``<home>/.ssh/id_<type>`` -- a user with no resolvable home
-            directory (unknown to the host) raises ``OperationError``.
-            Defaults to None.
-        comment (str | None, optional): Key comment passed to
-            ``ssh-keygen -C`` (typically ``user@host``). Defaults to None.
-        passphrase (str | None, optional): Accepted for Ansible
-            ``ssh_key_passphrase`` call-site parity, but passphrase-protected
-            generation is out of scope: any non-empty value raises
-            ``ValueError`` while materializing, because no secret may ride a
-            plan or a command log (the ``gpg.gen_key`` ``%no-protection``
-            precedent). ``None`` or ``""`` generates an unprotected key.
-            Defaults to None.
-        force (bool, optional): Regenerate the pair when one already exists
-            (both halves are removed first). Defaults to False.
+            Ansible's ``generate_ssh_key_file``; the public half is ``<path>.pub``. Defaults to the user's
+            [`Home`][reemote.modules.server.server.Home] fact resolved to ``<home>/.ssh/id_<type>`` -- a user with no resolvable home directory
+            (unknown to the host) raises ``OperationError``. Defaults to None.
+        comment (str | None, optional): Key comment passed to ``ssh-keygen -C`` (typically
+            ``user@host``). Defaults to None.
+        passphrase (str | None, optional): Accepted for Ansible ``ssh_key_passphrase`` call-site compatibility, but passphrase-protected generation is out of scope: any non-empty
+            value raises ``ValueError`` while materializing, because no secret may ride a plan
+            or a command log (the [`gpg.gen_key`][reemote.modules.gpg.gpg.gen_key] ``%no-protection`` precedent). ``None`` or ``""``
+            generates an unprotected key. Defaults to None.
+        force (bool, optional): Regenerate the pair when one already exists (both
+            halves are removed first). Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The ``.ssh`` directory setup commands and the one
-            ``ssh-keygen`` generation command -- only where the facts show a
-            delta.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError, OperationError, PrivilegeError, ValueError
+    ```bash
+    ssh-keygen -t
+    ssh-keygen -b
+    ssh-keygen -C
     ```
 
+    The ``.ssh`` directory setup commands and the one ``ssh-keygen`` generation command --
+      only where the facts show a delta.
+
+    Descriptor types yielded on changes: ``SshKeyPairGenerateCommand``, ``_HomeMkdirCommand``, ``_KeysChmodCommand``, ``_HomeChownCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -5944,6 +6466,16 @@ async def ssh_keypair(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_KeysPathStat``, [`SshKeyPair`][reemote.modules.server.server.SshKeyPair], [`Home`][reemote.modules.server.server.Home].
+        Early-return gates skip yielding when ``fingerprint is not None and (not force)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``SshKeyPairGenerateCommand`` then ``_HomeMkdirCommand`` then ``_KeysChmodCommand``
+          then ``_HomeChownCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # The Ansible ``user`` module's ``generate_ssh_key`` parity: the pair is
@@ -6072,11 +6604,16 @@ async def ssh_keypair(
 class SetHostnameCommand(Command):
     """One hostname-setting invocation.
 
-    With ``hostnamectl`` it renders ``hostnamectl set-hostname <hostname>``
-    (the systemd form, which also persists the name); without it the bare
-    ``hostname <hostname>`` command for older systems. The hostname is
-    ``shlex``-quoted (the baseline's ``QuoteString``), so a name carrying shell
-    metacharacters is set literally rather than executed.
+    With ``hostnamectl`` it renders ``hostnamectl set-hostname <hostname>`` (the systemd form, which also persists the name);
+      without it the bare ``hostname <hostname>`` command for older systems. The hostname is
+      ``shlex``-quoted, so a name carrying shell metacharacters is set literally rather
+      than executed.
+
+    Yielded by [`hostname`][reemote.modules.server.server.hostname] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``hostname``, ``hostnamectl``.
     """
 
     hostname: str
@@ -6100,16 +6637,19 @@ async def hostname(
         hostname (str): The hostname that should be set.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The hostname-setting command, when the name differs.
+    **Commands yielded:**
 
-    **Raises:**
+    The hostname-setting command, when the name differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``SetHostnameCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -6121,6 +6661,15 @@ async def hostname(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Hostname`][reemote.modules.server.server.Hostname], [`Which`][reemote.modules.server.server.Which].
+        ``ctx.reason`` explains no-op or change decisions (for example ``hostname is set``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SetHostnameCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.hostname``. Idempotent: the requested name is
@@ -6154,19 +6703,21 @@ async def hostname(
 def _hosts_spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool *file* path ``etc_hosts`` uploads to.
 
-    The content is spooled to a fixed ``hosts`` file *inside* a sha1-derived
-    ``/tmp`` directory rather than at the top level of ``/tmp``; the elevated
-    install ``rm -rf``s the whole directory afterwards.
+    The content is spooled to a fixed ``hosts`` file *inside* a sha1-derived ``/tmp``
+      directory rather than at the top level of ``/tmp``; the elevated install ``rm -rf``s
+      the whole directory afterwards.
 
-    Derived from the managed hosts file's sha1 (``files.install``'s
-    ``_install_spool_path`` / ``_keys_spool_path`` pattern), even though most
-    requests edit the one ``/etc/hosts``: the ``path`` option means two
-    requests in one deploy can target different hosts files, and they must
-    not clobber each other's spool. The same ``dest`` always yields the same
-    name in both phases, so the descriptors stay deterministic. The name
-    avoids *collisions*, not a hostile local user: it is predictable, so on
-    a multi-tenant host the ``/tmp`` spool is still a symlink-race exposure
-    (the trade-off every spool-and-install operation here makes).
+    Derived from the managed hosts file's sha1 ([`files.install`][reemote.modules.files.files.install]'s ``_install_spool_path`` / ``_keys_spool_path`` pattern),
+      even though most requests edit the one ``/etc/hosts``: the ``path`` option means two
+      requests in one deploy can target different hosts files, and they must not clobber
+      each other's spool. The same ``dest`` always yields the same name in both phases,
+      so the descriptors stay deterministic. The name avoids *collisions*, not a hostile
+      local user: it is predictable, so on a multi-tenant host the ``/tmp`` spool is
+      still a symlink-race exposure (the trade-off every spool-and-install operation
+      here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-server-etc-hosts-{digest}/hosts"
@@ -6177,19 +6728,17 @@ def _hosts_content(
 ) -> str:
     """The pure hosts-file rewrite: ensure or drop the line keyed by ``ip``.
 
-    The baseline's ``server.etc_hosts`` line loop verbatim, functional on the
-    controller: with ``present=True`` every line whose first token is ``ip``
-    becomes exactly ``<ip> <hostnames...>`` (appended when the file has no
-    such line); with ``present=False`` and ``hostnames`` given only those
-    names are dropped from the IP's lines (a line with no remaining names is
-    removed entirely), and with no ``hostnames`` every line for ``ip`` goes.
-    Comments on an *edited* line are not preserved (baseline parity); every
-    other line, comment and blank line survives in order. Line endings are
-    normalised to ``\\n`` and the result carries one trailing newline unless
-    it is empty -- the baseline's own ``"\\n".join`` + conditional suffix, so a
-    removal that empties the file yields ``""``. Idempotent
-    (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases compute
-    the same content from the same fact value.
+    Comments on an *edited* line are not preserved; every other
+      line, comment and blank line survives in order. Line endings are normalised to
+      ``\\n`` and the result carries one trailing newline unless it is empty. Idempotent
+      (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases compute the same content
+      from the same fact value.
+
+    Args:
+        current (str | None): The ``current`` parameter.
+        ip (str): The ``ip`` parameter.
+        hostnames (tuple[str, ...]): The ``hostnames`` parameter.
+        present (bool): The ``present`` parameter.
     """
     new_lines: list[str] = []
     found = False
@@ -6224,18 +6773,19 @@ def _hosts_content(
 class EtcHostsUploadCommand(TransferCommand):
     """Spool the transformed hosts-file content to a ``/tmp`` path on the target.
 
-    The first half of ``etc_hosts``' write and a *non-shell* descriptor: it
-    copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``AuthorizedKeysUploadCommand`` the
-    content is not a caller-supplied stream but the whole hosts-file text
-    the operation just derived from the file's current content, so the
-    field is a plain ``str`` -- hashable and identical across phases --
-    wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides
-    as the login user (transfers are unprivileged, so the request's ``sudo``
-    does not apply to it), which is why the spool path is world-writable
-    ``/tmp`` rather than root-owned ``/etc``.
+    The first half of ``etc_hosts``' write and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. Like ``AuthorizedKeysUploadCommand`` the content is not a caller-supplied stream but the
+      whole hosts-file text the operation just derived from the file's current content,
+      so the field is a plain ``str`` -- hashable and identical across phases -- wrapped
+      in a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user
+      (transfers are unprivileged, so the request's ``sudo`` does not apply to it), which
+      is why the spool path is world-writable ``/tmp`` rather than root-owned ``/etc``.
+
+    Yielded by [`etc_hosts`][reemote.modules.server.server.etc_hosts] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the whole transformed hosts-file text
@@ -6258,22 +6808,25 @@ class EtcHostsUploadCommand(TransferCommand):
 class EtcHostsInstallCommand(Command):
     """Install the spooled hosts file ``0644``, then remove the spool file.
 
-    The second half of ``etc_hosts``' write and the elevated one: the whole
-    sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate
-    only the first command of the ``&&`` chain and leave the cleanup running
-    as the login user, whereas ``sudo sh -c '...'`` runs every step elevated,
-    which can always remove the login-user spool file. The sequence ensures
-    the destination directory, copies the spooled content over the hosts
-    file, chmods it ``0644`` (the ``AptRepoInstallCommand`` pattern) and
-    removes the spool. No chown is needed: ``/etc/hosts`` is root-owned and
-    the whole chain runs under ``sudo``, so a freshly created file is
-    root-owned already and a BusyBox ``cp`` -- which replaces the destination
-    inode rather than truncating it, and so hands the file to whoever ran the
-    chain -- also lands it on root (the ``AuthorizedKeysInstallCommand``
-    account-owned case is where that distinction bites). An
-    empty ``content`` upstream is a legitimate payload (a removal that
-    empties the file), so nothing here special-cases it. All paths are
-    shell-quoted.
+    The second half of ``etc_hosts``' write and the elevated one: the whole sequence is
+      wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
+      of the ``&&`` chain and leave the cleanup running as the login user, whereas
+      ``sudo sh -c '...'`` runs every step elevated, which can always remove the login-user spool
+      file. The sequence ensures the destination directory, copies the spooled content
+      over the hosts file, chmods it ``0644`` (the ``AptRepoInstallCommand`` pattern) and removes the
+      spool. No chown is needed: ``/etc/hosts`` is root-owned and the whole chain runs under
+      ``sudo``, so a freshly created file is root-owned already and a BusyBox ``cp`` --
+      which replaces the destination inode rather than truncating it, and so hands the
+      file to whoever ran the chain -- also lands it on root (the ``AuthorizedKeysInstallCommand`` account-owned
+      case is where that distinction bites). An empty ``content`` upstream is a legitimate
+      payload (a removal that empties the file), so nothing here special-cases it. All
+      paths are shell-quoted.
+
+    Yielded by [`etc_hosts`][reemote.modules.server.server.etc_hosts] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where EtcHostsUploadCommand wrote the content
@@ -6308,29 +6861,31 @@ async def etc_hosts(
         ctx (OpContext): Execution context for the operation.
         ip (str): The IP address the entry is keyed by.
         hostnames (str | list[str] | tuple[str, ...] | None, optional): The
-            hostname(s) to associate with ``ip``; a single string (split on
-            whitespace) or a list/tuple of names. Prefer tuples when
-            building requests via ``op()``, since ``OperationRequest``
-            kwargs must stay hashable. Required when ``present=True``;
-            with ``present=False`` only the named hostnames are dropped,
-            and omitting it removes every line for ``ip``. Defaults to None.
-        present (bool, optional): Whether the entry should be present or
-            absent. Defaults to True.
-        path (str, optional): Path to the hosts file. Defaults to
-            ``/etc/hosts``.
+            hostname(s) to associate with ``ip``; a single string (split on whitespace)
+            or a list/tuple of names. Prefer tuples when building requests via ``op()``,
+            since ``OperationRequest`` kwargs must stay hashable. Required when ``present=True``; with ``present=False``
+            only the named hostnames are dropped, and omitting it removes every line for
+            ``ip``. Defaults to None.
+        present (bool, optional): Whether the entry should be present or absent.
+            Defaults to True.
+        path (str, optional): Path to the hosts file. Defaults to '/etc/hosts'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool-and-install pair carrying the new hosts-file
-            content, when the entry differs from the request.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool-and-install pair carrying the new hosts-file content, when the entry
+      differs from the request.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``EtcHostsUploadCommand``, ``EtcHostsInstallCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -6353,6 +6908,16 @@ async def etc_hosts(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`EtcHosts`][reemote.modules.server.server.EtcHosts], [`AuthorizedKeysFile`][reemote.modules.server.server.AuthorizedKeysFile].
+        Early-return gates skip yielding when ``new == (current or '')`` or ``current_names == hostnames_list`` or ``current_names is None`` or ``hostnames_list and (not any((name in current_names for name in hostnames_list)))``
+          holds, leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``EtcHostsUploadCommand`` then ``EtcHostsInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Mirrors the baseline's ``server.etc_hosts`` for ``ip``, ``hostnames``,
@@ -6435,9 +7000,15 @@ async def etc_hosts(
 class KillCommand(Command):
     """One ``kill -<signal> <pid>`` invocation.
 
-    Both the signal flag and the PID are ``shlex``-quoted (the baseline's
-    ``QuoteString``), so a signal string carrying shell metacharacters is
-    passed to ``kill`` literally rather than executed by the shell.
+    Both the signal flag and the PID are ``shlex``-quoted, so a signal string carrying
+      shell metacharacters is passed to ``kill`` literally rather than executed by the
+      shell.
+
+    Yielded by [`kill`][reemote.modules.server.server.kill] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pid``, ``signal``.
     """
 
     pid: int
@@ -6458,19 +7029,17 @@ async def kill(
     Args:
         ctx (OpContext): Execution context for the operation.
         pid (int): PID of the process to kill.
-        signal (str, optional): Signal to send. Defaults to ``TERM``.
+        signal (str, optional): Signal to send. Defaults to 'TERM'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The kill command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The kill command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``KillCommand``.
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -6491,6 +7060,12 @@ async def kill(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``KillCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.kill``. Stateless and non-idempotent, exactly
@@ -6521,19 +7096,20 @@ _LOCALE_GEN_PATH = "/etc/locale.gen"
 def _locale_spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool *file* path ``locale`` uploads to.
 
-    The content is spooled to a fixed ``locale`` file *inside* a sha1-derived
-    ``/tmp`` directory rather than at the top level of ``/tmp``; the elevated
-    install ``rm -rf``s the whole directory afterwards.
+    The content is spooled to a fixed ``locale`` file *inside* a sha1-derived ``/tmp``
+      directory rather than at the top level of ``/tmp``; the elevated install ``rm -rf``s
+      the whole directory afterwards.
 
-    Derived from the managed definitions file's sha1 (``files.install``'s
-    ``_install_spool_path`` / ``_keys_spool_path`` pattern), even though the
-    operation always edits the one ``/etc/locale.gen``: the derived name is
-    deterministic either way and matches every sibling conversion. The same
-    ``dest`` always yields the same name in both phases, so the descriptors
-    stay deterministic. The name avoids *collisions*, not a hostile local
-    user: it is predictable, so on a multi-tenant host the ``/tmp`` spool is
-    still a symlink-race exposure (the trade-off every spool-and-install
-    operation here makes).
+    Derived from the managed definitions file's sha1 ([`files.install`][reemote.modules.files.files.install]'s ``_install_spool_path`` / ``_keys_spool_path``
+      pattern), even though the operation always edits the one ``/etc/locale.gen``: the derived name
+      is deterministic either way and matches every sibling spool path. The same ``dest``
+      always yields the same name in both phases, so the descriptors stay deterministic.
+      The name avoids *collisions*, not a hostile local user: it is predictable, so on a
+      multi-tenant host the ``/tmp`` spool is still a symlink-race exposure (the
+      trade-off every spool-and-install operation here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-server-locale-{digest}/locale"
@@ -6542,24 +7118,18 @@ def _locale_spool_path(dest: str) -> str:
 def _locale_edit(content: str | None, locale: str, present: bool) -> str:
     """The pure locale.gen edit: comment out or uncomment the locale's line.
 
-    Mirrors the baseline's ``server.locale`` body: the definition line is the one
-    matching ``<locale>`` followed by whitespace (the baseline's grep
-    ``^.*{locale}[[:space:]]\\+.*$``, with the locale escaped literally here
-    -- ``re.escape`` -- where the baseline interpolates it raw and a ``.`` would
-    match any character; the POSIX ``[[:space:]]`` class is translated
-    verbatim), every other line is preserved in order, and zero or multiple
-    matches raise ``OperationError`` with the baseline's messages -- including an
-    absent file (``None`` content), which the baseline's ``FindInFile`` reports as
-    no matches.
+    ``present=True`` strips every ``"# "`` occurrence from the line; ``present=False`` prepends ``"# "``
+      unless the line is already commented. The file's own trailing-newline state is
+      preserved. Idempotent (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases
+      compute the same content from the same fact value.
 
-    ``present=True`` strips every ``"# "`` occurrence from the line
-    (the baseline's ``str.replace`` verbatim, so a doubly commented line is fully
-    enabled in one edit); ``present=False`` prepends ``"# "`` unless the line
-    is already commented -- the fixpoint guard the baseline's unconditional
-    prepend lacks, so a stale locale archive can never double the comment.
-    The file's own trailing-newline state is preserved. Idempotent
-    (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases compute
-    the same content from the same fact value.
+    Args:
+        content (str | None): The ``content`` parameter.
+        locale (str): The ``locale`` parameter.
+        present (bool): The ``present`` parameter.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
     """
     pattern = re.compile(rf"{re.escape(locale)}[ \t\r\f\v]+")
     lines = (content or "").splitlines()
@@ -6586,18 +7156,20 @@ def _locale_edit(content: str | None, locale: str, present: bool) -> str:
 class LocaleUploadCommand(TransferCommand):
     """Spool the transformed locale.gen content to a ``/tmp`` path on the target.
 
-    The first half of ``locale``'s write and a *non-shell* descriptor: it
-    copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``EtcHostsUploadCommand`` the
-    content is not a caller-supplied stream but the whole definitions-file
-    text the operation just derived from the file's current content, so the
-    field is a plain ``str`` -- hashable and identical across phases --
-    wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides
-    as the login user (transfers are unprivileged, so the request's ``sudo``
-    does not apply to it), which is why the spool path is world-writable
-    ``/tmp`` rather than root-owned ``/etc``.
+    The first half of ``locale``'s write and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. Like ``EtcHostsUploadCommand`` the content is not a caller-supplied stream but the
+      whole definitions-file text the operation just derived from the file's current
+      content, so the field is a plain ``str`` -- hashable and identical across phases
+      -- wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login
+      user (transfers are unprivileged, so the request's ``sudo`` does not apply to it),
+      which is why the spool path is world-writable ``/tmp`` rather than root-owned
+      ``/etc``.
+
+    Yielded by [`locale`][reemote.modules.server.server.locale] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the whole transformed locale.gen text
@@ -6620,19 +7192,23 @@ class LocaleUploadCommand(TransferCommand):
 class LocaleInstallCommand(Command):
     """Install the spooled locale.gen ``0644``, then remove the spool file.
 
-    The second half of ``locale``'s write and the elevated one: the whole
-    sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate
-    only the first command of the ``&&`` chain and leave the cleanup running
-    as the login user, whereas ``sudo sh -c '...'`` runs every step elevated,
-    which can always remove the login-user spool file. The sequence ensures
-    the destination directory, copies the spooled content over the
-    definitions file, chmods it ``0644`` (the ``EtcHostsInstallCommand``
-    pattern) and removes the spool. No chown is needed: ``/etc/locale.gen``
-    is root-owned and the whole chain runs under ``sudo``, so a freshly
-    created file is root-owned already and a BusyBox ``cp`` -- which replaces
-    the destination inode rather than truncating it -- also lands it on root
-    (the ``AuthorizedKeysInstallCommand`` account-owned case is where that
-    distinction bites). All paths are shell-quoted.
+    The second half of ``locale``'s write and the elevated one: the whole sequence is
+      wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
+      of the ``&&`` chain and leave the cleanup running as the login user, whereas
+      ``sudo sh -c '...'`` runs every step elevated, which can always remove the login-user spool
+      file. The sequence ensures the destination directory, copies the spooled content
+      over the definitions file, chmods it ``0644`` (the ``EtcHostsInstallCommand`` pattern) and removes the
+      spool. No chown is needed: ``/etc/locale.gen`` is root-owned and the whole chain runs under
+      ``sudo``, so a freshly created file is root-owned already and a BusyBox ``cp`` --
+      which replaces the destination inode rather than truncating it -- also lands it on
+      root (the ``AuthorizedKeysInstallCommand`` account-owned case is where that distinction bites). All paths
+      are shell-quoted.
+
+    Yielded by [`locale`][reemote.modules.server.server.locale] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where LocaleUploadCommand wrote the content
@@ -6657,14 +7233,16 @@ class LocaleInstallCommand(Command):
 class LocaleGenCommand(Command):
     """One ``locale-gen`` regeneration of the installed locales.
 
-    The third descriptor ``locale`` yields, the baseline's bare ``locale-gen``
-    step after either edit: the tool rebuilds the system locale archive from
-    every uncommented definition line, so it takes no argument and the
-    rendering is the constant ``locale-gen``. The ``locale``/``present``
-    fields carry the request's own delta for the simulated seam (which
-    models only that locale's addition/removal, not a full archive rebuild)
-    and for plan readability; they never reach the shell. The command needs
-    root, so it rides the request's ``sudo`` like the install does.
+    The ``locale``/``present`` fields carry the request's own delta for the simulated seam
+      (which models only that locale's addition/removal, not a full archive rebuild) and
+      for plan readability; they never reach the shell. The command needs root, so it
+      rides the request's ``sudo`` like the install does.
+
+    Yielded by [`locale`][reemote.modules.server.server.locale] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``locale``, ``present``.
     """
 
     locale: str  # the locale whose definition line was just edited
@@ -6684,24 +7262,30 @@ async def locale(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        locale (str): Name of the locale to enable/disable (e.g.
-            ``fr_FR.UTF-8``), as spelled in ``/etc/locale.gen``.
-        present (bool, optional): Whether the locale should be enabled.
-            Defaults to True.
+        locale (str): Name of the locale to enable/disable (e.g. ``fr_FR.UTF-8``), as
+            spelled in ``/etc/locale.gen``.
+        present (bool, optional): Whether the locale should be enabled. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool-and-install pair carrying the new locale.gen
-            content (when the definition line changes), followed by one
-            ``locale-gen`` regeneration.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
+    ```bash
+    locale-gen
     ```
 
+    The spool-and-install pair carrying the new locale.gen content (when the
+      definition line changes), followed by one ``locale-gen`` regeneration.
+
+    Descriptor types yielded on changes: ``LocaleGenCommand``, ``LocaleUploadCommand``, ``LocaleInstallCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -6722,6 +7306,16 @@ async def locale(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Locales`][reemote.modules.server.server.Locales], [`AuthorizedKeysFile`][reemote.modules.server.server.AuthorizedKeysFile].
+        Early-return gates skip yielding when ``(locale in installed) == present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``LocaleGenCommand`` then ``LocaleUploadCommand`` then ``LocaleInstallCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.locale`` for ``locale`` and ``present``.
@@ -6803,19 +7397,19 @@ _SECURITY_LIMITS_PATH = "/etc/security/limits.conf"
 def _security_limit_spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool *file* path ``security_limit`` uploads to.
 
-    The content is spooled to a fixed ``security-limit`` file *inside* a
-    sha1-derived ``/tmp`` directory rather than at the top level of ``/tmp``;
-    the elevated install ``rm -rf``s the whole directory afterwards.
+    The content is spooled to a fixed ``security-limit`` file *inside* a sha1-derived ``/tmp``
+      directory rather than at the top level of ``/tmp``; the elevated install ``rm -rf``s
+      the whole directory afterwards.
 
-    Derived from the managed limits file's sha1 (``files.install``'s
-    ``_install_spool_path`` / ``_keys_spool_path`` pattern), even though the
-    operation always edits the one ``/etc/security/limits.conf``: the derived
-    name is deterministic either way and matches every sibling conversion.
-    The same ``dest`` always yields the same name in both phases, so the
-    descriptors stay deterministic. The name avoids *collisions*, not a
-    hostile local user: it is predictable, so on a multi-tenant host the
-    ``/tmp`` spool is still a symlink-race exposure (the trade-off every
-    spool-and-install operation here makes).
+    Derived from the managed limits file's sha1 ([`files.install`][reemote.modules.files.files.install]'s ``_install_spool_path`` / ``_keys_spool_path`` pattern),
+      even though the operation always edits the one ``/etc/security/limits.conf``: the derived name is deterministic either way and matches every sibling spool path. The same ``dest``
+      always yields the same name in both phases, so the descriptors stay deterministic.
+      The name avoids *collisions*, not a hostile local user: it is predictable, so on a
+      multi-tenant host the ``/tmp`` spool is still a symlink-race exposure (the
+      trade-off every spool-and-install operation here makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-server-security-limit-{digest}/security-limit"
@@ -6830,21 +7424,18 @@ def _security_limit_edit(
 ) -> str:
     """Pure limits.conf edit: ensure the ``domain type item value`` line.
 
-    Mirrors the ``files.line`` call baseline's ``server.security_limit``
-    makes: search ``^{domain}[[:space:]]+{limit_type}[[:space:]]+{item}.*$``
-    (anchored, value NOT included), replacement the tab-formatted
-    ``domain\\tlimit_type\\titem\\tvalue``. Every matching line is
-    normalized in place -- a stale value line MATCHES and is corrected,
-    and an item prefix like ``nofilex`` matches too (the baseline's ``.*$``); a
-    commented-out line does not (the anchor). With no match the line is
-    appended (an absent file, ``None`` content, reads as empty, the baseline's
-    echo creating it). The fields are escaped literally (``re.escape``),
-    the documented hardening over the baseline's raw BRE interpolation; the
-    POSIX ``[[:space:]]`` class is translated verbatim minus the newline
-    (matching is per line). The result always ends in one trailing
-    newline and the edit is a fixpoint (``f(f(x)) == f(x)``), side-effect
-    free, so both deploy phases compute the same content from the same
-    fact value.
+    Mirrors the ``files.line`` call [`server.security_limit`][reemote.modules.server.server.security_limit] makes: search ``^{domain}[[:space:]]+{limit_type}[[:space:]]+{item}.*$`` (anchored, value
+      NOT included), replacement the tab-formatted ``domain\\tlimit_type\\titem\\tvalue``. With no match the line is
+      appended. The result always ends in one trailing newline and the edit is a
+      fixpoint (``f(f(x)) == f(x)``), side-effect free, so both deploy phases compute the same
+      content from the same fact value.
+
+    Args:
+        content (str | None): The ``content`` parameter.
+        domain (str): The ``domain`` parameter.
+        limit_type (str): The ``limit_type`` parameter.
+        item (str): The ``item`` parameter.
+        value (int | str): The ``value`` parameter.
     """
     pattern = re.compile(
         rf"^{re.escape(domain)}[ \t\r\f\v]+{re.escape(limit_type)}"
@@ -6865,18 +7456,19 @@ def _security_limit_edit(
 class SecurityLimitUploadCommand(TransferCommand):
     """Spool the transformed limits.conf content to a ``/tmp`` path on the target.
 
-    The first half of ``security_limit``'s write and a *non-shell* descriptor:
-    it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``LocaleUploadCommand`` the content
-    is not a caller-supplied stream but the whole limits-file text the
-    operation just derived from the file's current content, so the field is
-    a plain ``str`` -- hashable and identical across phases -- wrapped in a
-    fresh ``io.BytesIO`` only at transfer time. The copy rides as the login
-    user (transfers are unprivileged, so the request's ``sudo`` does not
-    apply to it), which is why the spool path is world-writable ``/tmp``
-    rather than root-owned ``/etc/security``.
+    The first half of ``security_limit``'s write and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. Like ``LocaleUploadCommand`` the content is not a caller-supplied stream but the
+      whole limits-file text the operation just derived from the file's current content,
+      so the field is a plain ``str`` -- hashable and identical across phases -- wrapped
+      in a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user
+      (transfers are unprivileged, so the request's ``sudo`` does not apply to it), which
+      is why the spool path is world-writable ``/tmp`` rather than root-owned ``/etc/security``.
+
+    Yielded by [`security_limit`][reemote.modules.server.server.security_limit] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the whole transformed limits.conf text
@@ -6899,22 +7491,24 @@ class SecurityLimitUploadCommand(TransferCommand):
 class SecurityLimitInstallCommand(Command):
     """Install the spooled limits.conf ``0644``, then remove the spool file.
 
-    The second half of ``security_limit``'s write and the elevated one: the
-    whole sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix would
-    elevate only the first command of the ``&&`` chain and leave the cleanup
-    running as the login user, whereas ``sudo sh -c '...'`` runs every step
-    elevated, which can always remove the login-user spool file. The
-    sequence ensures the destination directory, copies the spooled content
-    over the limits file, chmods it ``0644`` (the ``LocaleInstallCommand``
-    pattern) and removes the spool. No chown is needed:
-    ``/etc/security/limits.conf`` is root-owned and the whole chain runs
-    under ``sudo``, so a freshly created file is root-owned already and a
-    BusyBox ``cp`` -- which replaces the destination inode rather than
-    truncating it -- also lands it on root (the
-    ``AuthorizedKeysInstallCommand`` account-owned case is where that
-    distinction bites). The mode reset matters:
-    ``pam_limits`` reads the file as every user, so a login-user mode would
-    silently stop the limits applying. All paths are shell-quoted.
+    The second half of ``security_limit``'s write and the elevated one: the whole sequence is
+      wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
+      of the ``&&`` chain and leave the cleanup running as the login user, whereas
+      ``sudo sh -c '...'`` runs every step elevated, which can always remove the login-user spool
+      file. The sequence ensures the destination directory, copies the spooled content
+      over the limits file, chmods it ``0644`` (the ``LocaleInstallCommand`` pattern) and removes the
+      spool. No chown is needed: ``/etc/security/limits.conf`` is root-owned and the whole chain runs under
+      ``sudo``, so a freshly created file is root-owned already and a BusyBox ``cp`` --
+      which replaces the destination inode rather than truncating it -- also lands it on
+      root (the ``AuthorizedKeysInstallCommand`` account-owned case is where that distinction bites). The mode
+      reset matters: ``pam_limits`` reads the file as every user, so a login-user mode would
+      silently stop the limits applying. All paths are shell-quoted.
+
+    Yielded by [`security_limit`][reemote.modules.server.server.security_limit] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where SecurityLimitUploadCommand wrote the content
@@ -6947,26 +7541,28 @@ async def security_limit(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        domain (str): The user, group (``@group``) or wildcard ``*`` the
-            limit applies to.
+        domain (str): The user, group (``@group``) or wildcard ``*`` the limit
+            applies to.
         limit_type (str): ``soft`` or ``hard``.
         item (str): The resource being limited (e.g. ``nofile``, ``memlock``).
-        value (int | str): The limit's value; a number or a symbolic string
-            such as ``unlimited`` (the baseline types it ``int`` but its own
-            fixture passes ``"unlimited"``).
+        value (int | str): The limit's value; a number or a symbolic string such as
+            ``unlimited``.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool-and-install pair carrying the new limits.conf
-            content, or nothing when the file already reads as desired.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool-and-install pair carrying the new limits.conf content, or nothing when
+      the file already reads as desired.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``SecurityLimitUploadCommand``, ``SecurityLimitInstallCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -6992,6 +7588,16 @@ async def security_limit(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`AuthorizedKeysFile`][reemote.modules.server.server.AuthorizedKeysFile].
+        Early-return gates skip yielding when ``new == (current or '')`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``SecurityLimitUploadCommand`` then ``SecurityLimitInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Mirrors the baseline's ``server.security_limit`` for ``domain``,
@@ -7048,7 +7654,11 @@ async def security_limit(
 
 
 def _module_label(modules: tuple[str, ...]) -> str:
-    """The baseline's modprobe noop wording: ``module x`` or ``modules x/y``."""
+    """Run the ``server._module_label`` helper.
+
+    Args:
+        modules (tuple[str, ...]): The ``modules`` parameter.
+    """
     noun = "modules" if len(modules) > 1 else "module"
     return f"{noun} {'/'.join(modules)}"
 
@@ -7057,10 +7667,15 @@ def _module_label(modules: tuple[str, ...]) -> str:
 class ModprobeCommand(Command):
     """One ``modprobe [-f] [-r] -a <modules>`` invocation.
 
-    ``present=False`` renders ``-r`` (unload the named modules) and
-    ``force`` renders ``-f``. Each module name is ``shlex``-quoted
-    (the baseline's ``QuoteString``), so a name carrying shell metacharacters
-    is passed to ``modprobe`` literally rather than executed.
+    ``present=False`` renders ``-r`` (unload the named modules) and ``force`` renders ``-f``.
+      Each module name is ``shlex``-quoted, so a name carrying shell metacharacters is
+      passed to ``modprobe`` literally rather than executed.
+
+    Yielded by [`modprobe`][reemote.modules.server.server.modprobe] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``modules``, ``present``, ``force``.
     """
 
     modules: tuple[str, ...]
@@ -7089,26 +7704,32 @@ async def modprobe(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        module (str | list[str] | tuple[str, ...]): Name of the module to
-            manage; a single string or a list/tuple of names. Prefer tuples
-            when building requests via ``op()``, since ``OperationRequest``
-            kwargs must stay hashable.
-        present (bool, optional): Whether the module(s) should be loaded or
-            not. Defaults to True.
-        force (bool, optional): Whether to force any add/remove modules
-            (``modprobe -f``). Defaults to False.
+        module (str | list[str] | tuple[str, ...]): Name of the module to manage; a
+            single string or a list/tuple of names. Prefer tuples when building requests
+            via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
+        present (bool, optional): Whether the module(s) should be loaded or not.
+            Defaults to True.
+        force (bool, optional): Whether to force any add/remove modules (``modprobe -f``).
+            Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The modprobe command, when modules differ from the request.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    modprobe -f
     ```
 
+    The modprobe command, when modules differ from the request.
+
+    Descriptor types yielded on changes: ``ModprobeCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -7129,6 +7750,13 @@ async def modprobe(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`KernelModules`][reemote.modules.server.server.KernelModules].
+        Descriptors are constructed in code order (``ModprobeCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.modprobe``. Idempotent: the names are compared
@@ -7170,13 +7798,14 @@ async def modprobe(
 class MountCommand(Command):
     """One ``mount``/``umount`` invocation.
 
-    ``mounted=False`` renders ``umount <path>``. ``remount=True`` renders
-    the options-update form ``mount -o remount,<options> <path>``. Otherwise
-    it renders a fresh mount
-    ``mount [-t <fs_type>] [-o <options>] [<device>] <path>``. Every
-    user-supplied string is ``shlex``-quoted: the baseline quotes only some of
-    them, and quoting the rest leaves simple values unchanged while a path
-    or device carrying shell metacharacters reaches ``mount`` literally.
+    ``mounted=False`` renders ``umount <path>``. ``remount=True`` renders the options-update form ``mount -o remount,<options> <path>``.
+      Otherwise it renders a fresh mount ``mount [-t <fs_type>] [-o <options>] [<device>] <path>``.
+
+    Yielded by [`mount`][reemote.modules.server.server.mount] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``mounted``, ``options``, ``device``, ``fs_type``, ``remount``.
     """
 
     path: str
@@ -7220,27 +7849,29 @@ async def mount(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The path of the mounted filesystem.
-        mounted (bool, optional): Whether the filesystem should be mounted.
-            Defaults to True.
-        options (list[str] | tuple[str, ...] | None, optional): The mount
-            options; a list/tuple of option strings (prefer tuples in
-            ``op()`` requests, which must stay hashable). Defaults to None.
-        device (str | None, optional): The device behind the mount.
-            Defaults to None.
+        mounted (bool, optional): Whether the filesystem should be mounted. Defaults
+            to True.
+        options (list[str] | tuple[str, ...] | None, optional): The mount options; a
+            list/tuple of option strings (prefer tuples in ``op()`` requests, which must
+            stay hashable). Defaults to None.
+        device (str | None, optional): The device behind the mount. Defaults to
+            None.
         fs_type (str | None, optional): The filesystem type. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The mount/unmount/remount command, when state or options
-            differ from the request.
+    **Commands yielded:**
 
-    **Raises:**
+    The mount/unmount/remount command, when state or options differ from the request.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``MountCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -7264,6 +7895,13 @@ async def mount(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Mounts`][reemote.modules.server.server.Mounts].
+        Descriptors are constructed in code order (``MountCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.mount``. Idempotent: the ``Mounts`` fact is
@@ -7330,19 +7968,21 @@ async def mount(
 def _fstab_spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool *file* path ``fstab`` uploads to.
 
-    The content is spooled to a fixed ``fstab`` file *inside* a sha1-derived
-    ``/tmp`` directory rather than at the top level of ``/tmp``; the elevated
-    install ``rm -rf``s the whole directory afterwards.
+    The content is spooled to a fixed ``fstab`` file *inside* a sha1-derived ``/tmp``
+      directory rather than at the top level of ``/tmp``; the elevated install ``rm -rf``s
+      the whole directory afterwards.
 
-    Derived from the managed fstab file's sha1 (``_hosts_spool_path`` /
-    ``_keys_spool_path`` pattern), even though most requests edit the one
-    ``/etc/fstab``: the ``path`` option means two requests in one deploy can
-    target different fstab files, and they must not clobber each other's
-    spool. The same ``dest`` always yields the same name in both phases, so
-    the descriptors stay deterministic. The name avoids *collisions*, not a
-    hostile local user: it is predictable, so on a multi-tenant host the
-    ``/tmp`` spool is still a symlink-race exposure (the trade-off every
-    spool-and-install operation here makes).
+    Derived from the managed fstab file's sha1 (``_hosts_spool_path`` / ``_keys_spool_path`` pattern), even
+      though most requests edit the one ``/etc/fstab``: the ``path`` option means two requests
+      in one deploy can target different fstab files, and they must not clobber each
+      other's spool. The same ``dest`` always yields the same name in both phases, so the
+      descriptors stay deterministic. The name avoids *collisions*, not a hostile local
+      user: it is predictable, so on a multi-tenant host the ``/tmp`` spool is still a
+      symlink-race exposure (the trade-off every spool-and-install operation here
+      makes).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-server-fstab-{digest}/fstab"
@@ -7356,22 +7996,25 @@ def _fstab_content(
 ) -> str:
     """The pure fstab rewrite: ensure or drop every line keyed by ``key``.
 
-    The ``_hosts_content`` loop transposed to six-column rows, functional on
-    the controller: a line is an entry when it is active (not a ``#``
-    comment, not blank) and carries at least six whitespace-separated
-    columns, and its key is the ``Fstab`` fact's own rule -- the mount point
-    column, the device column for a ``none`` (swap) mount point. With
-    ``present=True`` every matching line becomes the rendered ``columns``
-    and additional duplicates collapse into that one rewritten line rather
-    than surviving side by side; when no line matches, the rendered line is
-    appended. With
-    ``present=False`` every matching line is dropped. Comments on an
-    *edited* line are not preserved (the ``_hosts_content`` parity); every
-    other line, comment and blank line survives in order and byte-for-byte.
-    Line endings are normalised to ``\\n`` and the result carries one
-    trailing newline unless it is empty, so a removal that empties the file
-    yields ``""``. Idempotent (``f(f(x)) == f(x)``) and side-effect free, so
-    both deploy phases compute the same content from the same fact value.
+    The ``_hosts_content`` loop transposed to six-column rows, functional on the controller: a
+      line is an entry when it is active (not a ``#`` comment, not blank) and carries
+      at least six whitespace-separated columns, and its key is the [`Fstab`][reemote.modules.server.server.Fstab] fact's own
+      rule -- the mount point column, the device column for a ``none`` (swap) mount
+      point. With ``present=True`` every matching line becomes the rendered ``columns`` and
+      additional duplicates collapse into that one rewritten line rather than surviving
+      side by side; when no line matches, the rendered line is appended. With ``present=False``
+      every matching line is dropped. Comments on an *edited* line are not preserved
+      (the ``_hosts_content`` behaviour); every other line, comment and blank line survives in order
+      and byte-for-byte. Line endings are normalised to ``\\n`` and the result carries
+      one trailing newline unless it is empty, so a removal that empties the file yields
+      ``""``. Idempotent (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases compute
+      the same content from the same fact value.
+
+    Args:
+        current (str | None): The ``current`` parameter.
+        key (str): The ``key`` parameter.
+        columns (tuple[str, str, str, str, str, str]): The ``columns`` parameter.
+        present (bool): The ``present`` parameter.
     """
     desired = " ".join(columns)
     new_lines: list[str] = []
@@ -7406,18 +8049,19 @@ def _fstab_content(
 class FstabUploadCommand(TransferCommand):
     """Spool the transformed fstab content to a ``/tmp`` path on the target.
 
-    The first half of ``fstab``'s write and a *non-shell* descriptor: it
-    copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``EtcHostsUploadCommand`` the
-    content is not a caller-supplied stream but the whole fstab-file text
-    the operation just derived from the file's current content, so the
-    field is a plain ``str`` -- hashable and identical across phases --
-    wrapped in a fresh ``io.BytesIO`` only at transfer time. The copy rides
-    as the login user (transfers are unprivileged, so the request's ``sudo``
-    does not apply to it), which is why the spool path is world-writable
-    ``/tmp`` rather than root-owned ``/etc``.
+    The first half of ``fstab``'s write and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. Like ``EtcHostsUploadCommand`` the content is not a caller-supplied stream but the
+      whole fstab-file text the operation just derived from the file's current content,
+      so the field is a plain ``str`` -- hashable and identical across phases -- wrapped
+      in a fresh ``io.BytesIO`` only at transfer time. The copy rides as the login user
+      (transfers are unprivileged, so the request's ``sudo`` does not apply to it), which
+      is why the spool path is world-writable ``/tmp`` rather than root-owned ``/etc``.
+
+    Yielded by [`fstab`][reemote.modules.server.server.fstab] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the whole transformed fstab-file text
@@ -7440,19 +8084,23 @@ class FstabUploadCommand(TransferCommand):
 class FstabInstallCommand(Command):
     """Install the spooled fstab file ``0644``, then remove the spool.
 
-    The second half of ``fstab``'s write and the elevated one: the whole
-    sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate
-    only the first command of the ``&&`` chain and leave the cleanup running
-    as the login user, whereas ``sudo sh -c '...'`` runs every step elevated,
-    which can always remove the login-user spool file. The sequence ensures
-    the destination directory, copies the spooled content over the fstab
-    file, chmods it ``0644`` (the ``EtcHostsInstallCommand`` pattern) and
-    removes the spool directory. No chown is needed: ``/etc/fstab`` is
-    root-owned and the whole chain runs under ``sudo``, so a freshly created
-    file is root-owned already and a BusyBox ``cp`` -- which replaces the
-    destination inode rather than truncating it -- also lands it on root (the
-    ``AuthorizedKeysInstallCommand`` account-owned case is where that
-    distinction bites). All paths are shell-quoted.
+    The second half of ``fstab``'s write and the elevated one: the whole sequence is
+      wrapped in ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command
+      of the ``&&`` chain and leave the cleanup running as the login user, whereas
+      ``sudo sh -c '...'`` runs every step elevated, which can always remove the login-user spool
+      file. The sequence ensures the destination directory, copies the spooled content
+      over the fstab file, chmods it ``0644`` (the ``EtcHostsInstallCommand`` pattern) and removes the spool
+      directory. No chown is needed: ``/etc/fstab`` is root-owned and the whole chain runs
+      under ``sudo``, so a freshly created file is root-owned already and a BusyBox
+      ``cp`` -- which replaces the destination inode rather than truncating it -- also
+      lands it on root (the ``AuthorizedKeysInstallCommand`` account-owned case is where that distinction
+      bites). All paths are shell-quoted.
+
+    Yielded by [`fstab`][reemote.modules.server.server.fstab] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``.
     """
 
     spool: str  # where FstabUploadCommand wrote the content
@@ -7485,52 +8133,51 @@ async def fstab(
     path: str = "/etc/fstab",
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Add, update or remove an entry in ``/etc/fstab``, Ansible ``mount`` parity.
+    """Add, update or remove an entry in ``/etc/fstab``, matching Ansible's ``mount``.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        device (str | None, optional): The device (or ``UUID=``/``LABEL=``
-            spelling) in the entry's first column. Required when
-            ``present=True``; for ``present=False`` it is the removal key
-            when no ``mountpoint`` is given (the ``name: none`` swap form).
-            Defaults to None.
-        mountpoint (str | None, optional): The mount point in the entry's
-            second column -- ``none`` for a swap entry, where the entry is
-            keyed by ``device`` exactly like Ansible's ``mount`` module with
-            ``name: none``. Required when ``present=True``; for
-            ``present=False`` it is the removal key. Defaults to None.
-        fs_type (str | None, optional): The filesystem type (``swap`` for a
-            swap entry). Required when ``present=True``; on an update,
-            ``None`` keeps the entry's current value. Defaults to None.
-        options (list[str] | tuple[str, ...] | str | None, optional): The
-            option columns; a comma-separated string or a list/tuple of
-            option strings (prefer tuples when building requests via
-            ``op()``, which must stay hashable). On an update ``None``
-            keeps the entry's current options; on an append it defaults to
-            ``("defaults",)``, the fstab(5) spelling. Defaults to None.
-        dump (int | None, optional): The dump column. On an update ``None``
-            keeps the current value; on an append it defaults to ``0``.
-            Defaults to None.
-        passno (int | None, optional): The fsck passno column. On an update
-            ``None`` keeps the current value; on an append it defaults to
-            ``0``. Defaults to None.
-        present (bool, optional): Whether the entry should be present or
-            absent. Defaults to True.
-        path (str, optional): Path to the fstab file. Defaults to
-            ``/etc/fstab``.
+        device (str | None, optional): The device (or ``UUID=``/``LABEL=`` spelling) in
+            the entry's first column. Required when ``present=True``; for ``present=False`` it is the
+            removal key when no ``mountpoint`` is given (the ``name: none`` swap form). Defaults to
+            None.
+        mountpoint (str | None, optional): The mount point in the entry's second
+            column -- ``none`` for a swap entry, where the entry is keyed by ``device``
+            exactly like Ansible's ``mount`` module with ``name: none``. Required when ``present=True``;
+            for ``present=False`` it is the removal key. Defaults to None.
+        fs_type (str | None, optional): The filesystem type (``swap`` for a swap
+            entry). Required when ``present=True``; on an update, ``None`` keeps the entry's
+            current value. Defaults to None.
+        options (list[str] | tuple[str, ...] | str | None, optional): The option
+            columns; a comma-separated string or a list/tuple of option strings (prefer
+            tuples when building requests via ``op()``, which must stay hashable). On an
+            update ``None`` keeps the entry's current options; on an append it defaults
+            to ``("defaults",)``, the fstab(5) spelling. Defaults to None.
+        dump (int | None, optional): The dump column. On an update ``None`` keeps the
+            current value; on an append it defaults to ``0``. Defaults to None.
+        passno (int | None, optional): The fsck passno column. On an update ``None``
+            keeps the current value; on an append it defaults to ``0``. Defaults to
+            None.
+        present (bool, optional): Whether the entry should be present or absent.
+            Defaults to True.
+        path (str, optional): Path to the fstab file. Defaults to '/etc/fstab'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool-and-install pair carrying the new fstab-file
-            content, when the entry differs from the request.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool-and-install pair carrying the new fstab-file content, when the entry
+      differs from the request.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``FstabUploadCommand``, ``FstabInstallCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -7556,6 +8203,16 @@ async def fstab(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Fstab`][reemote.modules.server.server.Fstab], [`AuthorizedKeysFile`][reemote.modules.server.server.AuthorizedKeysFile].
+        Early-return gates skip yielding when ``new == (current or '')`` or ``current_entry is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``FstabUploadCommand`` then ``FstabInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Original reemote operation giving Ansible's ``mount`` module its
@@ -7713,9 +8370,15 @@ async def fstab(
 class SetTimezoneCommand(Command):
     """One ``timedatectl set-timezone <timezone>`` invocation.
 
-    The systemd form, which also persists the zone across reboots. The
-    timezone is ``shlex``-quoted (the baseline's ``QuoteString``), so a name
-    carrying shell metacharacters is set literally rather than executed.
+    The systemd form, which also persists the zone across reboots. The timezone is
+      ``shlex``-quoted, so a name carrying shell metacharacters is set literally rather
+      than executed.
+
+    Yielded by [`timezone`][reemote.modules.server.server.timezone] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``timezone``.
     """
 
     timezone: str
@@ -7733,20 +8396,23 @@ async def timezone(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        timezone (str): The timezone to set (e.g. ``Europe/Amsterdam``,
-            ``UTC``).
+        timezone (str): The timezone to set (e.g. ``Europe/Amsterdam``, ``UTC``).
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The timezone-setting command, when the zone differs.
+    **Commands yielded:**
 
-    **Raises:**
+    The timezone-setting command, when the zone differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
-    ```
+    Descriptor types yielded on changes: ``SetTimezoneCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -7758,6 +8424,17 @@ async def timezone(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Timezone`][reemote.modules.server.server.Timezone], [`Which`][reemote.modules.server.server.Which].
+        Early-return gates skip yielding when ``current == timezone`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``timezone is set``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SetTimezoneCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.timezone``, systemd only. Idempotent: the
@@ -7793,11 +8470,18 @@ async def timezone(
 
 
 def is_active(state: str | None) -> bool:
-    """The ``server.wait_service`` predicate: the unit's state is ``active``.
+    """The [`server.wait_service`][reemote.modules.server.server.wait_service] predicate: the unit's state is ``active``.
 
-    A module-level function, not a lambda: the deploy generator is re-invoked
-    per phase, and the predicate ends up in the yielded descriptor, so it
-    must be the same object every time.
+    A module-level function, not a lambda: the deploy generator is re-invoked per
+      phase, and the predicate ends up in the yielded descriptor, so it must be the same
+      object every time.
+
+    Args:
+        state (str | None): The ``state`` parameter.
+
+    Note: Implementation details
+        Return annotation is ``bool``; implementation helpers run directly without an
+          async operation context.
     """
     return state == "active"
 
@@ -7805,16 +8489,22 @@ def is_active(state: str | None) -> bool:
 def is_inactive(state: str | None) -> bool:
     """The ``server.wait_service(state="inactive")`` predicate: the unit is down.
 
-    ``"inactive"`` and ``None`` both satisfy it: an unknown unit reads
-    ``inactive`` on a systemd host and comes back ``None`` from a test seam
-    that never seeded it, and in both cases the unit is not running, which is
-    all a stop wait asks. ``"active"``, ``"activating"``, ``"deactivating"``
-    and ``"failed"`` do not: a unit mid-transition has not reached the state
-    the stop job ends in, so the wait keeps polling.
+    ``"inactive"`` and ``None`` both satisfy it: an unknown unit reads ``inactive`` on a systemd
+      host and comes back ``None`` from a test seam that never seeded it, and in both
+      cases the unit is not running, which is all a stop wait asks. ``"active"``, ``"activating"``,
+      ``"deactivating"`` and ``"failed"`` do not: a unit mid-transition has not reached the state the
+      stop job ends in, so the wait keeps polling.
 
-    A module-level function, not a lambda: the deploy generator is re-invoked
-    per phase, and the predicate ends up in the yielded descriptor, so it
-    must be the same object every time.
+    A module-level function, not a lambda: the deploy generator is re-invoked per
+      phase, and the predicate ends up in the yielded descriptor, so it must be the same
+      object every time.
+
+    Args:
+        state (str | None): The ``state`` parameter.
+
+    Note: Implementation details
+        Return annotation is ``bool``; implementation helpers run directly without an
+          async operation context.
     """
     return state is None or state == "inactive"
 
@@ -7823,32 +8513,43 @@ def is_down(state: str | None) -> bool:
     """The ``server.wait_service(state="down")`` predicate: the unit is not running.
 
     The relaxed stop direction: both terminal non-running states satisfy it --
-    ``"inactive"``, ``"failed"`` and ``None`` (an unknown unit reads ``inactive``
-    on a systemd host and comes back ``None`` from a test seam that never seeded
-    it). A stop systemd books as a failure is still a stop: the packaged
-    logstash unit declares no ``SuccessExitStatus`` for logstash's SIGTERM exit
-    143, so a clean shutdown lands in ``"failed"`` and the strict
-    ``is_inactive`` would keep polling that terminal state until the timeout.
-    ``"active"``, ``"activating"`` and ``"deactivating"`` do not satisfy it --
-    a unit mid-transition has not stopped.
+      ``"inactive"``, ``"failed"`` and ``None`` (an unknown unit reads ``inactive`` on a systemd host and
+      comes back ``None`` from a test seam that never seeded it). A stop systemd books as
+      a failure is still a stop: the packaged logstash unit declares no ``SuccessExitStatus`` for
+      logstash's SIGTERM exit 143, so a clean shutdown lands in ``"failed"`` and the strict
+      ``is_inactive`` would keep polling that terminal state until the timeout. ``"active"``, ``"activating"``
+      and ``"deactivating"`` do not satisfy it -- a unit mid-transition has not stopped.
 
-    A module-level function, not a lambda: the deploy generator is re-invoked
-    per phase, and the predicate ends up in the yielded descriptor, so it
-    must be the same object every time.
+    A module-level function, not a lambda: the deploy generator is re-invoked per
+      phase, and the predicate ends up in the yielded descriptor, so it must be the same
+      object every time.
+
+    Args:
+        state (str | None): The ``state`` parameter.
+
+    Note: Implementation details
+        Return annotation is ``bool``; implementation helpers run directly without an
+          async operation context.
     """
     return state is None or state in ("inactive", "failed")
 
 
 def is_listening(info: PortInfo) -> bool:
-    """The ``server.wait`` predicate: the port has a listening socket.
+    """The [`server.wait`][reemote.modules.server.server.wait] predicate: the port has a listening socket.
 
-    Reads only the ``listening`` flag, never the owner pair -- an
-    unprivileged poll sees a socket without its process, and the wait is
-    about the port, not about who owns it.
+    Reads only the ``listening`` flag, never the owner pair -- an unprivileged poll sees a
+      socket without its process, and the wait is about the port, not about who owns it.
 
-    A module-level function, not a lambda: the deploy generator is re-invoked
-    per phase, and the predicate ends up in the yielded descriptor, so it
-    must be the same object every time.
+    A module-level function, not a lambda: the deploy generator is re-invoked per
+      phase, and the predicate ends up in the yielded descriptor, so it must be the same
+      object every time.
+
+    Args:
+        info (PortInfo): The ``info`` parameter.
+
+    Note: Implementation details
+        Return annotation is ``bool``; implementation helpers run directly without an
+          async operation context.
     """
     return info["listening"]
 
@@ -7856,13 +8557,20 @@ def is_listening(info: PortInfo) -> bool:
 def is_reachable(info: TcpEndpointInfo) -> bool:
     """The ``server.wait(host=...)`` predicate: the TCP connect succeeded.
 
-    Reads only the ``reachable`` flag -- a refused, timed-out or unresolvable
-    endpoint all answer the same way, and the wait is about reaching it, not
-    about why it cannot be reached.
+    Reads only the ``reachable`` flag -- a refused, timed-out or unresolvable endpoint all
+      answer the same way, and the wait is about reaching it, not about why it cannot be
+      reached.
 
-    A module-level function, not a lambda: the deploy generator is re-invoked
-    per phase, and the predicate ends up in the yielded descriptor, so it
-    must be the same object every time.
+    A module-level function, not a lambda: the deploy generator is re-invoked per
+      phase, and the predicate ends up in the yielded descriptor, so it must be the same
+      object every time.
+
+    Args:
+        info (TcpEndpointInfo): The ``info`` parameter.
+
+    Note: Implementation details
+        Return annotation is ``bool``; implementation helpers run directly without an
+          async operation context.
     """
     return info["reachable"]
 
@@ -7871,21 +8579,21 @@ def is_reachable(info: TcpEndpointInfo) -> bool:
 class EndpointReady:
     """The HTTP readiness predicate: the endpoint answered as requested.
 
-    A module-level *class*, instantiated with the accepted status codes and the
-    body markers to match, so it stays hashable and value-equal across the two
-    deploy phases -- like :func:`is_active` and :func:`is_listening` it must be
-    the same object each phase, and a frozen dataclass compares by value where
-    a freshly built lambda would not. Ready means:
+    A module-level *class*, instantiated with the accepted status codes and the body
+      markers to match, so it stays hashable and value-equal across the two deploy
+      phases -- like [``is_active``][reemote.modules.server.server.is_active] and [``is_listening``][reemote.modules.server.server.is_listening] it must be the same object each phase, and a
+      frozen dataclass compares by value where a freshly built lambda would not. Ready
+      means:
 
-    * ``status`` is one of ``statuses`` (a refused/unreachable endpoint reports
-      ``None`` and so is never ready), and
+    * ``status`` is one of ``statuses`` (a refused/unreachable endpoint reports ``None`` and so
+      is never ready), and
+
     * every ``contains`` substring is present in the body, and
+
     * no ``absent`` substring is present in the body.
 
-    The ``geerlingguy.jenkins`` ``uri`` + ``until`` task is
-    ``EndpointReady(statuses=(200, 403), absent="Please wait while")``: the
-    port answers with 200 or 403 once Jenkins is up, but keeps serving
-    "Please wait while" while it upgrades.
+    The ``geerlingguy.jenkins`` ``uri`` + ``until`` task is ``EndpointReady(statuses=(200, 403), absent="Please wait while")``: the port answers with 200 or 403
+      once Jenkins is up, but keeps serving "Please wait while" while it upgrades.
     """
 
     #: Status codes that count as ready. Defaults to a plain success.
@@ -7912,16 +8620,19 @@ class EndpointReady:
 class WaitForFactCommand(WaitCommand):
     """Poll a fact until ``predicate(value)`` holds, or time out.
 
-    The generic wait descriptor: ``fact_cls`` is any fact class (one with an
-    ``async def process(host, ...)`` classmethod), ``args``/``kwargs`` are
-    forwarded to it, and ``predicate`` decides when the gathered value counts
-    as "condition met". Every field must be hashable and stable across phases
-    -- pass module-level fact classes and predicates (never a lambda built
-    inside a generator) and ``kwargs`` as a sorted tuple of items -- because
-    the descriptor is compared by value in plans.
+    The generic wait descriptor: ``fact_cls`` is any fact class (one with an ``async def process(host, ...)``
+      classmethod), ``args``/``kwargs`` are forwarded to it, and ``predicate`` decides when the
+      gathered value counts as "condition met". Every field must be hashable and stable
+      across phases -- pass module-level fact classes and predicates (never a lambda
+      built inside a generator) and ``kwargs`` as a sorted tuple of items -- because the
+      descriptor is compared by value in plans.
 
-    Its loggable form is the ``__str__`` rendering ``command_shell`` falls
-    back to; there is no ``shell()``.
+    Its loggable form is the ``__str__`` rendering ``command_shell`` falls back to; there is no
+      ``shell()``.
+
+    Yielded by [`wait`][reemote.modules.server.server.wait] when a change is planned.
+
+    Dataclass fields: ``fact_cls``, ``args``, ``kwargs``, ``predicate``, ``timeout``, ``interval``.
     """
 
     fact_cls: type
@@ -7946,13 +8657,11 @@ class WaitForFactCommand(WaitCommand):
     async def wait(self, host: Host) -> str:
         """Poll ``fact_cls`` on ``host`` until the predicate holds.
 
-        The fact is read through ``load_fact`` (which calls
-        ``fact_cls.process`` directly), never through the per-step
-        ``FactCache``: the cache would pin the first value and
-        the loop would never observe a change. The deadline is checked
-        *after* each poll, so a zero timeout still polls once (an
-        already-met condition always succeeds) and ``asyncio.sleep`` only
-        runs between attempts.
+        The fact is read through ``load_fact`` (which calls ``fact_cls.process`` directly), never through the
+          per-step ``FactCache``: the cache would pin the first value and the loop would never
+          observe a change. The deadline is checked *after* each poll, so a zero timeout
+          still polls once (an already-met condition always succeeds) and ``asyncio.sleep`` only runs
+          between attempts.
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.timeout
@@ -7985,30 +8694,29 @@ async def wait(
     Args:
         ctx (OpContext): Execution context for the operation.
         port (int): Number of the port to wait for.
-        protocol (Literal["tcp", "udp"], optional): Protocol family whose
-            sockets count as listening. Defaults to "tcp". Must stay "tcp"
-            when ``host`` names a remote endpoint, which is probed with a TCP
-            connect.
-        host (str | None, optional): Address to reach instead of the target's
-            own socket table -- Ansible's ``wait_for`` ``host`` (a LAN address,
-            a hostname or a peer node). Omitted or ``"localhost"`` polls the
-            local ``Port`` fact; anything else polls ``TcpEndpoint``, which
-            TCP-connects from the target to ``host:port``. Defaults to None.
-        timeout (float, optional): Seconds to keep polling before raising
-            ``WaitTimeoutError``. Defaults to 300.0.
+        protocol (Literal['tcp', 'udp'], optional): Protocol family whose sockets
+            count as listening. Defaults to 'tcp'.
+        host (str | None, optional): Address to reach instead of the target's own
+            socket table -- Ansible's ``wait_for`` ``host`` (a LAN address, a hostname or a
+            peer node). Omitted or ``"localhost"`` polls the local [`Port`][reemote.modules.server.server.Port] fact; anything else
+            polls [`TcpEndpoint`][reemote.modules.server.server.TcpEndpoint], which TCP-connects from the target to ``host:port``. Defaults to
+            None.
+        timeout (float, optional): Seconds to keep polling before raising ``WaitTimeoutError``.
+            Defaults to 300.0.
         interval (float, optional): Seconds between polls. Defaults to 1.0.
-        **kwargs (Any): Additional keyword arguments.
+        **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The wait command, always (a wait is not idempotent).
+    **Commands yielded:**
 
-    **Raises:**
+    The wait command, always (a wait is not idempotent).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError, WaitTimeoutError
-    ```
+    Descriptor types yielded on changes: ``WaitForFactCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -8037,6 +8745,14 @@ async def wait(
             timeout=300,
         )
         ```
+
+    Note: Implementation details
+        Early-return gates skip yielding when ``host is None or host == 'localhost'`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``WaitForFactCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``server.wait`` for ``port``, the only option upstream
@@ -8110,27 +8826,26 @@ async def wait_service(
     Args:
         ctx (OpContext): Execution context for the operation.
         service (str): Name of the unit (``httpd`` or ``httpd.service``).
-        timeout (float, optional): Seconds to keep polling before raising
-            ``WaitTimeoutError``. Defaults to 300.0.
+        timeout (float, optional): Seconds to keep polling before raising ``WaitTimeoutError``.
+            Defaults to 300.0.
         interval (float, optional): Seconds between polls. Defaults to 5.0.
-        state (Literal["active", "inactive", "down"], optional): The
-            ``ActiveState`` to wait for. ``"inactive"`` is the strict stop
-            direction and ``"down"`` the relaxed one -- it also accepts the
-            ``failed`` a unit books when its stop exit status is not a declared
-            success -- and both pair with
-            ``systemd.service(running=False, no_block=True)``; any other value
-            is rejected at plan time. Defaults to "active".
+        state (Literal['active', 'inactive', 'down'], optional): The ``ActiveState`` to wait
+            for. ``"inactive"`` is the strict stop direction and ``"down"`` the relaxed one -- it
+            also accepts the ``failed`` a unit books when its stop exit status is not a
+            declared success -- and both pair with ``systemd.service(running=False, no_block=True)``; any other value is rejected
+            at plan time. Defaults to 'active'.
 
-    Yields:
-        Command: The wait command, always (a wait is not idempotent).
+    **Commands yielded:**
 
-    **Raises:**
+    The wait command, always (a wait is not idempotent).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError, WaitTimeoutError
-    ```
+    Descriptor types yielded on changes: ``WaitForFactCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
     Examples:
+
         ```python
         from reemote import op, server, systemd
 
@@ -8163,6 +8878,12 @@ async def wait_service(
             interval=2.0,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``WaitForFactCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Reads no facts and always yields: like the baseline's ``server.wait``, a wait
@@ -8218,31 +8939,28 @@ async def wait_url(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        url (str): The ``http``/``https`` endpoint to poll; a bad scheme or
-            type is rejected at plan time.
+        url (str): The ``http``/``https`` endpoint to poll; a bad scheme or type is
+            rejected at plan time.
         status (tuple[int, ...], optional): Status codes that count as ready.
-            ``geerlingguy.jenkins`` accepts ``(200, 403)``. Defaults to
-            ``(200,)``. Pass a tuple, never a list (the request must hash).
-        contains (str, optional): A substring that must be present in the body
-            for the endpoint to count as ready. Defaults to ``None`` (unchecked).
-        absent (str, optional): A substring that must be gone from the body for
-            the endpoint to count as ready -- Jenkins' ``"Please wait while"``
-            upgrade page. Defaults to ``None`` (unchecked).
-        timeout (float, optional): Seconds to keep polling before raising
-            ``WaitTimeoutError``. Defaults to 300.0.
+            ``geerlingguy.jenkins`` accepts ``(200, 403)``. Defaults to (200,).
+        contains (str | None, optional): A substring that must be present in the
+            body for the endpoint to count as ready. Defaults to None.
+        absent (str | None, optional): A substring that must be gone from the body
+            for the endpoint to count as ready -- Jenkins' ``"Please wait while"`` upgrade page.
+            Defaults to None.
+        timeout (float, optional): Seconds to keep polling before raising ``WaitTimeoutError``.
+            Defaults to 300.0.
         interval (float, optional): Seconds between polls. Defaults to 5.0.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The wait command, always (a wait is not idempotent).
+    **Commands yielded:**
 
-    **Raises:**
+    The wait command, always (a wait is not idempotent).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError, WaitTimeoutError
-    ```
+    Descriptor types yielded on changes: ``WaitForFactCommand``.
 
     Examples:
+
         ```python
         from reemote import op, server
 
@@ -8263,6 +8981,12 @@ async def wait_url(
             absent="Please wait while",
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``WaitForFactCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
 

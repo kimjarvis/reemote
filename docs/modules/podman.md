@@ -10,30 +10,24 @@ networks, with build, prune, compose and exec helpers. It does not install
     options:
       show_root_heading: false
       members:
-        - PodmanSystemInfo
-        - PodmanPs
         - PodmanContainerInspect
-        - PodmanImages
         - PodmanImageInspect
-        - PodmanVolumes
-        - PodmanPods
-        - PodmanQuadlets
+        - PodmanImages
         - PodmanNetworks
-
-## Operations
-
-::: reemote.modules.podman.podman
-    options:
-      show_root_heading: false
-      members:
-        - container
-        - image
+        - PodmanPods
+        - PodmanPs
+        - PodmanQuadlets
+        - PodmanSystemInfo
+        - PodmanVolumes
         - build
-        - volume
+        - compose
+        - container
+        - container_exec
+        - image
         - network
         - prune
-        - compose
-        - container_exec
+        - volume
+
 
 <!---
 

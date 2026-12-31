@@ -23,14 +23,14 @@ when a boot change must take effect.
         - Modules
         - PermissiveDomains
         - SEBoolean
+        - SeContext
+        - SelinuxConfigFile
         - SELogin
+        - SeLogin
         - SEPort
         - SEPorts
         - SEUser
-        - SeContext
-        - SeLogin
         - SeUser
-        - SelinuxConfigFile
         - autorelabel
         - boolean
         - config
@@ -43,6 +43,7 @@ when a boot change must take effect.
         - permissive_domain
         - port
         - restorecon
+
 
 
 

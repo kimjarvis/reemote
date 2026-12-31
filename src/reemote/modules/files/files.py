@@ -3,33 +3,25 @@
 
 # """The ``files`` module: facts and operations in one source.
 #
-# Fact side (design doc section 5): ``FileLink`` (the cheap ``readlink``
-# probe for the current target of a symlink), ``FileExists``
-# (the fact read by ``files.file`` to learn whether a regular file exists),
-# ``RemoteFileSha1`` (the remote digest ``files.put`` and ``files.get``
-# compare against a locally computed sha1 to decide whether a transfer is
-# needed), ``FileContents`` (the
-# raw text of a remote file, or None when absent, that ``files.edit`` reads to
-# transform it), ``FileFlags`` (the list of ext2-family attribute letters
-# ``lsattr -d`` reports for a path, the read behind ``files.flags``), and
-# ``File`` (the baseline's stat-level metadata for a regular
-# file -- owner, group, mode, timestamps, size -- False for a non-file path,
-# None when absent) with its ``Directory``, ``Link`` and ``Socket`` siblings
-# (the same metadata for a directory, symlink or socket, False for a
-# wrong-typed path; ``Link``'s dict additionally carries the ``link_target``,
-# and is the fact ``files.link`` compares against) and ``SameFile`` (whether
-# two paths name one and the same inode, the hard-link half of ``files.link``'s
-# idempotence). The enumeration side is ``FindFiles``/``FindDirectories``/
-# ``FindLinks`` (the baseline's find family -- the paths under a start path, the
-# read that discovers names the deploy author does not know), ``FindInFile``
-# (grep's matching lines, [] for no match vs None for absent), and the
-# originals ``FindInFiles`` (a recursive ``grep -rlE`` returning the paths of
-# the files whose content matches), ``FindFilesInfo`` (find -printf metadata
-# per hit) and ``DirectoryEntries`` (a shallow name/type listing). The digest
-# side adds
-# ``Sha256File``/``Sha384File``/``Md5File`` beside ``RemoteFileSha1``. Like
-# every fact they are phase-unaware: each ``process`` coroutine just gathers
-# the raw value.
+# Fact side (design doc section 5): ``FileLink`` (the cheap ``readlink`` probe for the
+# current target of a symlink), ``FileExists`` (the fact read by ``files.file`` to learn
+# whether a regular file exists), ``RemoteFileSha1`` (the remote digest ``files.put``
+# and ``files.get`` compare against a locally computed sha1 to decide whether a transfer
+# is needed), ``FileContents`` (the raw text of a remote file, or None when absent, that
+# ``files.edit`` reads to transform it), ``FileFlags`` (the list of ext2-family
+# attribute letters ``lsattr -d`` reports for a path, the read behind ``files.flags``),
+# and ``File`` with its ``Directory``, ``Link`` and ``Socket`` siblings (the same
+# metadata for a directory, symlink or socket, False for a wrong-typed path; ``Link``'s
+# dict additionally carries the ``link_target``, and is the fact ``files.link`` compares
+# against) and ``SameFile`` (whether two paths name one and the same inode, the
+# hard-link half of ``files.link``'s idempotence). The enumeration side is
+# ``FindFiles``/``FindDirectories``/ ``FindLinks``, ``FindInFile`` (grep's matching
+# lines, [] for no match vs None for absent), and the originals ``FindInFiles`` (a
+# recursive ``grep -rlE`` returning the paths of the files whose content matches),
+# ``FindFilesInfo`` (find -printf metadata per hit) and ``DirectoryEntries`` (a shallow
+# name/type listing). The digest side adds ``Sha256File``/``Sha384File``/``Md5File``
+# beside ``RemoteFileSha1``. Like every fact they are phase-unaware: each ``process``
+# coroutine just gathers the raw value.
 #
 # Operation side (design doc section 6): ``files.link``, ``files.file``,
 # ``files.put``, ``files.get``, ``files.edit``, ``files.install``,
@@ -78,7 +70,9 @@ from ..server.server import Date, Which
 
 
 class _HiddenPath:
-    """Sentinel type: absence an unprivileged probe has no right to report."""
+    """Sentinel type: absence an unprivileged probe has no right to report.
+
+    """
 
 
 #: The single sentinel instance the two-tier facts' first-tier reads return when
@@ -98,11 +92,13 @@ _PATH_HIDDEN = "#reemote-path-hidden"
 def _ancestor_dirs(path: str) -> list[str]:
     """The path's directories, nearest first: ``/a/b/c`` -> ``["/a/b", "/a", "/"]``.
 
-    ``posixpath``, not ``os.path``: the remote is always *nix while the
-    controller might be Windows (the operations' own reasoning). The walk stops
-    at the filesystem root and at the two non-slash anchors a caller-supplied
-    path can carry (``~``, ``.``), so a bare relative name contributes no
-    directory to ask about at all.
+    ``posixpath``, not ``os.path``: the remote is always *nix while the controller might be
+      Windows (the operations' own reasoning). The walk stops at the filesystem root and
+      at the two non-slash anchors a caller-supplied path can carry (``~``, ``.``),
+      so a bare relative name contributes no directory to ask about at all.
+
+    Args:
+        path (str): The ``path`` parameter.
     """
     dirs: list[str] = []
     directory = posixpath.dirname(path)
@@ -117,9 +113,12 @@ def _ancestor_dirs(path: str) -> list[str]:
 def _quote_ancestor(directory: str) -> str:
     """Quote one ancestor for the probe, leaving a leading ``~`` for the shell.
 
-    The ``File`` family's tilde rule: ``~`` and a ``~/`` prefix stay unquoted so
-    the shell expands them into the login user's home, while a later segment is
-    quoted normally.
+    The [`File`][reemote.modules.files.files.File] family's tilde rule: ``~`` and a ``~/`` prefix stay unquoted so the
+      shell expands them into the login user's home, while a later segment is quoted
+      normally.
+
+    Args:
+        directory (str): The ``directory`` parameter.
     """
     if directory == "~":
         return "~"
@@ -132,13 +131,16 @@ def _hidden_parent_command(path: str) -> str:
     """Shell printing ``_PATH_HIDDEN`` when a directory above ``path`` hides it.
 
     The ancestors are chained ``if``/``elif``, so the search stops at the first
-    directory the login user can ``test -e``: reaching *it* needed only its own
-    parent's traversal, and a traversable one makes everything below it
-    nameable, so a deeper miss is genuine rather than hidden. Only that nearest
-    existing directory's ``-x`` is consulted -- on a directory the execute bit
-    *is* the search permission. The probe is never elevated (the question is
-    what the login user can see), so it needs no ``sh -c`` wrapper, and each
-    branch ends in a successful ``[ -x ]``/``printf``, so it exits zero.
+      directory the login user can ``test -e``: reaching *it* needed only its own parent's
+      traversal, and a traversable one makes everything below it nameable, so a deeper
+      miss is genuine rather than hidden. Only that nearest existing directory's ``-x``
+      is consulted -- on a directory the execute bit *is* the search permission. The
+      probe is never elevated (the question is what the login user can see), so it needs
+      no ``sh -c`` wrapper, and each branch ends in a successful ``[ -x ]``/``printf``, so it
+      exits zero.
+
+    Args:
+        path (str): The ``path`` parameter.
     """
     dirs = _ancestor_dirs(path)
     if not dirs:
@@ -159,8 +161,12 @@ def _hidden_parent_command(path: str) -> str:
 async def _path_hidden_from_login(host: Host, path: str) -> bool:
     """Whether the login user's probe cannot see an entry at ``path`` at all.
 
-    The gate in front of every elevated re-probe: an absent answer is only
-    trusted when the login user was actually in a position to observe it.
+    The gate in front of every elevated re-probe: an absent answer is only trusted
+      when the login user was actually in a position to observe it.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        path (str): The ``path`` parameter.
     """
     visible = getattr(host, "login_path_visible", None)
     if visible is not None:
@@ -175,6 +181,8 @@ async def _path_hidden_from_login(host: Host, path: str) -> bool:
 class FileLink:
     """The target of a symlink, or None if the link does not exist.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(FileLink, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -183,16 +191,15 @@ class FileLink:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
-
+    Note: Implementation details
+        Transport uses ``run_shell`` transport.
     """
 
     @classmethod
@@ -212,11 +219,12 @@ class FileLink:
 class FileExists:
     """Whether a regular file exists at the path.
 
-    A path the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with the host's own escalation tool, so
-    a hidden file is never reported as missing; the run-as user and any
-    password come from the inventory ``privilege`` data, never from an
-    operation.
+    A path the login user cannot see -- because a directory above it denies traversal
+      -- is re-probed elevated with the host's own escalation tool, so a hidden file is
+      never reported as missing; the run-as user and any password come from the
+      inventory ``privilege`` data, never from an operation.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(FileExists, <path>)``).
 
     **Commands:**
 
@@ -225,21 +233,24 @@ class FileExists:
     if [ -e <dir> ]; then [ -x <dir> ] || printf "#reemote-path-hidden\\n"; elif [ -e <parent> ]; then [ -x <parent> ] || printf "#reemote-path-hidden\\n"; fi
     ```
 
-    The second command runs only when the first stayed silent, and walks the
-    path's directories outward to the nearest existing one.
-
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Like the [`File`][reemote.modules.files.files.File] family (and for the same reason,), a silent probe is re-asked
+          elevated when a directory above the path denies the login user traversal --
+          ``test -e`` reports that ``EACCES`` as "no such file", which would otherwise re-fire
+          every gated create. The probe is never elevated, so it needs no ``sh -c``
+          wrapper; the elevated ``test -e`` does, and masks its own exit status (``|| true``,
+          the hash family's idiom) because ``run_shell_privileged`` raises on a non-zero.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``files.FileExists``: the bare ``test -e`` probe,
@@ -254,7 +265,9 @@ class FileExists:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing ``yes`` only if ``path`` is visible to the caller."""
+        """Shell printing ``yes`` only if ``path`` is visible to the caller.
+
+        """
         return f"test -e {shlex.quote(path)} && echo yes"
 
     @classmethod
@@ -309,14 +322,16 @@ class FileExists:
 def read_source_bytes(src: IO[Any]) -> bytes:
     """Read an IO-like source from position 0 and normalize it to bytes.
 
-    The single reading rule for ``files.put`` sources, shared by the local
-    hash computation and the transport's temp-file materialization so both
-    always see identical content: the stream is rewound first (an operation
-    may be materialized more than once -- prepare, then apply -- and each read
-    must start from the beginning), and a text stream's ``str`` payload is
-    encoded as UTF-8. The source must therefore be seekable; a missing local
-    file is impossible by construction (there is no path), and a non-seekable
-    stream fails fast with the IO error ``seek`` raises.
+    The single reading rule for [`files.put`][reemote.modules.files.files.put] sources, shared by the local hash computation
+      and the transport's temp-file materialization so both always see identical
+      content: the stream is rewound first (an operation may be materialized more than
+      once -- prepare, then apply -- and each read must start from the beginning), and a
+      text stream's ``str`` payload is encoded as UTF-8. The source must therefore be
+      seekable; a missing local file is impossible by construction (there is no path),
+      and a non-seekable stream fails fast with the IO error ``seek`` raises.
+
+    Args:
+        src (IO[Any]): The ``src`` parameter.
     """
     src.seek(0)
     data = src.read()
@@ -324,22 +339,29 @@ def read_source_bytes(src: IO[Any]) -> bytes:
 
 
 def _sha1_of_source(src: IO[Any]) -> str:
-    """The sha1 hex digest of an IO-like source (blocking; run in a thread)."""
+    """The sha1 hex digest of an IO-like source (blocking; run in a thread).
+
+    Args:
+        src (IO[Any]): The ``src`` parameter.
+    """
     return hashlib.sha1(read_source_bytes(src)).hexdigest()
 
 
 def write_dest_bytes(dest: IO[Any], data: bytes) -> None:
     """Write ``data`` into an IO-like destination, replacing its content.
 
-    The inverse of ``read_source_bytes`` and the single writing rule for
-    ``files.get`` destinations, shared by the transport's download and the
-    test framework's simulated get so a download always stores exactly the
-    bytes the remote sha1 describes. The stream is rewound and truncated first
-    (so re-getting into a populated stream replaces rather than appends), the
-    bytes are written directly to a binary stream or decoded as UTF-8 for a
-    text stream, and the stream is rewound again so the caller reads the fresh
-    content from position 0. The destination must therefore be seekable and
-    writable.
+    The inverse of ``read_source_bytes`` and the single writing rule for [`files.get`][reemote.modules.files.files.get] destinations,
+      shared by the transport's download and the test framework's simulated get so a
+      download always stores exactly the bytes the remote sha1 describes. The stream is
+      rewound and truncated first (so re-getting into a populated stream replaces rather
+      than appends), the bytes are written directly to a binary stream or decoded as
+      UTF-8 for a text stream, and the stream is rewound again so the caller reads the
+      fresh content from position 0. The destination must therefore be seekable and
+      writable.
+
+    Args:
+        dest (IO[Any]): The ``dest`` parameter.
+        data (bytes): The ``data`` parameter.
     """
     dest.seek(0)
     dest.truncate()
@@ -355,6 +377,8 @@ def write_dest_bytes(dest: IO[Any], data: bytes) -> None:
 class RemoteFileSha1:
     """The sha1 hex digest of a file on the remote host, or None if absent.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(RemoteFileSha1, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -363,16 +387,15 @@ class RemoteFileSha1:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
-
+    Note: Implementation details
+        Transport uses ``run_shell`` transport.
     """
 
     @classmethod
@@ -394,7 +417,17 @@ class RemoteFileSha1:
 
 
 class _HashFileBase:
-    """Shared command/parse/process for the baseline hash-fact family."""
+    """Read the ``_HashFileBase`` host fact.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_HashFileBase, <path>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
 
     # Mirrors the baseline's ``HashFileFactBase``: the file is read through stdin
     # (``< path``) so the checksum tool never sees the filename, avoiding
@@ -421,7 +454,9 @@ class _HashFileBase:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing the digest of ``path`` via stdin, if it exists."""
+        """Shell printing the digest of ``path`` via stdin, if it exists.
+
+        """
         quoted = shlex.quote(path)
         chain = " || ".join(f"{cmd} < {quoted} 2> /dev/null" for cmd in cls.CMDS)
         return f"test -e {quoted} && ( {chain} ) || true"
@@ -430,9 +465,8 @@ class _HashFileBase:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse the first line into the hex digest, or None if unmatched.
 
-        No output (absent file, no tool installed) reads as None, as does
-        a line carrying neither the ``<hash>  -`` nor the bare-hash form
-        with the exact expected digit count.
+        No output (absent file, no tool installed) reads as None, as does a line carrying
+          neither the ``<hash> -`` nor the bare-hash form with the exact expected digit count.
         """
         line = next(iter(output), None)
         if line is None:
@@ -473,16 +507,16 @@ class Sha256File(_HashFileBase):
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Command/parse/process are the shared base's; only the digit count, tool
+          spellings and seam algorithm differ.
 
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors the baseline's ``files.Sha256File`` -- the hash family's SHA-256
@@ -507,16 +541,13 @@ class Sha384File(_HashFileBase):
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
-
+    Note: Implementation details
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors the baseline's ``files.Sha384File`` -- the hash family's SHA-384
@@ -538,16 +569,16 @@ class Md5File(_HashFileBase):
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        MD5 is for legacy checksum manifests (Repomd/Release files, vendor download
+          pages), not a security boundary.
 
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors the baseline's ``files.Md5File`` -- the hash family's MD5 member
@@ -561,7 +592,9 @@ class Md5File(_HashFileBase):
 
 
 class _UnreadableFile:
-    """Sentinel type: a file that exists but the login user cannot read."""
+    """Sentinel type: a file that exists but the login user cannot read.
+
+    """
 
 
 #: The single sentinel instance ``FileContents._read`` returns for a present
@@ -573,13 +606,14 @@ _UNREADABLE = _UnreadableFile()
 class FileContents:
     """The text content of a file on the remote host, or None when absent.
 
-    A file the login user cannot read (eg a ``0640`` service-account config)
-    is re-read elevated with the host's own escalation tool, so restrictive
-    modes keep content idempotence; the run-as user and any password come from
-    the inventory ``privilege`` data, never from an operation. A file the login
-    user cannot even *see* -- because a directory above it denies traversal --
-    is re-probed the same way, so an ``EACCES`` that the shell reports as "no
-    such file" never reads as absence.
+    A file the login user cannot read (eg a ``0640`` service-account config) is re-read
+      elevated with the host's own escalation tool, so restrictive modes keep content
+      idempotence; the run-as user and any password come from the inventory ``privilege``
+      data, never from an operation. A file the login user cannot even *see* -- because
+      a directory above it denies traversal -- is re-probed the same way, so an ``EACCES``
+      that the shell reports as "no such file" never reads as absence.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(FileContents, <path>)``).
 
     **Commands:**
 
@@ -588,21 +622,36 @@ class FileContents:
     if [ -e <dir> ]; then [ -x <dir> ] || printf "#reemote-path-hidden\\n"; elif [ -e <parent> ]; then [ -x <parent> ] || printf "#reemote-path-hidden\\n"; fi
     ```
 
-    The second command runs only when the first reported absence, and walks the
-    path's directories outward to the nearest existing one.
-
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Like [`dnf.DnfRepoFile`][reemote.modules.dnf.dnf.DnfRepoFile] -- the same read-content-or-None shape -- absence is reported as
+          ``None``, never the empty string, so a file that exists but is empty stays
+          distinguishable from one that is missing.
+        The read is two-tier: the first cat rides unprivileged, and a cat that fails
+          (permission denied on a service-owned ``0640`` file) prints the ``UNREADABLE`` marker
+          instead, which ``process`` turns into one elevated re-read -- the fallback that
+          keeps [`files.install`][reemote.modules.files.files.install]'s content idempotence honest for files the login user cannot
+          read, without changing any operation's signature. A readable file whose
+          content is exactly the ``UNREADABLE`` marker line also triggers the elevated re-read,
+          which returns the same content -- a spurious elevation, never a wrong answer.
+        The absent arm gets the same treatment: a file inside a ``0770``/``02770``
+          service directory is invisible to the unprivileged ``test -e``, which reports
+          ``EACCES`` as "no such file", so an absent answer is only trusted behind the
+          traversal gate. Both tiers end in ``|| true`` so the elevated probe of a genuinely
+          missing file exits zero instead of raising ``CommandError`` (the hash family's idiom),
+          and the marker is detected on whichever tier printed it -- a run-as user who
+          is not root can be refused the elevated read too, and the fact's contract is
+          then content-or-None.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``files.FileContents`` (gathered with ``cat``), with one
@@ -646,25 +695,22 @@ class FileContents:
     def command(cls, path: str) -> str:
         """Shell printing ``MARKER`` then the file's content, only if it exists.
 
-        The ``test -e`` guard means a missing file produces no output at all
-        (not even the marker), while an existing one -- empty or not -- always
-        leads with the marker line. A ``cat`` that fails (the login user
-        cannot read the file) prints ``UNREADABLE`` instead of content, so an
-        unreadable file stays distinguishable from an empty one. The trailing
-        ``|| true`` keeps the whole compound exit-zero, so the elevated tier's
-        ``run_shell_privileged`` reports a missing file as absence rather than
-        raising ``CommandError`` on the guard's failing ``test -e``.
+        The ``test -e`` guard means a missing file produces no output at all (not even the
+          marker), while an existing one -- empty or not -- always leads with the marker
+          line. A ``cat`` that fails (the login user cannot read the file) prints ``UNREADABLE``
+          instead of content, so an unreadable file stays distinguishable from an empty one.
+          The trailing ``|| true`` keeps the whole compound exit-zero, so the elevated tier's
+          ``run_shell_privileged`` reports a missing file as absence rather than raising ``CommandError`` on the
+          guard's failing ``test -e``.
 
-        The read-back is carried by an explicit ``sh -c`` composite (the
-        firewalld fact idiom). ``process`` re-reads an unreadable file through
-        ``run_shell_privileged_auto``, and ``sudo``/``doas`` exec their command
-        directly rather than through a shell, so a bare
-        ``test -e ... && { ...; }`` would elevate only the leading ``test`` and
-        run the ``cat`` -- the entire point of the fallback -- as the login
-        user, failing on exactly the file the tier exists to read. Wrapping the
-        compound in ``sh -c`` makes it one simple command, so the elevated tier
-        reads it as root. The ``printf`` formats are double-quoted so the
-        wrapped composite stays free of nested single-quote escaping.
+        The read-back is carried by an explicit ``sh -c`` composite (the firewalld fact
+          idiom). ``process`` re-reads an unreadable file through ``run_shell_privileged_auto``, and ``sudo``/``doas``
+          exec their command directly rather than through a shell, so a bare ``test -e ... && { ...; }`` would
+          elevate only the leading ``test`` and run the ``cat`` -- the entire point of the
+          fallback -- as the login user, failing on exactly the file the tier exists to
+          read. Wrapping the compound in ``sh -c`` makes it one simple command, so the
+          elevated tier reads it as root. The ``printf`` formats are double-quoted so the
+          wrapped composite stays free of nested single-quote escaping.
         """
         quoted = shlex.quote(path)
         inner = (
@@ -818,8 +864,8 @@ _LINUX_STAT_FORMAT = "user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%
 def _unquote_stat_name(name: str) -> str:
     """Strip the quoting ``stat %N`` (or ``ls -ld``) wraps a path in.
 
-    The baseline's ``_unquote_stat_name``: ``'name'`` (GNU coreutils), ```name'``
-    (older GNU/RHEL 6), or ``"name"`` (uutils-coreutils).
+    Args:
+        name (str): The ``name`` parameter.
     """
     for opener, closer in (("'", "'"), ("`", "'"), ('"', '"')):
         if name.startswith(opener) and name.endswith(closer) and len(name) >= 2:
@@ -828,7 +874,11 @@ def _unquote_stat_name(name: str) -> str:
 
 
 def _try_int(value: str) -> int | str:
-    """The baseline's ``try_int``: the int a string denotes, else the string itself."""
+    """Run the ``files._try_int`` helper.
+
+    Args:
+        value (str): The ``value`` parameter.
+    """
     try:
         return int(value)
     except ValueError:
@@ -836,7 +886,11 @@ def _try_int(value: str) -> int | str:
 
 
 def _parse_mode(mode: str) -> int:
-    """Convert a nine-character rwx mode string to the baseline's octal int (755)."""
+    """Run the ``files._parse_mode`` helper.
+
+    Args:
+        mode (str): The ``mode`` parameter.
+    """
     out = 0
     for i, char in enumerate(mode):
         for c, m in _CHAR_TO_PERMISSION[i].items():
@@ -847,10 +901,13 @@ def _parse_mode(mode: str) -> int:
 
 
 def _parse_epoch(value: str) -> datetime | None:
-    """Parse epoch seconds into a *naive UTC* datetime (the baseline's convention).
+    """Parse epoch seconds into a *naive UTC* datetime.
 
-    A non-numeric value (an empty or unsupported timestamp field) reads as
-    None rather than raising.
+    A non-numeric value (an empty or unsupported timestamp field) reads as None rather
+      than raising.
+
+    Args:
+        value (str): The ``value`` parameter.
     """
     try:
         seconds = int(value)
@@ -862,9 +919,14 @@ def _parse_epoch(value: str) -> datetime | None:
 def _parse_ls_time(month: str, day: str, year_or_time: str) -> datetime | None:
     """Parse ``ls``'s "MMM DD YYYY" / "MMM DD HH:MM" stamp (naive, as printed).
 
-    ``ls`` shows a HH:MM time for recently modified files and a year for
-    older ones; the time form assumes the current (UTC) year. An
-    unparseable stamp reads as None rather than raising.
+    ``ls`` shows a HH:MM time for recently modified files and a year for older ones;
+      the time form assumes the current (UTC) year. An unparseable stamp reads as None
+      rather than raising.
+
+    Args:
+        month (str): The ``month`` parameter.
+        day (str): The ``day`` parameter.
+        year_or_time (str): The ``year_or_time`` parameter.
     """
     month_num = _LS_MONTHS.get(month)
     if month_num is None:
@@ -882,8 +944,11 @@ def _parse_ls_time(month: str, day: str, year_or_time: str) -> datetime | None:
 def _parse_ls_line(line: str) -> tuple[dict[str, Any], str] | None:
     """Parse one ``ls -ld`` row into (metadata, path type), or None if unmatched.
 
-    ``ls`` provides no atime/ctime, so those read as None; the mode may
-    carry a trailing ``.``/``@``/``+`` attribute marker, which is stripped.
+    ``ls`` provides no atime/ctime, so those read as None; the mode may carry a
+      trailing ``.``/``@``/``+`` attribute marker, which is stripped.
+
+    Args:
+        line (str): The ``line`` parameter.
     """
     match = re.match(_LS_REGEX, line.strip())
     if not match:
@@ -915,11 +980,12 @@ def _parse_ls_line(line: str) -> tuple[dict[str, Any], str] | None:
 class File:
     """Metadata for a regular file, False for a non-file path, None if absent.
 
-    A path the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with the host's own escalation tool, so
-    an ``EACCES`` that the shell reports as "no such file" never reads as
-    absence; the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    A path the login user cannot see -- because a directory above it denies traversal
+      -- is re-probed elevated with the host's own escalation tool, so an ``EACCES`` that
+      the shell reports as "no such file" never reads as absence; the run-as user and
+      any password come from the inventory ``privilege`` data, never from an operation.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(File, <path>)``).
 
     **Commands:**
 
@@ -928,21 +994,29 @@ class File:
     if [ -e <dir> ]; then [ -x <dir> ] || printf "#reemote-path-hidden\\n"; elif [ -e <parent> ]; then [ -x <parent> ] || printf "#reemote-path-hidden\\n"; fi
     ```
 
-    The second command runs only when the first produced no row, and walks the
-    path's directories outward to the nearest existing one.
-
     **Returns:**
 
-    ```python
-    dict[str, Any] | Literal[False] | None
-    ```
+    ``dict[str, Any] | Literal[False]`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The parsed result is a dict, for example::
+        {"user": "reemote", "group": "reemote", "mode": 644, "size": 3928}
+        plus ``atime``/``mtime``/``ctime``. A path that does not exist (no output) reads as
+          ``None``; one that exists but is not a regular file (a directory, symlink,
+          socket,..) reads as ``False`` -- [`Directory`][reemote.modules.files.files.Directory], [`Link`][reemote.modules.files.files.Link] and [`Socket`][reemote.modules.files.files.Socket] are the
+          directory-, link- and socket-accepting siblings, and only [`Link`][reemote.modules.files.files.Link]'s dict
+          carries the ``link_target`` key.
 
+        Transport uses ``run_shell`` transport. On ``SimulatedHost`` it reads the ``file_stats`` state store,
+          deep-copying simulated values before returning. ``parse`` works by matching rows
+          with ``_STAT_REGEX``, returning ``None`` when input is empty or unmatched.
     """
 
     # Mirrors the baseline's ``files.File``: the path is guarded with
@@ -984,10 +1058,9 @@ class File:
     def command(cls, path: str) -> str:
         """Shell printing the stat (or ls) description of ``path``, if it exists.
 
-        The ``test -e || test -L`` guard means a missing path produces no
-        output at all; ``test -L`` additionally lets a dangling symlink
-        through to ``ls -ld`` (``stat`` follows the link and fails), which
-        reports it as a non-file.
+        The ``test -e || test -L`` guard means a missing path produces no output at all; ``test -L``
+          additionally lets a dangling symlink through to ``ls -ld`` (``stat`` follows the link
+          and fails), which reports it as a non-file.
         """
         # A leading ~/ must stay unquoted so the shell expands it (the baseline's
         # tilde branch); everything after it -- or the whole path -- is quoted.
@@ -1005,11 +1078,10 @@ class File:
     def parse(cls, output: Iterable[str]) -> dict[str, Any] | Literal[False] | None:
         """Parse the stat (or ``ls -ld``) row into metadata, False or None.
 
-        The first line is tried against the keyed stat format, then the
-        ``ls -ld`` format; a path type other than ``TYPE`` reads as False,
-        and output that matches neither (or no output at all) reads as None.
-        A symlink row accepted by ``TYPE = "link"`` additionally carries the
-        unquoted ``link_target``.
+        The first line is tried against the keyed stat format, then the ``ls -ld`` format; a
+          path type other than ``TYPE`` reads as False, and output that matches neither (or
+          no output at all) reads as None. A symlink row accepted by ``TYPE = "link"`` additionally
+          carries the unquoted ``link_target``.
         """
         line = next(iter(output), None)
         if line is None:
@@ -1122,8 +1194,8 @@ class File:
 class Directory(File):
     """Metadata for a directory, False for a non-directory path, None if absent.
 
-    Inherited from ``File`` unchanged -- including the elevated re-probe for a
-    path a non-traversable directory above it hides.
+    Inherited from [`File`][reemote.modules.files.files.File] unchanged -- including the elevated re-probe for a path a
+      non-traversable directory above it hides.
 
     **Commands:**
 
@@ -1134,16 +1206,22 @@ class Directory(File):
 
     **Returns:**
 
-    ```python
-    dict[str, Any] | Literal[False] | None
-    ```
+    ``dict[str, Any] | Literal[False]`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        reads as ``False`` instead. The dict shape, *naive UTC* timestamps and
+          octal-looking ``mode`` int are exactly [`File`][reemote.modules.files.files.File]'s, and a leading ``~/``
+          likewise stays unquoted for the remote shell to expand. This fact describes
+          the directory *itself*, never the names inside it -- for the listing see
+          [`DirectoryEntries`][reemote.modules.files.files.DirectoryEntries] (shallow, with types) or [`FindDirectories`][reemote.modules.files.files.FindDirectories] (recursive paths).
 
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``directory_stats`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors the baseline's ``files.Directory`` -- its ``File`` subclass with
@@ -1170,8 +1248,8 @@ class Directory(File):
 class Link(File):
     """Metadata for a symlink plus its target, False for non-link, None if absent.
 
-    Inherited from ``File`` unchanged -- including the elevated re-probe for a
-    link a non-traversable directory above it hides.
+    Inherited from [`File`][reemote.modules.files.files.File] unchanged -- including the elevated re-probe for a link a
+      non-traversable directory above it hides.
 
     **Commands:**
 
@@ -1182,16 +1260,27 @@ class Link(File):
 
     **Returns:**
 
-    ```python
-    dict[str, Any] | Literal[False] | None
-    ```
+    ``dict[str, Any] | Literal[False]`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        reads as ``False`` instead. The dict is [`File`][reemote.modules.files.files.File]'s shape plus a ``link_target`` key --
+          the target path with the stat/ls quoting stripped, exactly as the link records
+          it (a relative target stays relative), for example::
+        {"user": "reemote", "group": "reemote", "link_target": "/path/to/link/target"}
+        The ``test -L`` guard lets a *dangling* symlink through to the ``ls -ld`` fallback
+          (``stat`` follows the link and fails), so a broken link is still reported with
+          its target. [`files.link`][reemote.modules.files.files.link] consumes this stat-level read for its idempotence (the
+          target alone is not enough to tell "correct" from "wrong target" from "not a
+          link"); [`FileLink`][reemote.modules.files.files.FileLink] is the cheaper ``readlink`` probe for the callers that only want
+          the target.
 
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``link_stats`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors the baseline's ``files.Link`` -- its ``File`` subclass with
@@ -1226,8 +1315,8 @@ class Link(File):
 class Socket(File):
     """Metadata for a socket, False for a non-socket path, None if absent.
 
-    Inherited from ``File`` unchanged -- including the elevated re-probe for a
-    socket a non-traversable directory above it hides.
+    Inherited from [`File`][reemote.modules.files.files.File] unchanged -- including the elevated re-probe for a socket a
+      non-traversable directory above it hides.
 
     **Commands:**
 
@@ -1238,16 +1327,25 @@ class Socket(File):
 
     **Returns:**
 
-    ```python
-    dict[str, Any] | Literal[False] | None
-    ```
+    ``dict[str, Any] | Literal[False]`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        reads as ``False`` instead. The dict shape, *naive UTC* timestamps and
+          octal-looking ``mode`` int are exactly [`File`][reemote.modules.files.files.File]'s, and a leading ``~/``
+          likewise stays unquoted for the remote shell to expand. The one override is
+          the ``socket_stats`` seam: ``file_stats`` stores undiscriminated metadata payloads and can
+          never answer the socket-typed question for the same path (the Directory/Link
+          precedent). Use it to audit a daemon's listening socket -- ``/var/run/docker.sock``, a database
+          or agent IPC socket -- owner and mode decide which users may talk to the
+          daemon.
 
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``socket_stats`` state store, deep-copying simulated values before returning.
     """
 
     # Mirrors the baseline's ``files.Socket`` -- its ``File`` subclass with
@@ -1277,6 +1375,8 @@ class Socket(File):
 class SameFile:
     """Whether two paths name one and the same file (a hard link pair).
 
+    Pass ``path`` (``str``) and ``target`` (``str``) to ``process``.
+
     **Commands:**
 
     ```bash
@@ -1285,16 +1385,25 @@ class SameFile:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``test`` ``stat``s the *resolved* paths (symlinks are dereferenced), so the
+          verdict is about the inodes the two arguments resolve to: a hard link answers
+          True for the file it is another name of, a symlink answers True for its own
+          target, and anything resolving to a different inode -- an unrelated file, two
+          different targets -- or a missing path answers False. ``test`` is a shell
+          builtin and the ``|| echo false`` arm always runs, so the command exits zero whatever it
+          compares: a nonexistent path is the plain False answer rather than a transport
+          error, and there is no missing-binary case to report as ``CommandNotFoundError``. Both paths
+          are quoted.
 
+        Transport uses ``run_shell`` transport.
     """
 
     # Mirrors the baseline's ``files.SameFile``: the shell ``-ef`` operator reduced
@@ -1316,7 +1425,9 @@ class SameFile:
 
     @classmethod
     def command(cls, path: str, target: str) -> str:
-        """Shell testing whether ``path`` and ``target`` are one file."""
+        """Shell testing whether ``path`` and ``target`` are one file.
+
+        """
         return (
             f"test {shlex.quote(path)} -ef {shlex.quote(target)} "
             "&& echo true || echo false"
@@ -1326,8 +1437,6 @@ class SameFile:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse the ``echo``ed verdict; anything but a lone ``true`` is False.
 
-        The baseline's ``process`` compares the whole output list, so empty (a
-        short-circuited or failed read) or unexpected output reports False.
         """
         return list(output) == ["true"]
 
@@ -1351,6 +1460,8 @@ class SameFile:
 class FileFlags:
     """The ext2-family attribute flags set on a path, empty or absent alike.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(FileFlags, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -1359,16 +1470,20 @@ class FileFlags:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The command guards existence but not a missing binary: no ``lsattr`` installed
+          raises ``CommandNotFoundError``. Like ``File.command``, a leading ``~/`` stays unquoted so the remote
+          shell expands it; the rest of the path is quoted.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``[]`` when
+          input is empty or unmatched, sorting results.
     """
 
     # Replaces the baseline's ``files.Flags``, which read BSD ``stat -f %Sf``
@@ -1394,7 +1509,9 @@ class FileFlags:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing the ``lsattr -d`` row for ``path``, if it exists."""
+        """Shell printing the ``lsattr -d`` row for ``path``, if it exists.
+
+        """
         if path.startswith("~/"):
             quoted = "~/" + shlex.quote(path[2:])
         else:
@@ -1405,11 +1522,8 @@ class FileFlags:
     def parse(cls, output: Iterable[str]) -> list[str]:
         """Parse the ``lsattr -d`` row into its sorted one-letter flags.
 
-        The whitespace-separated fields are ``<flags> <path>``; the flags
-        field keeps only the attribute letters, dropping the ``-`` padding.
-        No output (absent path, unsupported filesystem) or a row without a
-        flags field parses to ``[]``, the baseline's Flags answer for "nothing
-        set".
+        The whitespace-separated fields are ``<flags> <path>``; the flags field keeps only the
+          attribute letters, dropping the ``-`` padding.
         """
         line = next(iter(output), "")
         fields = line.split()
@@ -1448,10 +1562,15 @@ _SIZE_UNITS = {
 
 
 def _parse_size(size: str | int) -> int:
-    """Bytes denoted by an int or a human-readable size string (the baseline's
-    ``parse_size``): ``"1GB"`` is 1e9 bytes, ``"1GiB"`` is 2**30. An
-    unrecognised spelling raises ``ValueError`` before anything reaches the
-    host.
+    """Bytes denoted by an int or a human-readable size string: ``"1GB"`` is 1e9 bytes,
+      ``"1GiB"`` is 2**30. An unrecognised spelling raises ``ValueError`` before anything reaches
+      the host.
+
+    Args:
+        size (str | int): The ``size`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     if isinstance(size, int):
         return size
@@ -1474,12 +1593,23 @@ def _find_filter_args(
     args: list[str] | None = None,
     quote_path: bool = True,
 ) -> list[str]:
-    """The filter arguments of the baseline's ``FindFilesBase.command``, in its
-    order: size bounds, maxdepth, name/iname globs, regex, path glob, then
-    the raw ``args`` escape hatch. Each typed filter is skipped when ``args``
-    already spells the same find predicate (the baseline's guards). Sizes always
-    render in bytes (the ``c`` suffix) -- any other unit has
-    implementation-specific 512-byte-block rounding.
+    """Each typed filter is skipped when ``args`` already spells the same find predicate.
+      Sizes always render in bytes (the ``c`` suffix) -- any other unit has
+      implementation-specific 512-byte-block rounding.
+
+    Args:
+        size (str | int | None, optional): The ``size`` parameter. Defaults to None.
+        min_size (str | int | None, optional): The ``min_size`` parameter. Defaults to
+            None.
+        max_size (str | int | None, optional): The ``max_size`` parameter. Defaults to
+            None.
+        maxdepth (int | None, optional): The ``maxdepth`` parameter. Defaults to None.
+        fname (str | None, optional): The ``fname`` parameter. Defaults to None.
+        iname (str | None, optional): The ``iname`` parameter. Defaults to None.
+        regex (str | None, optional): The ``regex`` parameter. Defaults to None.
+        path_match (str | None, optional): The ``path_match`` parameter. Defaults to None.
+        args (list[str] | None, optional): The ``args`` parameter. Defaults to None.
+        quote_path (bool, optional): The ``quote_path`` parameter. Defaults to True.
     """
     extra = list(args) if args is not None else []
 
@@ -1514,7 +1644,22 @@ def _find_filter_args(
 
 
 class _FindPathsBase:
-    """Shared command/parse/process for the baseline's find-path fact family."""
+    """Read the ``_FindPathsBase`` host fact.
+
+    Pass ``path`` (``str``), ``size`` (``str | int | None``), default ``None``, ``min_size`` (``str | int | None``),
+      default ``None``, ``max_size`` (``str | int | None``), default ``None``, ``maxdepth`` (``int | None``), default
+      ``None``, ``fname`` (``str | None``), default ``None``, ``iname`` (``str | None``), default
+      ``None``, ``regex`` (``str | None``), default ``None``, ``path_match`` (``str | None``), default
+      ``None``, ``args`` (``list[str] | None``), default ``None`` and ``quote_path`` (``bool``), default
+      ``True`` to ``process``.
+
+    **Returns:**
+
+    `list[```str```]`
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+    """
 
     # Mirrors the baseline's ``FindFilesBase``: ``find <path> -type <flag>`` plus
     # the typed filters, always ending ``|| true`` so a missing start path
@@ -1549,9 +1694,8 @@ class _FindPathsBase:
     ) -> str:
         """Shell listing the matching paths, guarded with ``|| true``.
 
-        ``quote_path=False`` passes the start path and name patterns to the
-        shell unquoted (the baseline's escape hatch for shell-expanded globs);
-        the default quotes everything.
+        ``quote_path=False`` passes the start path and name patterns to the shell unquoted; the default
+          quotes everything.
         """
         quoted = shlex.quote(path) if quote_path else path
         parts = ["find", quoted, "-type", cls.TYPE_FLAG]
@@ -1571,7 +1715,9 @@ class _FindPathsBase:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """The find's stdout lines verbatim, in find's traversal order."""
+        """The find's stdout lines verbatim, in find's traversal order.
+
+        """
         return list(output)
 
     @classmethod
@@ -1626,16 +1772,18 @@ class FindFiles(_FindPathsBase):
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Filters are the shared base's (fname/iname globs, maxdepth, size bounds,
+          regex, path_match, raw args). For per-hit metadata (size/mode/owner/mtime) in
+          the same read, see [`FindFilesInfo`][reemote.modules.files.files.FindFilesInfo]; for a shallow one-level listing with types, see
+          [`DirectoryEntries`][reemote.modules.files.files.DirectoryEntries].
 
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors the baseline's ``files.FindFiles`` -- the enumeration fact the
@@ -1662,16 +1810,17 @@ class FindDirectories(_FindPathsBase):
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The start path itself is always reported when it exists (find matches it too);
+          ``maxdepth=1`` lists its immediate subdirectories, the enumeration behind "which
+          check directories exist under conf.d".
 
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors the baseline's ``files.FindDirectories`` -- the shared base with
@@ -1694,16 +1843,16 @@ class FindLinks(_FindPathsBase):
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Dangling symlinks are reported too (find does not follow links); read each
+          hit's target with [`FileLink`][reemote.modules.files.files.FileLink] or [`Link`][reemote.modules.files.files.Link].
 
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors the baseline's ``files.FindLinks`` -- the shared base with
@@ -1716,6 +1865,9 @@ class FindLinks(_FindPathsBase):
 class FindInFile:
     """Lines of a file matching a grep pattern; [] if none, None if absent.
 
+    Pass ``path`` (``str``), ``pattern`` (``str``), ``interpolate_variables`` (``bool``), default ``False`` and
+      ``extended_regex`` (``bool``), default ``False`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -1724,16 +1876,24 @@ class FindInFile:
 
     **Returns:**
 
-    ```python
-    list[str] | None
-    ```
+    `list[```str```]` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``extended_regex`` selects ``grep -E``; ``interpolate_variables`` wraps the pattern in double quotes (with
+          embedded double quotes escaped) so the remote shell expands ``$VAR``
+          references, otherwise the pattern is single-quoted literally. Every arm exits
+          zero, so a missing grep/find binary is masked too. The SimulatedHost seam is
+          the dedicated ``grep_lines`` store keyed by ``(path, pattern)``: grep's BRE semantics cannot be
+          faithfully re-derived from the ``remote_files`` content bytes with Python's ``re``, so
+          a test seeds the matching lines directly ([] = the file exists but nothing
+          matches, an absent key = the file is missing). : Sentinel prefix the fallback
+          arm echoes for an existing file with: no matches.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` or
+          ``[]`` when input is empty or unmatched.
     """
 
     # Mirrors the baseline's ``files.FindInFile``: grep prints the matching
@@ -1765,7 +1925,9 @@ class FindInFile:
         interpolate_variables: bool = False,
         extended_regex: bool = False,
     ) -> str:
-        """Shell printing the matching lines, or the exists sentinel."""
+        """Shell printing the matching lines, or the exists sentinel.
+
+        """
         if interpolate_variables:
             pattern_arg = '"{}"'.format(pattern.replace('"', '\\"'))
         else:
@@ -1782,8 +1944,8 @@ class FindInFile:
     def parse(cls, output: Iterable[str], path: str) -> list[str] | None:
         """Parse grep's lines into matches, [] (sentinel) or None (absent).
 
-        The sentinel is recognised only as the *first* line, exactly the
-        fallback arm's shape; any other output is grep's matching lines.
+        The sentinel is recognised only as the *first* line, exactly the fallback arm's
+          shape; any other output is grep's matching lines.
         """
         lines = list(output)
         if not lines:
@@ -1823,6 +1985,9 @@ class FindInFile:
 class FindInFiles:
     """Paths of the files under a start path whose content matches a pattern.
 
+    Pass ``path`` (``str``), ``pattern`` (``str``) and ``interpolate_variables`` (``bool``), default ``False``
+      to ``process``.
+
     **Commands:**
 
     ```bash
@@ -1831,16 +1996,32 @@ class FindInFiles:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        One recursive ``grep -rlE`` returns just the matching *paths* (``-l`` prints one
+          path per matching file, never their lines), so a whole tree is scanned in a
+          single round-trip and the result feeds the read side of the same
+          gather-then-branch two-deploy cleanup [`FindFiles`][reemote.modules.files.files.FindFiles] does: gather the hits in one
+          deploy, compute the closure (found minus managed), and remove the surplus in
+          the next. ``-r`` recurses, ``-l`` lists files-with-matches and ``-E``
+          selects the extended regex -- the spec's fixed spelling, so there is no BRE
+          toggle unlike [`FindInFile`][reemote.modules.files.files.FindInFile]. ``interpolate_variables`` mirrors [`FindInFile`][reemote.modules.files.files.FindInFile]: it wraps the pattern in double
+          quotes (embedded double quotes escaped) so the remote shell expands ``$VAR``
+          references, otherwise the pattern is single-quoted literally. ``|| true`` guards
+          every failure mode to [] -- no match (grep exits 1), an absent or unreadable
+          path and a missing grep binary all read as an empty list -- so unlike [`FindInFile`][reemote.modules.files.files.FindInFile]
+          this never returns None: a recursive search over a tree has no single "the
+          file is missing" answer to distinguish. The SimulatedHost seam is the
+          dedicated ``grep_files`` store keyed by ``(path, pattern)``, in the same style as [`FindInFile`][reemote.modules.files.files.FindInFile]'s
+          ``grep_lines``: grep's ERE semantics cannot be faithfully re-derived from the
+          ``remote_files`` content bytes with Python's ``re``, so a test seeds the matching
+          paths directly (an absent key reads as []).
 
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote ORIGINAL closing a genuine gap the baseline's find-path
@@ -1880,7 +2061,9 @@ class FindInFiles:
         *,
         interpolate_variables: bool = False,
     ) -> str:
-        """Shell printing one path per file whose content matches, guarded."""
+        """Shell printing one path per file whose content matches, guarded.
+
+        """
         if interpolate_variables:
             pattern_arg = '"{}"'.format(pattern.replace('"', '\\"'))
         else:
@@ -1920,19 +2103,29 @@ class FindInFiles:
 
 
 class FoundFile(TypedDict):
-    """
+    """``FoundFile`` response fields.
+
+    Returned by [`FindFilesInfo`][reemote.modules.files.files.FindFilesInfo].
+
     Attributes:
-        path: The file's path exactly as find printed it (the start path's
+        path (str): The file's path exactly as find printed it (the start path's
             spelling carried through, relative if the start was relative).
-        size: The file's size in bytes.
-        mode: The octal-looking permission int (644, 4755, ...), including
-            the setuid/setgid/sticky bits -- the same convention as File.
-        user: The owning user's name (find prints the numeric uid when the
+        size (int): The file's size in bytes.
+        mode (int): The octal-looking permission int (644, 4755, ...), including the
+            setuid/setgid/sticky bits -- the same convention as File.
+        user (str): The owning user's name (find prints the numeric uid when the
             name cannot be resolved).
-        group: The owning group's name (numeric gid when unresolvable).
-        mtime: The last-modification time as a *naive UTC* datetime at
-            whole-second precision (the File convention), or None when
-            find printed no parseable timestamp.
+        group (str): The owning group's name (numeric gid when unresolvable).
+        mtime (datetime | None): The last-modification time as a *naive UTC*
+            datetime at whole-second precision (the File convention), or None when find
+            printed no parseable timestamp.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     path: str
@@ -1946,24 +2139,42 @@ class FoundFile(TypedDict):
 class FindFilesInfo:
     """Regular files under a start path with per-hit metadata, via find -printf.
 
+    Pass ``path`` (``str``), ``size`` (``str | int | None``), default ``None``, ``min_size`` (``str | int | None``),
+      default ``None``, ``max_size`` (``str | int | None``), default ``None``, ``maxdepth`` (``int | None``), default
+      ``None``, ``fname`` (``str | None``), default ``None``, ``iname`` (``str | None``), default
+      ``None``, ``regex`` (``str | None``), default ``None``, ``path_match`` (``str | None``), default
+      ``None``, ``args`` (``list[str] | None``), default ``None`` and ``quote_path`` (``bool``), default
+      ``True`` to ``process``.
+
     **Commands:**
 
     ```bash
-    find <path> -type f [filters] -printf '%p\t%s\t%m\t%u\t%g\t%T@\n' || true
+        find <path> -type f [filters] -printf '%p   %s      %m      %u      %g      %T@
+    ' || true
     ```
 
     **Returns:**
 
-    ```python
-    list[FoundFile]
-    ```
+    `list[`[`FoundFile`][reemote.modules.files.files.FoundFile]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        One GNU ``find -printf`` gathers path, size, mode, user, group and mtime in a single
+          command. The filters are the find family's shared set. Deliberate choices:
+          GNU-only (``-printf`` does not exist on BSD find -- the ``|| true`` guard masks that
+          to [], the FileFlags Linux-adaptation precedent); entries are sorted by path
+          for a deterministic listing (find's traversal order is filesystem-dependent);
+          tab-separated fields mean a path containing a tab or newline breaks its row,
+          which is skipped rather than misparsed. The ``|| true`` guard also masks a missing
+          start path to []. The SimulatedHost seam is ``found_files``, keyed by the rendered
+          command string like the find family's ``find_results``. [`FindFiles`][reemote.modules.files.files.FindFiles] is the bare-path
+          sibling; [`DirectoryEntries`][reemote.modules.files.files.DirectoryEntries] the shallow one-level listing. : The ``-printf`` format: path,
+          size, mode, user, group, epoch mtime,: tab-separated (find interprets the \\t
+          and \\n escapes itself).
 
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results.
     """
 
     # A reemote ORIGINAL: the baseline ships no counterpart -- its FindFiles
@@ -2004,7 +2215,9 @@ class FindFilesInfo:
         args: list[str] | None = None,
         quote_path: bool = True,
     ) -> str:
-        """Shell printing one metadata row per regular file, guarded."""
+        """Shell printing one metadata row per regular file, guarded.
+
+        """
         quoted = shlex.quote(path) if quote_path else path
         parts = ["find", quoted, "-type", "f"]
         parts += _find_filter_args(
@@ -2026,10 +2239,9 @@ class FindFilesInfo:
     def parse(cls, output: Iterable[str]) -> list[FoundFile]:
         """Parse the ``-printf`` rows into FoundFile entries sorted by path.
 
-        A row without exactly six tab-separated fields, or with a
-        non-integer size/mode, is skipped (a tab/newline-bearing path
-        breaks its own row); an unparseable ``%T@`` epoch reads as a None
-        mtime rather than dropping the hit. No output reads as [].
+        A row without exactly six tab-separated fields, or with a non-integer size/mode,
+          is skipped (a tab/newline-bearing path breaks its own row); an unparseable ``%T@``
+          epoch reads as a None mtime rather than dropping the hit. No output reads as [].
         """
         entries: list[FoundFile] = []
         for line in output:
@@ -2103,13 +2315,23 @@ class FindFilesInfo:
 
 
 class DirectoryEntry(TypedDict):
-    """
+    """``DirectoryEntry`` response fields.
+
+    Returned by [`DirectoryEntries`][reemote.modules.files.files.DirectoryEntries].
+
     Attributes:
-        name: The entry's basename (no directory component); join it with
-            the listed path to address the entry.
-        type: The entry's path type as a word -- "file", "directory",
-            "link", "socket", "fifo", "block" or "character" -- the same
-            vocabulary the File family's type flags use.
+        name (str): The entry's basename (no directory component); join it with the
+            listed path to address the entry.
+        type (str): The entry's path type as a word -- "file", "directory", "link",
+            "socket", "fifo", "block" or "character" -- the same vocabulary the File
+            family's type flags use.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     name: str
@@ -2132,24 +2354,39 @@ _PRINTF_TYPE_TO_TYPE = {
 class DirectoryEntries:
     """One directory's immediate entries with their types, never recursive.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(DirectoryEntries, <path>)``).
+
     **Commands:**
 
     ```bash
-    find <path> -mindepth 1 -maxdepth 1 -printf '%f\t%y\n' || true
+        find <path> -mindepth 1 -maxdepth 1 -printf '%f     %y
+    ' || true
     ```
 
     **Returns:**
 
-    ```python
-    list[DirectoryEntry]
-    ```
+    `list[`[`DirectoryEntry`][reemote.modules.files.files.DirectoryEntry]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        This is the listing the stat-only [`Directory`][reemote.modules.files.files.Directory] fact cannot give -- that fact
+          describes the directory *itself* (owner, mode, timestamps), never the names
+          inside it -- and the cheap shallow form of the find family: one ``-mindepth 1 -maxdepth 1`` sweep
+          reports each immediate entry's basename and type without recursing (Ansible's
+          ``find`` with ``recurse: false``, the ``with_fileglob`` parent-dir pattern). Dotfiles are included
+          (find does not skip them); the directory itself is not (mindepth 1). Entries
+          are sorted by name for a deterministic listing. GNU-only like FindFilesInfo:
+          BSD find has no ``-printf``, and the ``|| true`` guard masks that -- and a missing
+          start path -- to []. A row whose type letter is unknown or whose name contains
+          a tab/newline is skipped rather than misparsed. The SimulatedHost seam is
+          ``directory_entries``, keyed by the caller-supplied path string verbatim (the command has no
+          filters, so the path alone identifies the question); an absent key reads [].
+          For recursive enumeration see FindFiles/FindDirectories/FindLinks; for
+          per-file metadata see FindFilesInfo.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results.
     """
 
     # A reemote ORIGINAL: the baseline ships no counterpart. This is the
@@ -2173,7 +2410,9 @@ class DirectoryEntries:
 
     @classmethod
     def command(cls, path: str) -> str:
-        """Shell printing one name/type row per immediate entry, guarded."""
+        """Shell printing one name/type row per immediate entry, guarded.
+
+        """
         return (
             f"find {shlex.quote(path)} -mindepth 1 -maxdepth 1 "
             "-printf '%f\\t%y\\n' || true"
@@ -2183,8 +2422,8 @@ class DirectoryEntries:
     def parse(cls, output: Iterable[str]) -> list[DirectoryEntry]:
         """Parse the name/type rows into DirectoryEntry entries by name.
 
-        A row without exactly two tab-separated fields, or with an
-        unknown type letter, is skipped; no output reads as [].
+        A row without exactly two tab-separated fields, or with an unknown type letter, is
+          skipped; no output reads as [].
         """
         entries: list[DirectoryEntry] = []
         for line in output:
@@ -2224,14 +2463,19 @@ _LINUX_FLAG_LETTERS = "AaCcDeEFfiJlmPSsTtuXxz"
 
 @dataclass(frozen=True)
 class LinkCommand(Command):
-    """Create a link (``ln [-s] target path``), or remove the link at
-    ``path`` (``rm -f path``) when ``target`` is None.
+    """Create a link (``ln [-s] target path``), or remove the link at ``path`` (``rm -f path``) when ``target`` is
+      None.
 
-    Both paths are shell-quoted, so a name carrying spaces or shell
-    metacharacters stays a single argument -- matching the baseline's quoting of
-    the link helpers. ``symbolic`` selects ``ln -s``; the command never
-    carries ``-f``: the operation removes an existing link before creating
-    the new one instead of forcing the write over it.
+    Both paths are shell-quoted, so a name carrying spaces or shell metacharacters
+      stays a single argument. ``symbolic`` selects ``ln -s``; the command never carries
+      ``-f``: the operation removes an existing link before creating the new one
+      instead of forcing the write over it.
+
+    Yielded by [`link`][reemote.modules.files.files.link] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``target``, ``symbolic``.
     """
 
     path: str
@@ -2262,33 +2506,39 @@ async def link(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The path of the link to manage.
-        target (str | None, optional): The path the link points to.
-            Required when ``present`` is True. Defaults to None.
-        present (bool, optional): Whether the link should exist.
-            Defaults to True.
-        user (str | None, optional): The user to own the link. Defaults to
-            None.
-        group (str | None, optional): The group to own the link. Defaults
-            to None.
-        symbolic (bool, optional): Whether to make a symbolic link rather
-            than a hard link. Defaults to True.
-        create_remote_dir (bool, optional): Whether to ``mkdir -p`` the
-            link's parent directory when it is missing. Defaults to True.
-        force (bool, optional): Replace an existing non-link at ``path``
-            (``rm -rf``) instead of raising. Defaults to False.
+        target (str | None, optional): The path the link points to. Required when
+            ``present`` is True. Defaults to None.
+        present (bool, optional): Whether the link should exist. Defaults to True.
+        user (str | None, optional): The user to own the link. Defaults to None.
+        group (str | None, optional): The group to own the link. Defaults to None.
+        symbolic (bool, optional): Whether to make a symbolic link rather than a
+            hard link. Defaults to True.
+        create_remote_dir (bool, optional): Whether to ``mkdir -p`` the link's parent
+            directory when it is missing. Defaults to True.
+        force (bool, optional): Replace an existing non-link at ``path`` (``rm -rf``)
+            instead of raising. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The link commands, only when the link differs from the
-            request.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    mkdir -p
+    rm -rf
     ```
 
+    The link commands, only when the link differs from the request.
+
+    Descriptor types yielded on changes: ``RemoveTreeCommand``, ``LinkCommand``, ``ChownCommand``, ``MkdirCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -2322,6 +2572,16 @@ async def link(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Link`][reemote.modules.files.files.Link], [`File`][reemote.modules.files.files.File], [`SameFile`][reemote.modules.files.files.SameFile], [`Directory`][reemote.modules.files.files.Directory].
+        Early-return gates skip yielding when ``not present`` or ``info is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``RemoveTreeCommand`` then ``LinkCommand`` then ``ChownCommand``
+          then ``MkdirCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # baseline ``files.link`` parity -- the ``files.file``/``files.directory``
@@ -2478,12 +2738,17 @@ async def link(
 
 @dataclass(frozen=True)
 class FileCommand(Command):
-    """Create or refresh a regular file (``touch path``), or remove it
-    (``rm -f path``) when ``present`` is False.
+    """Create or refresh a regular file (``touch path``), or remove it (``rm -f path``) when ``present`` is
+      False.
 
-    The path is shell-quoted, so a filename carrying spaces or shell
-    metacharacters stays a single argument -- matching the baseline's quoting of
-    the touch/rm helpers.
+    The path is shell-quoted, so a filename carrying spaces or shell metacharacters
+      stays a single argument.
+
+    Yielded by [`file`][reemote.modules.files.files.file] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``present``.
     """
 
     path: str
@@ -2512,35 +2777,40 @@ async def file(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The remote file path to manage.
-        present (bool, optional): Whether the file should exist.
-            Defaults to True.
-        user (str | None, optional): The user to own the file.
-            Defaults to None.
-        group (str | None, optional): The group to own the file.
-            Defaults to None.
-        mode (int | str | None, optional): The file's permissions --
-            an octal-digit int or string (``750``, ``"0750"``, ``"0o750"``)
-            or a symbolic mode. Defaults to None.
-        touch (bool, optional): Whether to ``touch`` an existing file.
-            The option is not idempotent: the ``touch`` always re-runs.
-            Defaults to False.
-        create_remote_dir (bool, optional): Whether to ``mkdir -p`` the
-            file's parent directory when it is missing. Defaults to True.
-        force (bool, optional): Replace an existing non-file at ``path``
-            (``rm -rf``) instead of raising. Defaults to False.
+        present (bool, optional): Whether the file should exist. Defaults to True.
+        user (str | None, optional): The user to own the file. Defaults to None.
+        group (str | None, optional): The group to own the file. Defaults to None.
+        mode (int | str | None, optional): The file's permissions -- an octal-digit
+            int or string (``750``, ``"0750"``, ``"0o750"``) or a symbolic mode. Defaults to
+            None.
+        touch (bool, optional): Whether to ``touch`` an existing file. The option is
+            not idempotent: the ``touch`` always re-runs. Defaults to False.
+        create_remote_dir (bool, optional): Whether to ``mkdir -p`` the file's parent
+            directory when it is missing. Defaults to True.
+        force (bool, optional): Replace an existing non-file at ``path`` (``rm -rf``)
+            instead of raising. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The file commands, only when the file differs from the
-            request.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    mkdir -p
+    rm -rf
     ```
 
+    The file commands, only when the file differs from the request.
+
+    Descriptor types yielded on changes: ``RemoveTreeCommand``, ``FileCommand``, ``ChmodCommand``, ``ChownCommand``, ``MkdirCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -2575,6 +2845,16 @@ async def file(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`File`][reemote.modules.files.files.File], [`Directory`][reemote.modules.files.files.Directory].
+        Early-return gates skip yielding when ``not present`` or ``info is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``RemoveTreeCommand`` then ``FileCommand`` then ``ChmodCommand``
+          then ``ChownCommand`` then ``MkdirCommand``) and their ``shell()``/``transfer()`` methods render command
+          lines when the driver materializes the plan, so value validation inside
+          ``shell()`` fires at render time. Requests elevate command execution with
+          ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # baseline ``files.file`` parity -- the ``files.directory`` shape with
@@ -2699,13 +2979,16 @@ async def file(
 class PutCommand(TransferCommand):
     """Upload an IO-like source to a remote path over the host's connection.
 
-    The first non-shell descriptor: it has no ``shell()`` -- the copy rides
-    the asyncssh connection's scp protocol via ``Host.upload_file``, not a
-    shell command -- so its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. ``src`` is the IO-like object itself
-    (never a path): ``OperationRequest`` equality compares it by identity, so
-    a deploy must pass the *same* stream object in every phase -- define it
-    once (e.g. at module level), not inside the generator.
+    The first non-shell descriptor: it has no ``shell()`` -- the copy rides the asyncssh
+      connection's scp protocol via ``Host.upload_file``, not a shell command -- so its loggable form
+      is the ``__str__`` rendering ``command_shell`` falls back to. ``src`` is the IO-like object
+      itself (never a path): ``OperationRequest`` equality compares it by identity, so a deploy must
+      pass the *same* stream object in every phase -- define it once (e.g. at module
+      level), not inside the generator.
+
+    Yielded by [`put`][reemote.modules.files.files.put] when a change is planned.
+
+    Dataclass fields: ``src``, ``dest``.
     """
 
     src: IO[Any]  # IO-like source on the control machine
@@ -2726,16 +3009,19 @@ async def put(ctx: OpContext, src: IO[Any], dest: str) -> AsyncGenerator[Command
         src (IO[Any]): The seekable IO-like source on the control machine.
         dest (str): The remote path to write.
 
-    Yields:
-        Command: The upload transfer, when the content differs.
+    **Commands yielded:**
 
-    **Raises:**
+    The upload transfer, when the content differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OSError
-    ```
+    Descriptor types yielded on changes: ``PutCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from io import BytesIO
 
@@ -2755,6 +3041,13 @@ async def put(ctx: OpContext, src: IO[Any], dest: str) -> AsyncGenerator[Command
             dest="/srv/app/config.ini",
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RemoteFileSha1`][reemote.modules.files.files.RemoteFileSha1].
+        Descriptors are constructed in code order (``PutCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``src`` is a seekable IO-like object on the control machine (a file
@@ -2788,14 +3081,17 @@ async def put(ctx: OpContext, src: IO[Any], dest: str) -> AsyncGenerator[Command
 class GetCommand(TransferCommand):
     """Download a remote path into an IO-like destination over the connection.
 
-    The mirror of ``PutCommand`` and the second non-shell descriptor: it has
-    no ``shell()`` -- the copy rides the asyncssh connection's scp protocol
-    via ``Host.download_file``, not a shell command -- so its loggable form is
-    the ``__str__`` rendering ``command_shell`` falls back to. ``src`` is the
-    remote path; ``dest`` is the IO-like object itself (never a path):
-    ``OperationRequest`` equality compares it by identity, so a deploy must
-    pass the *same* stream object in every phase -- define it once (e.g. at
-    module level), not inside the generator.
+    The mirror of ``PutCommand`` and the second non-shell descriptor: it has no ``shell()`` --
+      the copy rides the asyncssh connection's scp protocol via ``Host.download_file``, not a shell
+      command -- so its loggable form is the ``__str__`` rendering ``command_shell`` falls back to.
+      ``src`` is the remote path; ``dest`` is the IO-like object itself (never a path):
+      ``OperationRequest`` equality compares it by identity, so a deploy must pass the *same* stream
+      object in every phase -- define it once (e.g. at module level), not inside the
+      generator.
+
+    Yielded by [`get`][reemote.modules.files.files.get] when a change is planned.
+
+    Dataclass fields: ``src``, ``dest``.
     """
 
     src: str  # remote path on the host
@@ -2814,19 +3110,22 @@ async def get(ctx: OpContext, src: str, dest: IO[Any]) -> AsyncGenerator[Command
     Args:
         ctx (OpContext): Execution context for the operation.
         src (str): The remote path to download.
-        dest (IO[Any]): The seekable, writable IO-like destination on the
-            control machine.
+        dest (IO[Any]): The seekable, writable IO-like destination on the control
+            machine.
 
-    Yields:
-        Command: The download transfer, when the content differs.
+    **Commands yielded:**
 
-    **Raises:**
+    The download transfer, when the content differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OSError
-    ```
+    Descriptor types yielded on changes: ``GetCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from io import BytesIO
 
@@ -2846,6 +3145,13 @@ async def get(ctx: OpContext, src: str, dest: IO[Any]) -> AsyncGenerator[Command
             dest=backup,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RemoteFileSha1`][reemote.modules.files.files.RemoteFileSha1].
+        Descriptors are constructed in code order (``GetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The mirror of ``files.put``: ``dest`` is a seekable, writable IO-like
@@ -2884,20 +3190,23 @@ async def edit(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The remote file to edit.
-        transform (Callable[[str | None], str]): A pure, idempotent callable
-            taking the current content (``str``, or ``None`` when the file is
-            absent) and returning the desired content as a ``str``.
+        transform (Callable[[str | None], str]): A pure, idempotent callable taking
+            the current content (``str``, or ``None`` when the file is absent) and
+            returning the desired content as a ``str``.
 
-    Yields:
-        Command: The rewrite upload, when the transformed content differs.
+    **Commands yielded:**
 
-    **Raises:**
+    The rewrite upload, when the transformed content differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``PutCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -2923,6 +3232,13 @@ async def edit(
             transform=set_max_connections,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FileContents`][reemote.modules.files.files.FileContents].
+        Descriptors are constructed in code order (``PutCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The generic content-editing primitive: instead of a bespoke operation
@@ -2975,19 +3291,21 @@ async def edit(
 
 
 def _install_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``files.install`` uploads to.
+    """The deterministic ``/tmp`` spool *file* path [`files.install`][reemote.modules.files.files.install] uploads to.
 
-    The spool lives inside a per-install directory rather than at the top
-    level of ``/tmp``: the directory name is derived from the destination's
-    sha1 so two installs targeting different paths never share (and clobber)
-    one spool, while the same dest always yields the same name in both
-    phases -- the request sequence stays deterministic. The content is
-    spooled to a fixed ``content`` file inside that directory, and the
-    elevated install ``rm -rf``s the whole directory afterwards, so no
-    leftover lands in ``/tmp``. The name avoids *collisions*, not a hostile
-    local user: it is predictable, so on a multi-tenant host the ``/tmp``
-    spool is still a symlink-race exposure (the same trade-off the
-    namespace-specific spool-and-install operations make).
+    The spool lives inside a per-install directory rather than at the top level of
+      ``/tmp``: the directory name is derived from the destination's sha1 so two installs
+      targeting different paths never share (and clobber) one spool, while the same dest
+      always yields the same name in both phases -- the request sequence stays
+      deterministic. The content is spooled to a fixed ``content`` file inside that
+      directory, and the elevated install ``rm -rf``s the whole directory afterwards, so no
+      leftover lands in ``/tmp``. The name avoids *collisions*, not a hostile local user:
+      it is predictable, so on a multi-tenant host the ``/tmp`` spool is still a
+      symlink-race exposure (the same trade-off the namespace-specific spool-and-install
+      operations make).
+
+    Args:
+        dest (str): The ``dest`` parameter.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-install-{digest}/content"
@@ -2995,19 +3313,21 @@ def _install_spool_path(dest: str) -> str:
 
 @dataclass(frozen=True)
 class InstallSpoolCommand(TransferCommand):
-    """Spool ``files.install``'s content to a ``/tmp`` path on the target.
+    """Spool [`files.install`][reemote.modules.files.files.install]'s content to a ``/tmp`` path on the target.
 
-    The first half of ``files.install`` and a *non-shell* descriptor: it
-    copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Like ``SystemdFileUploadCommand`` the
-    content is a plain ``str`` -- hashable and identical across phases --
-    wrapped in a fresh ``io.BytesIO`` only at transfer time, so no
-    identity-stable stream is needed at the call site. The copy rides as the
-    login user (transfers are unprivileged, so the request's ``sudo`` does
-    not apply to it), which is why the spool path is world-writable ``/tmp``
-    rather than the root-owned destination directory.
+    The first half of [`files.install`][reemote.modules.files.files.install] and a *non-shell* descriptor: it copies the content over
+      the connection's scp channel via ``Host.upload_file`` rather than running shell text, so it has
+      no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell`` falls back to.
+      Like ``SystemdFileUploadCommand`` the content is a plain ``str`` -- hashable and identical across
+      phases -- wrapped in a fresh ``io.BytesIO`` only at transfer time, so no identity-stable
+      stream is needed at the call site. The copy rides as the login user (transfers are
+      unprivileged, so the request's ``sudo`` does not apply to it), which is why the
+      spool path is world-writable ``/tmp`` rather than the root-owned destination
+      directory.
+
+    Yielded by [`install`][reemote.modules.files.files.install] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: str  # the text files.install writes
@@ -3028,20 +3348,22 @@ class InstallSpoolCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class InstallBinarySpoolCommand(TransferCommand):
-    """Spool ``files.install``'s binary content to a ``/tmp`` path on the target.
+    """Spool [`files.install`][reemote.modules.files.files.install]'s binary content to a ``/tmp`` path on the target.
 
-    The binary sibling of ``InstallSpoolCommand`` (issue #23) and a *non-shell*
-    descriptor: it copies the content over the connection's scp channel via
-    ``Host.upload_file`` rather than running shell text, so it has no
-    ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. The content is raw ``bytes`` -- hashable
-    and equal across phases, the ``UnarchiveSpoolCommand`` pattern -- wrapped
-    in a fresh ``io.BytesIO`` only at transfer time, so no identity-stable
-    stream is needed at the call site. The copy rides as the login user
-    (transfers are unprivileged, so the request's ``sudo`` does not apply to
-    it), which is why the spool path is world-writable ``/tmp`` rather than
-    the root-owned destination directory; the paired ``InstallCommand`` is
-    the same elevated install the text path uses.
+    The binary sibling of ``InstallSpoolCommand`` and a *non-shell* descriptor: it copies the
+      content over the connection's scp channel via ``Host.upload_file`` rather than running shell
+      text, so it has no ``shell()`` and its loggable form is the ``__str__`` rendering ``command_shell``
+      falls back to. The content is raw ``bytes`` -- hashable and equal across phases, the
+      ``UnarchiveSpoolCommand`` pattern -- wrapped in a fresh ``io.BytesIO`` only at transfer time, so no
+      identity-stable stream is needed at the call site. The copy rides as the login
+      user (transfers are unprivileged, so the request's ``sudo`` does not apply to it),
+      which is why the spool path is world-writable ``/tmp`` rather than the root-owned
+      destination directory; the paired ``InstallCommand`` is the same elevated install the text
+      path uses.
+
+    Yielded by [`install`][reemote.modules.files.files.install] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: bytes  # the binary files.install writes (never decoded)
@@ -3063,31 +3385,32 @@ class InstallBinarySpoolCommand(TransferCommand):
 class InstallValidateCommand(Command):
     """Validate the spooled file before the elevated install lands it.
 
-    The optional middle step of ``files.install`` (and so of
-    ``files.transform``, which delegates its write here): a plain shell
-    descriptor yielded *between* the ``InstallSpoolCommand`` transfer and the
-    ``InstallCommand`` install, running the caller's ``validate`` command
-    against the just-spooled ``/tmp`` file. The driver runs every shell
-    descriptor fail-fast, so a non-zero exit raises ``CommandError`` out of
-    ``send_command`` and the ``InstallCommand`` that follows never runs -- the
-    destination keeps whatever it held before, which is exactly the
-    all-or-nothing guarantee Ansible's ``template``/``copy`` ``validate:``
-    gives (``nginx -t -c %s`` on the staged file, a bad config never reaching
-    ``/etc/nginx/nginx.conf``). Validating the spool rather than a separate
-    copy is what makes it atomic: the bytes checked are the very bytes the
-    install is about to ``cp`` into place, in one request and one deploy.
+    The optional middle step of [`files.install`][reemote.modules.files.files.install] (and so of [`files.transform`][reemote.modules.files.files.transform], which delegates its write
+      here): a plain shell descriptor yielded *between* the ``InstallSpoolCommand`` transfer and the
+      ``InstallCommand`` install, running the caller's ``validate`` command against the just-spooled
+      ``/tmp`` file. The driver runs every shell descriptor fail-fast, so a non-zero exit
+      raises ``CommandError`` out of ``send_command`` and the ``InstallCommand`` that follows never runs -- the
+      destination keeps whatever it held before, which is exactly the all-or-nothing
+      guarantee Ansible's ``template``/``copy`` ``validate:`` gives (``nginx -t -c %s`` on the staged file,
+      a bad config never reaching ``/etc/nginx/nginx.conf``). Validating the spool rather than a separate
+      copy is what makes it atomic: the bytes checked are the very bytes the install is
+      about to ``cp`` into place, in one request and one deploy.
 
-    The ``validate`` template's ``{spool}`` and ``{dest}`` placeholders are
-    substituted with the shell-quoted spool and destination paths, so the
-    caller writes them bare (``"nginx -t -c {spool}"``) and a destination
-    carrying spaces or metacharacters still renders as one safe argument.
-    ``{dest}`` is offered for a validator that must know the target name (a
-    tool that infers its config type from the path) even though the file it
-    reads is the spool. The command inherits the request's privilege flags --
-    a ``sudo=True`` install runs the validation elevated, matching Ansible's
-    become-scoped ``validate`` and letting a checker read every file the
-    staged config references -- so it is a regular ``Command``, never a
-    ``TransferCommand`` (which could not elevate).
+    The ``validate`` template's ``{spool}`` and ``{dest}`` placeholders are substituted with the
+      shell-quoted spool and destination paths, so the caller writes them bare (``"nginx -t -c {spool}"``)
+      and a destination carrying spaces or metacharacters still renders as one safe
+      argument. ``{dest}`` is offered for a validator that must know the target name (a
+      tool that infers its config type from the path) even though the file it reads is
+      the spool. The command inherits the request's privilege flags -- a ``sudo=True`` install
+      runs the validation elevated, matching Ansible's become-scoped ``validate`` and letting
+      a checker read every file the staged config references -- so it is a regular
+      ``Command``, never a ``TransferCommand`` (which could not elevate).
+
+    Yielded by [`install`][reemote.modules.files.files.install] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``validate``, ``spool``, ``dest``.
     """
 
     validate: str  # the command template with {spool}/{dest} placeholders
@@ -3102,29 +3425,31 @@ class InstallValidateCommand(Command):
 
 @dataclass(frozen=True)
 class InstallCommand(Command):
-    """Install the spooled file with ``mode`` (and optional owner), then
-    remove the spool file.
+    """Install the spooled file with ``mode`` (and optional owner), then remove the spool
+      file.
 
-    The second half of ``files.install`` and the elevated one: writing a
-    root-owned destination needs root, so the request is flagged
-    ``sudo=True`` and the whole sequence is wrapped in ``sh -c`` -- a bare
-    ``sudo`` prefix would elevate only the first command of the ``&&``
-    chain and leave the cleanup running as the login user, whereas
-    ``sudo sh -c '...'`` runs every step as root, which can always remove
-    the login-user spool file. The sequence creates the destination's
-    parent directory (``mkdir -p``), copies the spooled content over the
-    target file, optionally chowns it to the requested ``user``/``group``,
-    chmods it to the requested mode and removes the spool file -- the
-    ``SystemdFileInstallCommand`` pattern with a caller-chosen mode and
-    owner. The chown precedes the chmod on purpose: a ``chown`` clears a
-    file's setuid/setgid bits, so the requested mode must be applied last
-    to stick. The owner step mirrors ``ChownCommand`` -- a user alone or a
-    ``user:group`` pair render ``chown``, a group alone switches to
-    ``chgrp``, and neither set skips the step entirely (the file stays
-    root-owned, the historical behaviour). All paths and the owner spec
-    are shell-quoted; the mode is the canonical octal-digit int the
-    operation normalised it to and renders unquoted, exactly as
-    ``ChmodCommand`` does.
+    The second half of [`files.install`][reemote.modules.files.files.install] and the elevated one: writing a root-owned destination
+      needs root, so the request is flagged ``sudo=True`` and the whole sequence is wrapped in
+      ``sh -c`` -- a bare ``sudo`` prefix would elevate only the first command of the
+      ``&&`` chain and leave the cleanup running as the login user, whereas ``sudo sh -c '...'``
+      runs every step as root, which can always remove the login-user spool file. The
+      sequence creates the destination's parent directory (``mkdir -p``), copies the spooled
+      content over the target file, optionally chowns it to the requested
+      ``user``/``group``, chmods it to the requested mode and removes the spool file -- the
+      ``SystemdFileInstallCommand`` pattern with a caller-chosen mode and owner. The chown precedes the chmod
+      on purpose: a ``chown`` clears a file's setuid/setgid bits, so the requested mode
+      must be applied last to stick. The owner step mirrors ``ChownCommand`` -- a user alone or
+      a ``user:group`` pair render ``chown``, a group alone switches to ``chgrp``, and neither
+      set skips the step entirely (the file stays root-owned, the historical behaviour).
+      All paths and the owner spec are shell-quoted; the mode is the canonical
+      octal-digit int the operation normalised it to and renders unquoted, exactly as
+      ``ChmodCommand`` does.
+
+    Yielded by [`install`][reemote.modules.files.files.install] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``mode``, ``user``, ``group``.
     """
 
     spool: str  # where InstallSpoolCommand wrote the content
@@ -3166,45 +3491,50 @@ async def install(
 ) -> AsyncGenerator[Command]:
     """Install text or binary content at a path via spool-and-install.
 
-    The destination is not root-only: the install runs as the login user for a
-    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
-    elevates it for a root-owned path such as ``/etc``. Ownership and
-    permissions are the request's -- ``user``/``group``/``mode`` set the
-    file's owner, group and permissions, so ``sudo=True, user="deploy"`` lands
-    a protected-directory file owned by a service account.
+    The destination is not root-only: the install runs as the login user for a path
+      that user can write, and ``sudo=True``/``doas=True``/``su=True`` elevates it for a root-owned path
+      such as ``/etc``. Ownership and permissions are the request's --
+      ``user``/``group``/``mode`` set the file's owner, group and permissions, so ``sudo=True, user="deploy"``
+      lands a protected-directory file owned by a service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        content (str | bytes): The desired content of the file: ``str`` for
-            text (compared against ``FileContents``) or ``bytes`` for binary
-            (compared against ``RemoteFileSha1``, no UTF-8 decode).
+        content (str | bytes): The desired content of the file: ``str`` for text
+            (compared against [`FileContents`][reemote.modules.files.files.FileContents]) or ``bytes`` for binary (compared against [`RemoteFileSha1`][reemote.modules.files.files.RemoteFileSha1],
+            no UTF-8 decode).
         dest (str): The remote path to install the content at.
-        mode (str, optional): The installed file's permissions as
-            octal-digit text (``"0644"``, ``"600"``). Defaults to "0644".
-        user (str | None, optional): The user to own the installed file.
-            Defaults to None (the install's owner: root for an elevated
-            request, the login user otherwise).
-        group (str | None, optional): The group to own the installed file.
-            Defaults to None (the install owner's group).
+        mode (str, optional): The installed file's permissions as octal-digit text
+            (``"0644"``, ``"600"``). Defaults to '0644'.
+        user (str | None, optional): The user to own the installed file. Defaults to
+            None.
+        group (str | None, optional): The group to own the installed file. Defaults
+            to None.
         validate (str | None, optional): A command template run on the spooled
-            ``/tmp`` file between the transfer and the install; a non-zero exit
-            aborts the install and leaves the destination untouched. The
-            ``{spool}`` and ``{dest}`` placeholders are substituted with the
-            shell-quoted spool and destination paths (eg
-            ``"nginx -t -c {spool}"``). Defaults to None (no validation).
+            ``/tmp`` file between the transfer and the install; a non-zero exit aborts
+            the install and leaves the destination untouched. The ``{spool}`` and ``{dest}``
+            placeholders are substituted with the shell-quoted spool and destination
+            paths (eg ``"nginx -t -c {spool}"``). Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer, the optional validation of the spooled
-            file, and the install command, only when the content differs.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    sh -c
     ```
 
+    The spool transfer, the optional validation of the spooled file, and the install
+      command, only when the content differs.
+
+    Descriptor types yielded on changes: ``InstallCommand``, ``InstallBinarySpoolCommand``, ``InstallSpoolCommand``, ``InstallValidateCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -3232,6 +3562,16 @@ async def install(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`RemoteFileSha1`][reemote.modules.files.files.RemoteFileSha1], [`FileContents`][reemote.modules.files.files.FileContents].
+        Early-return gates skip yielding when ``current_sha1 == local_sha1`` or ``current == content`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``InstallCommand`` then ``InstallBinarySpoolCommand`` then ``InstallSpoolCommand``
+          then ``InstallValidateCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A reemote original: the generic "write content to a path"
@@ -3373,45 +3713,44 @@ async def transform(
 ) -> AsyncGenerator[Command]:
     """Edit a remote file through a pure content transform.
 
-    The destination is not root-only: the install runs as the login user for a
-    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
-    elevates it for a root-owned path such as ``/etc``. Ownership and
-    permissions are the request's -- ``user``/``group``/``mode`` forward to
-    the install and set the written file's owner, group and permissions, so
-    ``sudo=True, user="deploy"`` lands a protected-directory file owned by a
-    service account.
+    The destination is not root-only: the install runs as the login user for a path
+      that user can write, and ``sudo=True``/``doas=True``/``su=True`` elevates it for a root-owned path
+      such as ``/etc``. Ownership and permissions are the request's --
+      ``user``/``group``/``mode`` forward to the install and set the written file's owner,
+      group and permissions, so ``sudo=True, user="deploy"`` lands a protected-directory file owned by a
+      service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The remote file to edit.
-        transform (Callable[[str | None], str]): A pure, idempotent callable
-            taking the current content (``str``, or ``None`` when the file is
-            absent) and returning the desired content as a ``str``.
-        mode (str, optional): The installed file's permissions as octal-digit
-            text (``"0644"``, ``"600"``). Defaults to "0644".
-        user (str | None, optional): The user to own the file after the
-            install. Defaults to None (leaves the file's owner unchanged).
-        group (str | None, optional): The group to own the file after the
-            install. Defaults to None (leaves the file's group unchanged).
+        transform (Callable[[str | None], str]): A pure, idempotent callable taking
+            the current content (``str``, or ``None`` when the file is absent) and
+            returning the desired content as a ``str``.
+        mode (str, optional): The installed file's permissions as octal-digit text
+            (``"0644"``, ``"600"``). Defaults to '0644'.
+        user (str | None, optional): The user to own the file after the install.
+            Defaults to None.
+        group (str | None, optional): The group to own the file after the install.
+            Defaults to None.
         validate (str | None, optional): A command template run on the spooled
-            ``/tmp`` file between the transfer and the install, forwarded
-            straight to ``files.install``; a non-zero exit aborts the install
-            and leaves the file untouched. The ``{spool}``/``{dest}``
-            placeholders are substituted with the shell-quoted paths.
-            Defaults to None (no validation).
+            ``/tmp`` file between the transfer and the install, forwarded straight to
+            [`files.install`][reemote.modules.files.files.install]; a non-zero exit aborts the install and leaves the file untouched.
+            The ``{spool}``/``{dest}`` placeholders are substituted with the shell-quoted
+            paths. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer and the install command, when the
-            transformed content differs from the file's current text.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool transfer and the install command, when the transformed content differs
+      from the file's current text.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -3436,6 +3775,9 @@ async def transform(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FileContents`][reemote.modules.files.files.FileContents].
     """
 
     # The spool-and-install sibling of ``files.edit``: the same contract for the
@@ -3504,7 +3846,19 @@ def _ini_set_option(
     no_extra_spaces: bool,
     create: bool,
 ) -> str:
-    """Pure section-scoped INI edit behind ``ini_option`` (no host contact)."""
+    """Pure section-scoped INI edit behind ``ini_option`` (no host contact).
+
+    Args:
+        current (str | None): The ``current`` parameter.
+        section (str): The ``section`` parameter.
+        option (str): The ``option`` parameter.
+        value (str): The ``value`` parameter.
+        no_extra_spaces (bool): The ``no_extra_spaces`` parameter.
+        create (bool): The ``create`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not section.strip() or any(c in section for c in "[]\r\n"):
         raise ValueError(f"Invalid INI section name: {section!r}")
     if not option.strip() or any(c in option for c in "=:[]\r\n"):
@@ -3585,58 +3939,59 @@ async def ini_option(
 ) -> AsyncGenerator[Command]:
     """Set one option in one section of an INI file.
 
-    The destination is not root-only: the install runs as the login user for a
-    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
-    elevates it for a root-owned path such as ``/etc``. Ownership and
-    permissions are the request's -- ``user``/``group``/``mode`` forward to
-    the install and set the written file's owner, group and permissions, so
-    ``sudo=True, user="deploy"`` lands a protected-directory file owned by a
-    service account.
+    The destination is not root-only: the install runs as the login user for a path
+      that user can write, and ``sudo=True``/``doas=True``/``su=True`` elevates it for a root-owned path
+      such as ``/etc``. Ownership and permissions are the request's --
+      ``user``/``group``/``mode`` forward to the install and set the written file's owner,
+      group and permissions, so ``sudo=True, user="deploy"`` lands a protected-directory file owned by a
+      service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The remote INI file to edit (eg ``/etc/yum.repos.d/epel.repo``).
-        section (str): The section holding the option, without brackets
-            (eg ``"epel"``). Appended as a new section when missing.
-        option (str): The option name to set (eg ``"enabled"``). Inserted
-            into the section when missing.
+        section (str): The section holding the option, without brackets (eg
+            ``"epel"``). Appended as a new section when missing.
+        option (str): The option name to set (eg ``"enabled"``). Inserted into the section
+            when missing.
         value (str): The option's desired value as text (eg ``"1"``).
-        no_extra_spaces (bool, optional): Render the line as ``option=value``
-            instead of ``option = value``. Defaults to False.
-        create (bool, optional): Create the file (holding just the section
-            and option) when it is absent; when False an absent file raises
-            ``ValueError``. Defaults to True.
-        mode (str, optional): The installed file's permissions as octal-digit
-            text (``"0644"``, ``"600"``). Defaults to "0644".
-        user (str | None, optional): The user to own the file after the
-            install. Defaults to None (leaves the file's owner unchanged).
-        group (str | None, optional): The group to own the file after the
-            install. Defaults to None (leaves the file's group unchanged).
+        no_extra_spaces (bool, optional): Render the line as ``option=value`` instead of
+            ``option = value``. Defaults to False.
+        create (bool, optional): Create the file (holding just the section and
+            option) when it is absent; when False an absent file raises ``ValueError``.
+            Defaults to True.
+        mode (str, optional): The installed file's permissions as octal-digit text
+            (``"0644"``, ``"600"``). Defaults to '0644'.
+        user (str | None, optional): The user to own the file after the install.
+            Defaults to None.
+        group (str | None, optional): The group to own the file after the install.
+            Defaults to None.
         validate (str | None, optional): A command template run on the spooled
-            ``/tmp`` file between the transfer and the install, forwarded
-            straight to ``files.install``; a non-zero exit aborts the install
-            and leaves the file untouched. The ``{spool}``/``{dest}``
-            placeholders are substituted with the shell-quoted paths.
-            Defaults to None (no validation).
+            ``/tmp`` file between the transfer and the install, forwarded straight to
+            [`files.install`][reemote.modules.files.files.install]; a non-zero exit aborts the install and leaves the file untouched.
+            The ``{spool}``/``{dest}`` placeholders are substituted with the shell-quoted
+            paths. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer and the install command, when the
-            edited content differs from the file's current text.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    option = value
     ```
 
+    The spool transfer and the install command, when the edited content differs from
+      the file's current text.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
-        # Set one option in one section of a root-owned INI file, preserving
-        # every other section, option, comment and blank line (Ansible
-        # ``ini_file`` parity).
+        # Set one option in one section of a root-owned INI file, preserving # every other section, option, comment and blank line.
         yield op(
             files.ini_option,
             name="Enable the epel repo",
@@ -3663,6 +4018,9 @@ async def ini_option(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FileContents`][reemote.modules.files.files.FileContents].
     """
 
     # Ansible ``ini_file`` parity: one option in one section, preserving every
@@ -3784,7 +4142,11 @@ HTPASSWD_BCRYPT_COST = 5
 
 
 def _h64_salt(length: int) -> str:
-    """A fresh salt of ``length`` characters from the htpasswd h64 alphabet."""
+    """A fresh salt of ``length`` characters from the htpasswd h64 alphabet.
+
+    Args:
+        length (int): The ``length`` parameter.
+    """
     return "".join(secrets.choice(_H64) for _ in range(length))
 
 
@@ -3792,9 +4154,13 @@ def _md5_crypt(password: str, salt: str, magic: str = "$apr1$") -> str:
     """PHK's MD5-crypt: Apache's ``$apr1$`` and glibc's ``$1$`` form.
 
     Pure ``hashlib`` implementation of the 1000-round mixing, verified against
-    ``openssl passwd -apr1 -salt``/``-1 -salt`` vectors and randomized passlib
-    cross-checks. ``magic`` selects the variant, ``salt`` is 1-8 h64 characters
-    (``htpasswd -m`` draws 8).
+      ``openssl passwd -apr1 -salt``/``-1 -salt`` vectors and randomized passlib cross-checks. ``magic`` selects the
+      variant, ``salt`` is 1-8 h64 characters (``htpasswd -m`` draws 8).
+
+    Args:
+        password (str): The ``password`` parameter.
+        salt (str): The ``salt`` parameter.
+        magic (str, optional): The ``magic`` parameter. Defaults to '$apr1$'.
     """
     pwd = password.encode("utf-8")
     salt_b = salt.encode("ascii")
@@ -3841,7 +4207,11 @@ def _md5_crypt(password: str, salt: str, magic: str = "$apr1$") -> str:
 
 
 def _sha1_crypt(password: str) -> str:
-    """Apache's ``{SHA}`` form: base64 of the password's raw SHA-1 digest."""
+    """Apache's ``{SHA}`` form: base64 of the password's raw SHA-1 digest.
+
+    Args:
+        password (str): The ``password`` parameter.
+    """
     digest = hashlib.sha1(password.encode("utf-8")).digest()
     return "{SHA}" + base64.b64encode(digest).decode("ascii")
 
@@ -3962,12 +4332,22 @@ _DES_SBOXES: tuple[tuple[int, ...], ...] = (
 
 
 def _des_bits(value: int, width: int) -> list[int]:
-    """``value`` as ``width`` most-significant-first bits."""
+    """``value`` as ``width`` most-significant-first bits.
+
+    Args:
+        value (int): The ``value`` parameter.
+        width (int): The ``width`` parameter.
+    """
     return [(value >> (width - 1 - index)) & 1 for index in range(width)]
 
 
 def _des_perm(bits: list[int], table: tuple[int, ...]) -> int:
-    """Permute ``bits`` through a 1-based DES table, packing MSB-first."""
+    """Permute ``bits`` through a 1-based DES table, packing MSB-first.
+
+    Args:
+        bits (list[int]): The ``bits`` parameter.
+        table (tuple[int, ...]): The ``table`` parameter.
+    """
     out = 0
     for position in table:
         out = (out << 1) | bits[position - 1]
@@ -3975,12 +4355,21 @@ def _des_perm(bits: list[int], table: tuple[int, ...]) -> int:
 
 
 def _des_rotate28(word: int, count: int) -> int:
-    """Rotate a 28-bit half-key left by ``count`` (the key schedule's step)."""
+    """Rotate a 28-bit half-key left by ``count`` (the key schedule's step).
+
+    Args:
+        word (int): The ``word`` parameter.
+        count (int): The ``count`` parameter.
+    """
     return ((word << count) | (word >> (28 - count))) & 0x0FFFFFFF
 
 
 def _des_subkeys(key_bytes: bytes) -> list[int]:
-    """The 16 48-bit DES subkeys for ``key_bytes`` (PC1, shifts, PC2)."""
+    """The 16 48-bit DES subkeys for ``key_bytes`` (PC1, shifts, PC2).
+
+    Args:
+        key_bytes (bytes): The ``key_bytes`` parameter.
+    """
     cd = _des_perm(_des_bits(int.from_bytes(key_bytes[:8], "big"), 64), _DES_PC1)
     c, d = cd >> 28, cd & 0x0FFFFFFF
     keys: list[int] = []
@@ -3995,9 +4384,14 @@ def _des_subkeys(key_bytes: bytes) -> list[int]:
 def _des_feistel(right: int, subkey: int, pairs: tuple[tuple[int, int], ...]) -> int:
     """Expand ``right``, XOR the subkey, run the eight S-boxes and P.
 
-    ``pairs`` are the salt's bit-exchanges, applied to the 48-bit expansion
-    *after* expansion and *before* the XOR -- libxcrypt folds its
-    ``r48l ^ r48r`` swap into the same positions.
+    ``pairs`` are the salt's bit-exchanges, applied to the 48-bit expansion *after*
+      expansion and *before* the XOR -- libxcrypt folds its ``r48l ^ r48r`` swap into the same
+      positions.
+
+    Args:
+        right (int): The ``right`` parameter.
+        subkey (int): The ``subkey`` parameter.
+        pairs (tuple[tuple[int, int], ...]): The ``pairs`` parameter.
     """
     x = _des_perm(_des_bits(right, 32), _DES_EXPANSION)
     for first, second in pairs:
@@ -4021,9 +4415,16 @@ def _des_block(
 ) -> bytes:
     """DES on one 64-bit block: IP, ``rounds`` x 16 Feistel rounds, FP.
 
-    ``rounds > 1`` repeats the *same* 16 subkeys, swapping the halves once more
-    per pass and never rotating the key -- that is BSD crypt's iteration, not
-    iterated DES. ``pairs`` carries the salt's bit-exchanges.
+    ``rounds > 1`` repeats the *same* 16 subkeys, swapping the halves once more per pass and
+      never rotating the key -- that is BSD crypt's iteration, not iterated DES. ``pairs``
+      carries the salt's bit-exchanges.
+
+    Args:
+        key_bytes (bytes): The ``key_bytes`` parameter.
+        block_bytes (bytes): The ``block_bytes`` parameter.
+        pairs (tuple[tuple[int, int], ...], optional): The ``pairs`` parameter.
+            Defaults to ().
+        rounds (int, optional): The ``rounds`` parameter. Defaults to 1.
     """
     keys = _des_subkeys(key_bytes)
     pre = _des_perm(_des_bits(int.from_bytes(block_bytes, "big"), 64), _DES_IP)
@@ -4041,8 +4442,11 @@ def _des_salt_pairs(salt12: int) -> tuple[tuple[int, int], ...]:
     """The 12 salt bits as (high, low) bit-index pairs of the 48-bit expansion.
 
     Salt bit ``i`` exchanges the expansion's most-significant-first positions
-    ``i`` and ``i + 24``; in the integer the S-boxes read, position ``p`` is bit
-    ``47 - p``.
+      ``i`` and ``i + 24``; in the integer the S-boxes read, position ``p`` is bit
+      ``47 - p``.
+
+    Args:
+        salt12 (int): The ``salt12`` parameter.
     """
     return tuple(
         (47 - index, 23 - index) for index in range(12) if (salt12 >> index) & 1
@@ -4050,7 +4454,11 @@ def _des_salt_pairs(salt12: int) -> tuple[tuple[int, int], ...]:
 
 
 def _h64_encode(block: bytes) -> str:
-    """Pack ``block`` MSB-first into h64 characters (6 bits each)."""
+    """Pack ``block`` MSB-first into h64 characters (6 bits each).
+
+    Args:
+        block (bytes): The ``block`` parameter.
+    """
     out: list[str] = []
     acc = 0
     bits = 0
@@ -4068,11 +4476,14 @@ def _h64_encode(block: bytes) -> str:
 def _des_crypt(password: str, salt: str) -> str:
     """Classic BSD DES-crypt: the 13-character ``crypt(3)`` password hash.
 
-    The first two characters of ``salt`` are the stored salt. ``password``
-    contributes its first 8 bytes, each shifted left by one (the 64-bit DES
-    key), the block encrypted is eight zero bytes, and 25 passes of one fixed
-    subkey schedule run with the salt exchanging expansion bits -- verified
-    byte-for-byte against ``perl``'s ``crypt()``.
+    The first two characters of ``salt`` are the stored salt. ``password`` contributes its
+      first 8 bytes, each shifted left by one (the 64-bit DES key), the block encrypted
+      is eight zero bytes, and 25 passes of one fixed subkey schedule run with the salt
+      exchanging expansion bits -- verified byte-for-byte against ``perl``'s ``crypt()``.
+
+    Args:
+        password (str): The ``password`` parameter.
+        salt (str): The ``salt`` parameter.
     """
     pwd = password.encode("utf-8")[:8].ljust(8, b"\x00")
     key = bytes((char << 1) & 0xFF for char in pwd)
@@ -4087,9 +4498,15 @@ def _des_crypt(password: str, salt: str) -> str:
 def _pi_hex_digits(digits: int) -> str:
     """The first ``digits`` fractional hex digits of pi (Machin's formula).
 
-    Blowfish's initial P-array and S-boxes *are* the hexadecimal digits of pi,
-    so deriving them keeps 1042 constants out of the source. Ten extra digits
-    are computed and discarded so the truncation cannot round the last word.
+    Blowfish's initial P-array and S-boxes *are* the hexadecimal digits of pi, so
+      deriving them keeps 1042 constants out of the source. Ten extra digits are
+      computed and discarded so the truncation cannot round the last word.
+
+    Args:
+        digits (int): The ``digits`` parameter.
+
+    Raises:
+        RuntimeError: When the host state cannot be handled as expected.
     """
     scale = 16 ** (digits + 10)
 
@@ -4115,7 +4532,10 @@ _BLOWFISH_TABLES: tuple[list[int], list[list[int]]] | None = None
 
 
 def _blowfish_tables() -> tuple[list[int], list[list[int]]]:
-    """The 18 P-array words and four 256-entry S-boxes from pi's hex digits."""
+    """The 18 P-array words and four 256-entry S-boxes from pi's hex digits.
+
+    Args:
+    """
     global _BLOWFISH_TABLES
     if _BLOWFISH_TABLES is None:
         hexs = _pi_hex_digits((18 + 4 * 256) * 8)
@@ -4128,7 +4548,11 @@ def _blowfish_tables() -> tuple[list[int], list[list[int]]]:
 
 
 def _bcrypt_b64_encode(data: bytes) -> str:
-    """OpenBSD bcrypt's base-64: 6-bit groups, MSB-first, no padding."""
+    """OpenBSD bcrypt's base-64: 6-bit groups, MSB-first, no padding.
+
+    Args:
+        data (bytes): The ``data`` parameter.
+    """
     out: list[str] = []
     index = 0
     while index < len(data):
@@ -4147,7 +4571,11 @@ def _bcrypt_b64_encode(data: bytes) -> str:
 
 
 def _bcrypt_b64_decode(text: str) -> bytes:
-    """Inverse of ``_bcrypt_b64_encode``, dropping the trailing bits."""
+    """Inverse of ``_bcrypt_b64_encode``, dropping the trailing bits.
+
+    Args:
+        text (str): The ``text`` parameter.
+    """
     out = bytearray()
     acc = 0
     bits = 0
@@ -4161,7 +4589,12 @@ def _bcrypt_b64_decode(text: str) -> bytes:
 
 
 def _bf_stream_word(data: bytes, offset: int) -> int:
-    """The 4 big-endian key/data bytes bcrypt XORs in, cycling past the end."""
+    """The 4 big-endian key/data bytes bcrypt XORs in, cycling past the end.
+
+    Args:
+        data (bytes): The ``data`` parameter.
+        offset (int): The ``offset`` parameter.
+    """
     if not data:
         return 0
     word = 0
@@ -4173,11 +4606,10 @@ def _bf_stream_word(data: bytes, offset: int) -> int:
 class _Blowfish:
     """Blowfish subkeys plus the two salted expansions bcrypt needs.
 
-    A minimal port of OpenBSD's ``blowfish`` block cipher: 16 Feistel rounds
-    over the P-array and S-boxes, and the two key schedules bcrypt uses --
-    ``expandstate`` (XOR the key into P, then walk the whole subkey array
-    self-encrypting with the *data* stream XORed into the running block) and
-    ``expand0state`` (the same walk with no data stream).
+    A minimal port of OpenBSD's ``blowfish`` block cipher: 16 Feistel rounds over the
+      P-array and S-boxes, and the two key schedules bcrypt uses -- ``expandstate`` (XOR the key
+      into P, then walk the whole subkey array self-encrypting with the *data* stream
+      XORed into the running block) and ``expand0state`` (the same walk with no data stream).
     """
 
     def __init__(self, p_init: list[int], s_init: list[list[int]]):
@@ -4187,7 +4619,9 @@ class _Blowfish:
         self.s = [list(box) for box in s_init]
 
     def reset(self) -> None:
-        """Restore the pi-derived tables so one engine can hash repeatedly."""
+        """Restore the pi-derived tables so one engine can hash repeatedly.
+
+        """
         self.p = list(self._p_init)
         self.s = [list(box) for box in self._s_init]
 
@@ -4198,7 +4632,9 @@ class _Blowfish:
         return (v + s[3][x & 0xFF]) & _MASK32
 
     def encipher(self, left: int, right: int) -> tuple[int, int]:
-        """One 64-bit Blowfish block, as the pair of 32-bit halves."""
+        """One 64-bit Blowfish block, as the pair of 32-bit halves.
+
+        """
         p = self.p
         for index in range(16):
             left ^= p[index]
@@ -4216,7 +4652,9 @@ class _Blowfish:
             j += 4
 
     def _walk(self, data: bytes | None) -> None:
-        """Self-encrypt the whole subkey array, optionally XORing ``data`` in."""
+        """Self-encrypt the whole subkey array, optionally XORing ``data`` in.
+
+        """
         datal = datar = 0
         j = 0
         cycle = max(len(data), 1) if data else 1
@@ -4239,12 +4677,16 @@ class _Blowfish:
                 self.s[box][pair], self.s[box][pair + 1] = datal, datar
 
     def expand0state(self, key: bytes) -> None:
-        """``Blowfish_expand0state``: key into P, then walk with no data."""
+        """``Blowfish_expand0state``: key into P, then walk with no data.
+
+        """
         self._xor_key(key)
         self._walk(None)
 
     def expandstate(self, data: bytes, key: bytes) -> None:
-        """``Blowfish_expandstate``: key into P, walk with the data stream."""
+        """``Blowfish_expandstate``: key into P, walk with the data stream.
+
+        """
         self._xor_key(key)
         self._walk(data)
 
@@ -4258,14 +4700,19 @@ _BCRYPT_CTEXT = (
 def _bcrypt_crypt(password: str, salt: str, cost: int, ident: str = "2y") -> str:
     """OpenBSD bcrypt in the Apache-compatible ``$2y$`` form.
 
-    ``salt`` is the 22-character bcrypt base-64 of 16 salt bytes, ``cost`` the
-    log2 iteration count rendered as two digits. The password (including its
-    terminating NUL, truncated to 72 bytes as the format mandates) drives
-    ``expandstate`` against the salt, then ``2**cost`` pairs of
-    ``expand0state`` -- password, then salt -- and finally the fixed ciphertext
-    through 64 passes of three blocks; the digest's first 23 bytes encode in
-    bcrypt base-64. Verified byte-for-byte against the reference C
-    implementation.
+    ``salt`` is the 22-character bcrypt base-64 of 16 salt bytes, ``cost`` the log2
+      iteration count rendered as two digits. The password (including its terminating
+      NUL, truncated to 72 bytes as the format mandates) drives ``expandstate`` against the
+      salt, then ``2**cost`` pairs of ``expand0state`` -- password, then salt -- and finally the
+      fixed ciphertext through 64 passes of three blocks; the digest's first 23 bytes
+      encode in bcrypt base-64. Verified byte-for-byte against the reference C
+      implementation.
+
+    Args:
+        password (str): The ``password`` parameter.
+        salt (str): The ``salt`` parameter.
+        cost (int): The ``cost`` parameter.
+        ident (str, optional): The ``ident`` parameter. Defaults to '2y'.
     """
     engine = _Blowfish(*_blowfish_tables())
     salt_bytes = _bcrypt_b64_decode(salt)[:16]
@@ -4284,7 +4731,10 @@ def _bcrypt_crypt(password: str, salt: str, cost: int, ident: str = "2y") -> str
 
 
 def _bcrypt_salt() -> str:
-    """A fresh 16-byte salt, encoded in the 22-character bcrypt base-64."""
+    """A fresh 16-byte salt, encoded in the 22-character bcrypt base-64.
+
+    Args:
+    """
     return _bcrypt_b64_encode(secrets.token_bytes(16))
 
 
@@ -4292,10 +4742,13 @@ def _bcrypt_parse(stored: str) -> tuple[str, int, str] | None:
     """``(ident, cost, salt)`` from a stored ``$2[a-y]$`` hash, None if not one.
 
     The layout is ``$``, the two-character ident, ``$``, the two-digit cost,
-    ``$`` and the 22-character salt, so 60 characters in total. A value that
-    merely *looks* like bcrypt (a shorter line, a non-digit cost, a character
-    outside the bcrypt alphabet) is rejected here rather than raising from the
-    decoder, so ``htpasswd_verify`` can fall through to the next handler.
+      ``$`` and the 22-character salt, so 60 characters in total. A value that merely
+      *looks* like bcrypt (a shorter line, a non-digit cost, a character outside the
+      bcrypt alphabet) is rejected here rather than raising from the decoder, so ``htpasswd_verify``
+      can fall through to the next handler.
+
+    Args:
+        stored (str): The ``stored`` parameter.
     """
     if len(stored) < 29 or not stored.startswith("$2"):
         return None
@@ -4317,10 +4770,20 @@ def _bcrypt_parse(stored: str) -> tuple[str, int, str] | None:
 def htpasswd_scheme(hash_scheme: str) -> str:
     """The canonical ``hash_scheme`` name, raising on an unimplemented one.
 
-    The single source of truth for what a caller may ask for: the six
-    ``HTPASSWD_SCHEMES`` spellings plus the Ansible-side aliases they are
-    reached through (``"sha1"``, ``"crypt"``, ...). Callers that store or
-    display the scheme can validate through this without hashing.
+    The single source of truth for what a caller may ask for: the six ``HTPASSWD_SCHEMES``
+      spellings plus the Ansible-side aliases they are reached through (``"sha1"``,
+      ``"crypt"``, ...). Callers that store or display the scheme can validate through this
+      without hashing.
+
+    Args:
+        hash_scheme (str): The ``hash_scheme`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+
+    Note: Implementation details
+        Return annotation is ``str``; implementation helpers run directly without an
+          async operation context.
     """
     scheme = hash_scheme.strip().lower()
     scheme = _HTPASSWD_SCHEME_ALIASES.get(scheme, scheme)
@@ -4337,11 +4800,21 @@ def htpasswd_scheme(hash_scheme: str) -> str:
 def htpasswd_hash(password: str, hash_scheme: str = "apr_md5_crypt") -> str:
     """Hash ``password`` for an htpasswd line in ``hash_scheme``.
 
-    Every hashed scheme draws a fresh salt from the CSPRNG, so two calls never
-    return the same text -- which is why the entry edit verifies a stored hash
-    instead of comparing it (``htpasswd_verify``). ``bcrypt`` hashes at
-    ``HTPASSWD_BCRYPT_COST`` and ``descrypt`` uses only the password's
-    first 8 characters, as the format itself dictates.
+    Every hashed scheme draws a fresh salt from the CSPRNG, so two calls never return
+      the same text -- which is why the entry edit verifies a stored hash instead of
+      comparing it (``htpasswd_verify``). ``bcrypt`` hashes at ``HTPASSWD_BCRYPT_COST`` and ``descrypt`` uses only the
+      password's first 8 characters, as the format itself dictates.
+
+    Args:
+        password (str): The ``password`` parameter.
+        hash_scheme (str, optional): The ``hash_scheme`` parameter. Defaults to
+            'apr_md5_crypt'.
+
+    Note: Implementation details
+        Early-return gates skip yielding when ``scheme == 'plain'`` or ``scheme == 'apr_md5_crypt'`` or ``scheme == 'md5_crypt'`` or ``scheme == 'apr_sha1'``
+          or ``scheme == 'bcrypt'`` holds, leaving ``ctx.changed`` unset for that branch.
+        Return annotation is ``str``; implementation helpers run directly without an
+          async operation context.
     """
     scheme = htpasswd_scheme(hash_scheme)
     if scheme == "plain":
@@ -4360,13 +4833,22 @@ def htpasswd_hash(password: str, hash_scheme: str = "apr_md5_crypt") -> str:
 def htpasswd_verify(password: str, stored: str) -> bool:
     """Whether ``password`` verifies against one line's stored ``hash`` field.
 
-    The mirror of the Ansible module's verify-then-keep: it dispatches on the
-    stored form, not on the requested scheme, so a managed line whose hash
-    already proves the desired password is reproduced byte-for-byte. A stored
-    field equal to the password verifies outright -- passlib's htpasswd context
-    carries a ``plaintext`` handler for exactly that case, and checking it first
-    keeps a 13-character plaintext password (which is also a well-formed DES
-    hash shape) from churning on every deploy.
+    The mirror of the Ansible module's verify-then-keep: it dispatches on the stored
+      form, not on the requested scheme, so a managed line whose hash already proves the
+      desired password is reproduced byte-for-byte. A stored field equal to the password
+      verifies outright -- passlib's htpasswd context carries a ``plaintext`` handler for
+      exactly that case, and checking it first keeps a 13-character plaintext password
+      (which is also a well-formed DES hash shape) from churning on every deploy.
+
+    Args:
+        password (str): The ``password`` parameter.
+        stored (str): The ``stored`` parameter.
+
+    Note: Implementation details
+        Early-return gates skip yielding when ``stored == password`` or ``stored.startswith(('$apr1$', '$1$'))`` or ``stored.startswith('{SHA}')`` or ``bcrypt is not None``
+          or ``len(stored) == 13 and all((char in _H64 for char in stored))`` holds, leaving ``ctx.changed`` unset for that branch.
+        Return annotation is ``bool``; implementation helpers run directly without an
+          async operation context.
     """
     if stored == password:
         return True
@@ -4395,25 +4877,28 @@ def htpasswd_entry(
 ) -> str:
     """The desired file text for one ``name:hash`` entry of an htpasswd file.
 
-    Pure, control-side and a fixpoint: the managed line is *verified* rather
-    than compared, so a stored hash that already proves ``password`` is
-    reproduced byte-for-byte (no fresh salt) and applying the edit to its own
-    output changes nothing. A new or stale line is appended or rewritten with a
-    freshly hashed one, ``present=False`` drops the line, and every other line
-    -- comment, blank, another user -- keeps its place and content.
+    Pure, control-side and a fixpoint: the managed line is *verified* rather than
+      compared, so a stored hash that already proves ``password`` is reproduced byte-for-byte
+      (no fresh salt) and applying the edit to its own output changes nothing. A new or
+      stale line is appended or rewritten with a freshly hashed one, ``present=False`` drops the
+      line, and every other line -- comment, blank, another user -- keeps its place and
+      content.
 
     Args:
         current (str | None): The file's present text, ``None`` when absent.
         username (str): The credential's user name (no colon).
         password (str | None, optional): The password to hash; required when
             ``present``. Defaults to None.
-        hash_scheme (str, optional): The scheme to hash a changed entry with;
-            see ``htpasswd_hash``. Defaults to "apr_md5_crypt".
-        present (bool, optional): Ensure the entry, or remove it. Defaults
-            to True.
+        hash_scheme (str, optional): The scheme to hash a changed entry with; see
+            ``htpasswd_hash``. Defaults to 'apr_md5_crypt'.
+        present (bool, optional): Ensure the entry, or remove it. Defaults to True.
 
-    Returns:
-        str: The whole file's desired text, newline-terminated.
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+
+    Note: Implementation details
+        Return annotation is ``str``; implementation helpers run directly without an
+          async operation context.
     """
     if not username:
         raise ValueError("htpasswd username must be a non-empty string")
@@ -4464,55 +4949,49 @@ async def htpasswd(
 ) -> AsyncGenerator[Command]:
     """Add, update or remove one entry in an Apache htpasswd file.
 
-    The destination is not root-only: the install runs as the login user for a
-    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
-    elevates it for a root-owned path such as ``/etc``. Ownership and
-    permissions are the request's -- ``owner``/``group``/``mode`` forward to
-    the install and set the written file's owner, group and permissions, so
-    ``sudo=True, owner="root"`` lands a protected-directory file owned by
-    root.
+    The destination is not root-only: the install runs as the login user for a path
+      that user can write, and ``sudo=True``/``doas=True``/``su=True`` elevates it for a root-owned path
+      such as ``/etc``. Ownership and permissions are the request's --
+      ``owner``/``group``/``mode`` forward to the install and set the written file's owner,
+      group and permissions, so ``sudo=True, owner="root"`` lands a protected-directory file owned by root.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        path (str): The remote htpasswd file to manage (eg
-            ``/etc/apache2/.htpasswd``). Created with its parent directory
-            when absent.
+        path (str): The remote htpasswd file to manage (eg ``/etc/apache2/.htpasswd``). Created with
+            its parent directory when absent.
         username (str): The credential's user name -- Ansible's ``name``, which
-            cannot be spelled here because ``op()`` consumes ``name`` for the
-            request label (``username`` is that parameter's own alias).
-        password (str | None, optional): The password to hash for ``username``;
-            required when ``present``. Defaults to None.
-        hash_scheme (str, optional): How to hash a new or changed entry: the
-            Apache default ``"apr_md5_crypt"`` (``$apr1$``), ``"md5_crypt"``
-            (``$1$``), ``"apr_sha1"`` (``{SHA}``, also accepted as ``"sha1"`` /
-            ``"ldap_sha1"``), ``"bcrypt"`` (``$2y$``), ``"descrypt"``
-            (traditional DES, also ``"crypt"``/``"des_crypt"``) or ``"plain"``.
-            Defaults to "apr_md5_crypt".
-        owner (str | None, optional): The user to own the file after the
-            install. Defaults to None (leaves the file's owner unchanged).
-        group (str | None, optional): The group to own the file after the
-            install. Defaults to None (leaves the file's group unchanged).
-        mode (str, optional): The installed file's permissions as octal-digit
-            text (``"0640"``, ``"600"``). Defaults to "0640" -- stored hashes
-            are readable by any local user at ``0644``.
-        present (bool, optional): Ensure the entry exists, or remove it
-            (Ansible's ``state: absent``). Defaults to True.
+            cannot be spelled here because ``op()`` consumes ``name`` for the request
+            label (``username`` is that parameter's own alias).
+        password (str | None, optional): The password to hash for ``username``; required
+            when ``present``. Defaults to None.
+        hash_scheme (str, optional): How to hash a new or changed entry: the Apache
+            default ``"apr_md5_crypt"`` (``$apr1$``), ``"md5_crypt"`` (``$1$``), ``"apr_sha1"`` (``{SHA}``, also
+            accepted as ``"sha1"`` / ``"ldap_sha1"``), ``"bcrypt"`` (``$2y$``), ``"descrypt"`` (traditional
+            DES, also ``"crypt"``/``"des_crypt"``) or ``"plain"``. Defaults to 'apr_md5_crypt'.
+        owner (str | None, optional): The user to own the file after the install.
+            Defaults to None.
+        group (str | None, optional): The group to own the file after the install.
+            Defaults to None.
+        mode (str, optional): The installed file's permissions as octal-digit text
+            (``"0640"``, ``"600"``). Defaults to '0640'.
+        present (bool, optional): Ensure the entry exists, or remove it (Ansible's
+            ``state: absent``). Defaults to True.
         validate (str | None, optional): A command template run on the spooled
-            ``/tmp`` file between the transfer and the install, forwarded
-            straight to ``files.install``. Defaults to None (no validation).
+            ``/tmp`` file between the transfer and the install, forwarded straight to
+            [`files.install`][reemote.modules.files.files.install]. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer and the install command, only
-            when the managed line changes.
+    **Commands yielded:**
 
-    **Raises:**
+    The spool transfer and the install command, only when the managed line changes.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -4551,6 +5030,11 @@ async def htpasswd(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FileContents`][reemote.modules.files.files.FileContents].
+        Early-return gates skip yielding when ``not present and current is None`` holds, leaving ``ctx.changed`` unset for
+          that branch.
     """
 
     # Ansible ``community.general.htpasswd`` parity (issue #74), and the shape
@@ -4621,23 +5105,22 @@ _FETCH_USER_AGENT = "reemote (+https://reemote.org)"
 def _fetch_url_bytes(url: str) -> bytes:
     """Fetch an ``http(s)`` ``url`` control-side and return its body bytes.
 
-    The single network read behind ``files.fetch_url`` (and so
-    ``files.download_url``), run in a worker thread
-    (``asyncio.to_thread``) because ``urllib`` blocks the event loop. The
-    *control* machine -- not the target host -- opens the connection, so the
-    download works when only the control side has internet egress and the host
-    never needs ``curl``/``wget`` (the same control-side-fetch stance the
-    ``dnf.key``/``apt.key``/``gpg.key`` stream workaround already takes, now
-    behind a first-class operation; ``files.download`` is the host-side
-    alternative for a fleet that has egress and no control-side route). The
-    caller validates the scheme, so this only ever sees an ``http(s)`` URL. The
-    request carries
-    :data:`_FETCH_USER_AGENT` rather than ``urllib``'s default
-    ``Python-urllib/3.x``, which vendor CDNs serving release keys and tarballs
-    (``www.rabbitmq.com`` among them) answer with ``403``. An unreachable URL or
-    a non-2xx response raises ``urllib.error.URLError``/``HTTPError`` (both
-    ``OSError`` subclasses), which propagates out of the deploy exactly as a host
-    connection error would. Tests replace this function to stay offline.
+    The single network read behind [`files.fetch_url`][reemote.modules.files.files.fetch_url] (and so [`files.download_url`][reemote.modules.files.files.download_url]), run in a worker thread
+      (``asyncio.to_thread``) because ``urllib`` blocks the event loop. The *control* machine -- not the
+      target host -- opens the connection, so the download works when only the control
+      side has internet egress and the host never needs ``curl``/``wget`` (the same
+      control-side-fetch stance the [`dnf.key`][reemote.modules.dnf.dnf.key]/[`apt.key`][reemote.modules.apt.apt.key]/[`gpg.key`][reemote.modules.gpg.gpg.key] stream workaround already
+      takes, now behind a first-class operation; [`files.download`][reemote.modules.files.files.download] is the host-side alternative
+      for a fleet that has egress and no control-side route). The caller validates the
+      scheme, so this only ever sees an ``http(s)`` URL. The request carries ``_FETCH_USER_AGENT``
+      rather than ``urllib``'s default ``Python-urllib/3.x``, which vendor CDNs serving release keys
+      and tarballs (``www.rabbitmq.com`` among them) answer with ``403``. An unreachable URL or a
+      non-2xx response raises ``urllib.error.URLError``/``HTTPError`` (both ``OSError`` subclasses), which
+      propagates out of the deploy exactly as a host connection error would. Tests
+      replace this function to stay offline.
+
+    Args:
+        url (str): The ``url`` parameter.
     """
     request = urllib.request.Request(url, headers={"User-Agent": _FETCH_USER_AGENT})
     with urllib.request.urlopen(request) as response:
@@ -4648,11 +5131,16 @@ def _parse_checksum(checksum: str) -> tuple[str, str]:
     """Split an Ansible-style ``"<algorithm>:<hexdigest>"`` checksum spec.
 
     Returns the lowercased algorithm name and the lowercased expected digest,
-    validating that the algorithm is one ``hashlib`` knows. A malformed spec
-    (no ``:`` separator, an empty algorithm or digest) or an unknown algorithm
-    raises ``ValueError`` before any fetch, so a typo fails fast at the deploy
-    line rather than after a network round-trip. The spelling mirrors
-    Ansible's ``get_url`` ``checksum`` (``"sha256:9f2c..."``).
+      validating that the algorithm is one ``hashlib`` knows. A malformed spec (no ``:``
+      separator, an empty algorithm or digest) or an unknown algorithm raises ``ValueError``
+      before any fetch, so a typo fails fast at the deploy line rather than after a
+      network round-trip. The spelling mirrors Ansible's ``get_url`` ``checksum`` (``"sha256:9f2c..."``).
+
+    Args:
+        checksum (str): The ``checksum`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     algorithm, sep, expected = checksum.partition(":")
     algorithm = algorithm.strip().lower()
@@ -4670,13 +5158,19 @@ def _parse_checksum(checksum: str) -> tuple[str, str]:
 async def _fetch_url_verified(url: str, checksum: str | None) -> bytes:
     """Scheme-guarded, checksum-verified control-side fetch of a URL's bytes.
 
-    The shared fetch half of ``files.fetch_url`` and ``files.download_url``:
-    reject a non-http(s) scheme and parse the optional checksum *before* any
-    fetch, so a typo fails fast at the call line rather than after a network
-    round-trip, then verify the digest against the raw bytes. The body is
-    returned undecoded -- ``fetch_url`` applies its text-only UTF-8 decode on
-    top, while ``download_url`` falls back to install's binary path when the
-    decode fails. Tests replace ``_fetch_url_bytes`` to stay offline.
+    The shared fetch half of [`files.fetch_url`][reemote.modules.files.files.fetch_url] and [`files.download_url`][reemote.modules.files.files.download_url]: reject a non-http(s) scheme and
+      parse the optional checksum *before* any fetch, so a typo fails fast at the call
+      line rather than after a network round-trip, then verify the digest against the
+      raw bytes. The body is returned undecoded -- ``fetch_url`` applies its text-only UTF-8
+      decode on top, while ``download_url`` falls back to install's binary path when the decode
+      fails. Tests replace ``_fetch_url_bytes`` to stay offline.
+
+    Args:
+        url (str): The ``url`` parameter.
+        checksum (str | None): The ``checksum`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     if not url.startswith(("http://", "https://")):
         raise ValueError(f"url must be an http(s) URL, got: {url!r}")
@@ -4697,33 +5191,26 @@ async def _fetch_url_verified(url: str, checksum: str | None) -> bytes:
 async def fetch_url(url: str, *, checksum: str | None = None) -> str:
     """Fetch an ``http(s)`` URL control-side and return its body as text.
 
-    The control-side GET helper -- Ansible's ``uri`` with ``return_content:
-    true`` mapped to a plain coroutine. It is **not an operation**: call it
-    from ``main()`` (or any control-side code), never through ``op()``, and
-    freeze the returned text into the per-host plan the deploy consumes --
-    the fetch-once-then-freeze recipe that keeps both deploy phases
-    deterministic. ``files.download_url`` is the install-at-a-path sibling and
-    shares the scheme guard and checksum contract through
-    ``_fetch_url_verified``; unlike this helper it also installs a binary
-    body (issue #23), so a binary URL belongs there, not here.
+    The control-side GET helper -- Ansible's ``uri`` with ``return_content: true`` mapped to a plain
+      coroutine. It is **not an operation**: call it from ``main()`` (or any control-side
+      code), never through ``op()``, and freeze the returned text into the per-host plan
+      the deploy consumes -- the fetch-once-then-freeze recipe that keeps both deploy
+      phases deterministic. [`files.download_url`][reemote.modules.files.files.download_url] is the install-at-a-path sibling and shares the
+      scheme guard and checksum contract through ``_fetch_url_verified``; unlike this helper it also
+      installs a binary body, so a binary URL belongs there, not here.
 
     Args:
         url (str): The ``http(s)`` URL to fetch control-side.
-        checksum (str | None, optional): An Ansible-style
-            ``"<algorithm>:<hexdigest>"`` (eg ``"sha384:9f2c..."``) the fetched
-            bytes must match; a mismatch raises ``ValueError`` before the
-            caller sees the content. Defaults to None (fetch without
-            verification).
+        checksum (str | None, optional): An Ansible-style ``"<algorithm>:<hexdigest>"`` (eg ``"sha384:9f2c..."``) the
+            fetched bytes must match; a mismatch raises ``ValueError`` before the caller sees
+            the content. Defaults to None.
 
-    Returns:
-        str: The response body decoded as UTF-8.
+    Raises:
+        ValueError: When an argument value or host response fails validation.
 
-    **Raises:**
-
-    ```python
-    OSError, ValueError
-    ```
-
+    Note: Implementation details
+        Return annotation is ``str``; implementation helpers run directly without an
+          async operation context.
     """
 
     # The uri ``return_content: true`` GET shape: the *control* machine opens
@@ -4772,53 +5259,44 @@ async def download_url(
     validate: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Download a text or binary file from a URL to the controller, then
-    install it at a path on the host.
+    """Download a text or binary file from a URL to the controller, then install it at a
+      path on the host.
 
-    The destination is not root-only: the install runs as the login user for a
-    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
-    elevates it for a root-owned path such as ``/etc``. Ownership and
-    permissions are the request's -- ``user``/``group``/``mode`` forward to
-    the install, so ``sudo=True, user="deploy"`` lands a protected-directory
-    file owned by a service account.
+    The destination is not root-only: the install runs as the login user for a path
+      that user can write, and ``sudo=True``/``doas=True``/``su=True`` elevates it for a root-owned path
+      such as ``/etc``. Ownership and permissions are the request's --
+      ``user``/``group``/``mode`` forward to the install, so ``sudo=True, user="deploy"`` lands a
+      protected-directory file owned by a service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         url (str): The ``http(s)`` URL to fetch control-side.
         dest (str): The remote path to install the downloaded content at.
-        mode (str, optional): The installed file's permissions as octal-digit
-            text (``"0644"``, ``"600"``). Defaults to "0644".
-        checksum (str | None, optional): An Ansible-style
-            ``"<algorithm>:<hexdigest>"`` (eg ``"sha256:9f2c..."``) the fetched
-            bytes must match; a mismatch raises ``ValueError`` before anything
-            is written. Pinning it is what makes the two-phase fetch
-            deterministic -- both phases verify the same digest, so the plan
-            and the apply install byte-identical content. Defaults to None
-            (fetch without verification).
-        user (str | None, optional): The user to own the installed file.
-            Defaults to None (the install's owner: root for an elevated
-            request, the login user otherwise).
-        group (str | None, optional): The group to own the installed file.
-            Defaults to None (the install owner's group).
+        mode (str, optional): The installed file's permissions as octal-digit text
+            (``"0644"``, ``"600"``). Defaults to '0644'.
+        checksum (str | None, optional): An Ansible-style ``"<algorithm>:<hexdigest>"`` (eg ``"sha256:9f2c..."``) the
+            fetched bytes must match; a mismatch raises ``ValueError`` before anything is
+            written. Pinning it is what makes the two-phase fetch deterministic -- both
+            phases verify the same digest, so the plan and the apply install
+            byte-identical content. Defaults to None.
+        user (str | None, optional): The user to own the installed file. Defaults to
+            None.
+        group (str | None, optional): The group to own the installed file. Defaults
+            to None.
         validate (str | None, optional): A command template run on the spooled
-            ``/tmp`` file between the transfer and the install, forwarded
-            straight to ``files.install``; a non-zero exit aborts the install
-            and leaves the destination untouched. The ``{spool}``/``{dest}``
-            placeholders are substituted with the shell-quoted paths.
-            Defaults to None (no validation).
+            ``/tmp`` file between the transfer and the install, forwarded straight to
+            [`files.install`][reemote.modules.files.files.install]; a non-zero exit aborts the install and leaves the destination
+            untouched. The ``{spool}``/``{dest}`` placeholders are substituted with the
+            shell-quoted paths. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The spool transfer and the install command, only when the
-            downloaded content differs from the file's current content.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OSError, ValueError
-    ```
+    The spool transfer and the install command, only when the downloaded content
+      differs from the file's current content.
 
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -4848,6 +5326,11 @@ async def download_url(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # The general download-to-path operation, and the answer to the friction
@@ -4977,12 +5460,17 @@ def _download_pairs(
 ) -> tuple[tuple[str, str], ...]:
     """Validate a ``(key, value)`` option and return it as a pair tuple.
 
-    pyinfra takes ``headers``/``extra_curl_args``/``extra_wget_args`` as dicts;
-    a request argument must be hashable, so reemote spells them as tuples of
-    two-string pairs (the ``buildx``/``incus`` shape). Anything else -- a dict
-    passed straight through, a bare string, a pair of the wrong arity, an empty
-    key -- raises before a fact read, so a malformed option fails at the deploy
-    line rather than rendering a broken ``curl`` invocation.
+    Anything else -- a dict passed straight through, a bare string, a pair of the
+      wrong arity, an empty key -- raises before a fact read, so a malformed option
+      fails at the deploy line rather than rendering a broken ``curl`` invocation.
+
+    Args:
+        pairs (tuple[tuple[str, str], ...]): The ``pairs`` parameter.
+        option (str): The ``option`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
     """
     result: list[tuple[str, str]] = []
     for entry in pairs:
@@ -5013,18 +5501,19 @@ def _download_tool_args(
     proxy: str | None,
     limit_rate: str | None,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The curl and wget arguments for one download, in pyinfra's order.
+    """Returns two tuples of *argument chunks* -- each element is either a bare flag
+      (``--insecure``) or a flag plus its quoted value (``--proxy '...'``) -- so ``HostDownloadCommand`` renders them by
+      joining with spaces. The two tools share the ``--header``/``--limit-rate`` spellings; the proxy
+      is the one divergence (curl's ``--proxy`` against wget's environment-variable form),
+      which is why the two lists are built together rather than derived from one.
 
-    Returns two tuples of *argument chunks* -- each element is either a bare
-    flag (``--insecure``) or a flag plus its quoted value (``--proxy '...'``)
-    -- so ``HostDownloadCommand`` renders them by joining with spaces. The order
-    is pyinfra's: the caller's ``extra_curl_args``/``extra_wget_args`` first,
-    then ``proxy``, ``insecure``, ``limit_rate`` and one ``--header`` per pair,
-    which keeps a reemote download's command line recognizable to a pyinfra
-    operator. The two tools share the ``--header``/``--limit-rate`` spellings;
-    the proxy is the one divergence (curl's ``--proxy`` against wget's
-    environment-variable form), which is why the two lists are built together
-    rather than derived from one.
+    Args:
+        headers (tuple[tuple[str, str], ...]): The ``headers`` parameter.
+        extra_curl_args (tuple[tuple[str, str], ...]): The ``extra_curl_args`` parameter.
+        extra_wget_args (tuple[tuple[str, str], ...]): The ``extra_wget_args`` parameter.
+        insecure (bool): The ``insecure`` parameter.
+        proxy (str | None): The ``proxy`` parameter.
+        limit_rate (str | None): The ``limit_rate`` parameter.
     """
     curl_args: list[str] = []
     wget_args: list[str] = []
@@ -5059,12 +5548,19 @@ def _download_checksum_pins(
 ) -> tuple[tuple[str, str], ...]:
     """The requested ``(algorithm, hexdigest)`` pins, validated and lowercased.
 
-    pyinfra's four separate ``*sum`` options gathered into one tuple, so the
-    idempotence compare and the post-download verification walk one sequence.
-    Each digest must be hex of the algorithm's own length; a shorter or
-    non-hex pin raises ``ValueError`` before any fact read. Lowercasing mirrors
-    ``_parse_checksum``: every checksum tool prints lowercase hex, so an
-    uppercase pin copied from a vendor page still matches.
+    Each digest must be hex of the algorithm's own length; a shorter or non-hex pin
+      raises ``ValueError`` before any fact read. Lowercasing mirrors ``_parse_checksum``: every checksum
+      tool prints lowercase hex, so an uppercase pin copied from a vendor page still
+      matches.
+
+    Args:
+        sha1sum (str | None): The ``sha1sum`` parameter.
+        sha256sum (str | None): The ``sha256sum`` parameter.
+        sha384sum (str | None): The ``sha384sum`` parameter.
+        md5sum (str | None): The ``md5sum`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     pins: list[tuple[str, str]] = []
     for algorithm, digest in (
@@ -5086,23 +5582,24 @@ def _download_checksum_pins(
 
 
 def _download_spool_path(dest: str, temp_dir: str | None = None) -> str:
-    """The deterministic spool *file* a host-side ``files.download`` writes to.
+    """The deterministic spool *file* a host-side [`files.download`][reemote.modules.files.files.download] writes to.
 
-    The host's ``curl``/``wget`` writes the body here and the paired
-    ``MoveCommand`` renames it onto ``dest``, so a failed, truncated or
-    mismatched download never leaves a partial file at the target: ``dest`` is
-    only ever replaced once a complete body is in hand. The rename is atomic
-    only when the spool and ``dest`` share a filesystem -- a ``temp_dir`` on
-    another mount makes ``mv`` copy and then unlink, during which ``dest`` is
-    momentarily incomplete. The name follows ``_install_spool_path``'s
-    collision rule -- the destination's sha1 prefix, so two downloads targeting
-    different paths never share (and clobber) one spool while the same dest
-    always yields the same name in both phases -- but is a single top-level file
-    rather than a per-install directory, because nothing else needs to be staged
-    beside it. ``temp_dir`` (pyinfra's override for a host whose ``/tmp`` cannot
-    hold the artifact) replaces ``/tmp``. Like install's spool the name avoids
-    collisions, not a hostile local user: it is predictable on a world-writable
-    directory.
+    The host's ``curl``/``wget`` writes the body here and the paired ``MoveCommand`` renames it
+      onto ``dest``, so a failed, truncated or mismatched download never leaves a partial
+      file at the target: ``dest`` is only ever replaced once a complete body is in hand.
+      The rename is atomic only when the spool and ``dest`` share a filesystem -- a
+      ``temp_dir`` on another mount makes ``mv`` copy and then unlink, during which ``dest``
+      is momentarily incomplete. The name follows ``_install_spool_path``'s collision rule -- the
+      destination's sha1 prefix, so two downloads targeting different paths never share
+      (and clobber) one spool while the same dest always yields the same name in both
+      phases -- but is a single top-level file rather than a per-install directory,
+      because nothing else needs to be staged beside it. ``temp_dir`` replaces ``/tmp``.
+      Like install's spool the name avoids collisions, not a hostile local user: it is
+      predictable on a world-writable directory.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+        temp_dir (str | None, optional): The ``temp_dir`` parameter. Defaults to None.
     """
     base = (temp_dir or "/tmp").rstrip("/")
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
@@ -5113,28 +5610,28 @@ def _download_spool_path(dest: str, temp_dir: str | None = None) -> str:
 class HostDownloadCommand(Command):
     """Fetch ``src`` on the target host into the spool file ``dest``.
 
-    The host-side half of ``files.download`` and the deliberate opposite of
-    ``files.download_url``: the *target* runs ``curl``/``wget`` (pyinfra's
-    ``files.download``), so the artifact crosses the network once -- straight
-    into the host -- instead of being pulled control-side and pushed back. That
-    is the right shape when the host has internet egress and the control side
-    does not; on a fleet with no egress use ``files.download_url``.
+    The host-side half of [`files.download`][reemote.modules.files.files.download] and the deliberate opposite of [`files.download_url`][reemote.modules.files.files.download_url]: the *target*
+      runs ``curl``/``wget``, so the artifact crosses the network once -- straight into
+      the host -- instead of being pulled control-side and pushed back. That is the
+      right shape when the host has internet egress and the control side does not; on a
+      fleet with no egress use [`files.download_url`][reemote.modules.files.files.download_url].
 
-    ``tool`` selects the rendering: ``"curl"`` and ``"wget"`` emit one tool's
-    command line, ``"auto"`` the ``( curl ... ) || ( wget ... )`` fallback
-    pyinfra uses when neither tool is known to be installed. The argument
-    tuples come from ``_download_tool_args`` and are already shell-quoted
-    chunks, so they stay hashable strings and render by joining with spaces.
-    Both renderings remove the partial spool before failing, so a truncated
-    artifact is never left behind for a retry to mistake for a download (the
-    driver aborts on the non-zero exit either way).
+    The argument tuples come from ``_download_tool_args`` and are already shell-quoted chunks, so they
+      stay hashable strings and render by joining with spaces. Both renderings remove
+      the partial spool before failing, so a truncated artifact is never left behind for
+      a retry to mistake for a download (the driver aborts on the non-zero exit either
+      way).
 
-    The whole line is wrapped in ``sh -c`` because it is a compound: ``sudo``
-    execs its argument directly rather than through a shell, so a bare
-    ``sudo curl ... || ( rm -f ... )`` would elevate only the download and
-    fail to parse the cleanup branch, whereas ``sudo sh -c '...'`` runs the
-    fetch and its failure branch as one elevated command (the
-    ``InstallCommand`` idiom).
+    The whole line is wrapped in ``sh -c`` because it is a compound: ``sudo`` execs its
+      argument directly rather than through a shell, so a bare ``sudo curl ... || ( rm -f ... )`` would elevate
+      only the download and fail to parse the cleanup branch, whereas ``sudo sh -c '...'`` runs the
+      fetch and its failure branch as one elevated command (the ``InstallCommand`` idiom).
+
+    Yielded by [`download`][reemote.modules.files.files.download] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``, ``dest``, ``tool``, ``curl_args``, ``wget_args``.
     """
 
     src: str  # the http(s) URL the host fetches
@@ -5164,22 +5661,21 @@ class HostDownloadCommand(Command):
 class DownloadChecksumCommand(Command):
     """Verify a downloaded file's digest, failing the run on a mismatch.
 
-    One shell per pinned digest, ported from pyinfra's ``files.download``
-    verification: the algorithm's tool spellings are tried in order
-    (``sha256sum``, ``shasum -a 256``, ``sha256``) with the failures silenced,
-    the digest is grepped out of the tool's output, and a miss prints
-    ``<ALGO> did not match!`` and exits non-zero -- which the driver turns into
-    ``CommandError``, aborting the run. The chain succeeds when any spelling
-    prints the digest, so a host without GNU coreutils still verifies through
-    its BSD tool.
+    The chain succeeds when any spelling prints the digest, so a host without GNU
+      coreutils still verifies through its BSD tool.
 
-    ``path`` is the spool file, not the destination: ``files.download`` verifies
-    the bytes *before* the move (pyinfra verifies the installed file after it),
-    so a mismatched download leaves the destination's previous content intact.
-    The failure branch also removes the spool, so the bad bytes cannot outlive
-    the aborted run. Like the download itself the chain is wrapped in ``sh -c``,
-    so a ``sudo=True`` request elevates the digest check and its failure branch
-    as one command instead of elevating only the pipeline's head.
+    ``path`` is the spool file, not the destination: [`files.download`][reemote.modules.files.files.download] verifies the bytes
+      *before* the move, so a mismatched download leaves the destination's previous
+      content intact. The failure branch also removes the spool, so the bad bytes cannot
+      outlive the aborted run. Like the download itself the chain is wrapped in ``sh -c``,
+      so a ``sudo=True`` request elevates the digest check and its failure branch as one
+      command instead of elevating only the pipeline's head.
+
+    Yielded by [`download`][reemote.modules.files.files.download] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``algorithm``, ``digest``.
     """
 
     path: str  # the spool file holding the downloaded body
@@ -5224,75 +5720,74 @@ async def download(
     extra_wget_args: tuple[tuple[str, str], ...] = (),
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Download a file from a URL directly on the target host with curl or
-    wget.
+    """Download a file from a URL directly on the target host with curl or wget.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (str): The ``http(s)`` URL to download. pyinfra spells it ``src``;
-            the *host* fetches it, so it must be reachable from the target.
-        dest (str): The remote path to save the file at. Its parent directory
-            must exist; a path already holding something that is not a regular
-            file raises ``ValueError``.
-        user (str | None, optional): The user to own the file. Defaults to None
-            (whoever ran the download -- root for a ``sudo=True`` request).
-        group (str | None, optional): The group to own the file.
-            Defaults to None.
-        mode (int | str | None, optional): The file's permissions -- an
-            octal-digit int or string (``644``, ``"0644"``, ``"0o644"``) or a
-            symbolic mode. Defaults to None (the downloaded file's own mode,
-            typically ``644`` under the host's umask).
-        cache_time (int | None, optional): Re-download an existing file older
-            than this many seconds, comparing the host's clock (``Date``)
-            against the file's mtime. Defaults to None (an existing file is
-            never re-downloaded just for age).
-        force (bool, optional): Download even when the destination already
-            matches (no digest pin, no ``cache_time``). Defaults to False.
-        sha1sum (str | None, optional): The expected sha1 hex digest of the
-            file. A destination whose digest already matches is left alone; a
-            download is verified against the pin before it is moved into place.
-            Defaults to None.
-        sha256sum (str | None, optional): The expected sha256 hex digest, the
-            same contract as ``sha1sum``. Defaults to None.
-        sha384sum (str | None, optional): The expected sha384 hex digest, the
-            same contract as ``sha1sum``. Defaults to None.
+        src (str): The ``http(s)`` URL to download.
+        dest (str): The remote path to save the file at. Its parent directory must
+            exist; a path already holding something that is not a regular file raises
+            ``ValueError``.
+        user (str | None, optional): The user to own the file. Defaults to None.
+        group (str | None, optional): The group to own the file. Defaults to None.
+        mode (int | str | None, optional): The file's permissions -- an octal-digit
+            int or string (``644``, ``"0644"``, ``"0o644"``) or a symbolic mode. Defaults to
+            None.
+        cache_time (int | None, optional): Re-download an existing file older than
+            this many seconds, comparing the host's clock (``Date``) against the file's
+            mtime. Defaults to None.
+        force (bool, optional): Download even when the destination already matches
+            (no digest pin, no ``cache_time``). Defaults to False.
+        sha1sum (str | None, optional): The expected sha1 hex digest of the file. A
+            destination whose digest already matches is left alone; a download is
+            verified against the pin before it is moved into place. Defaults to None.
+        sha256sum (str | None, optional): The expected sha256 hex digest, the same
+            contract as ``sha1sum``. Defaults to None.
+        sha384sum (str | None, optional): The expected sha384 hex digest, the same
+            contract as ``sha1sum``. Defaults to None.
         md5sum (str | None, optional): The expected md5 hex digest, the same
-            contract as ``sha1sum`` (legacy vendor manifests, not a security
-            boundary). Defaults to None.
+            contract as ``sha1sum`` (legacy vendor manifests, not a security boundary).
+            Defaults to None.
         headers (tuple[tuple[str, str], ...], optional): Extra HTTP headers, as
-            ``(name, value)`` pairs -- a dict is unhashable, so no request
-            could carry one. Defaults to ().
-        insecure (bool, optional): Disable SSL certificate verification
-            (``curl --insecure``, ``wget --no-check-certificate``).
-            Defaults to False.
-        proxy (str | None, optional): The ``http://host:port`` proxy the
-            download goes through. Defaults to None.
+            ``(name, value)`` pairs -- a dict is unhashable, so no request could carry one.
+            Defaults to ().
+        insecure (bool, optional): Disable SSL certificate verification (``curl --insecure``,
+            ``wget --no-check-certificate``). Defaults to False.
+        proxy (str | None, optional): The ``http://host:port`` proxy the download goes through.
+            Defaults to None.
         limit_rate (str | None, optional): Cap the bandwidth in the tool's own
             spelling (``"1M"``, ``"500k"``). Defaults to None.
-        temp_dir (str | None, optional): The directory the body is spooled in
-            before the move; use it when the host's ``/tmp`` cannot hold the
-            artifact. Defaults to None (``/tmp``).
-        extra_curl_args (tuple[tuple[str, str], ...], optional): Extra
-            arguments passed to curl only, as ``(flag, value)`` pairs.
-            Defaults to ().
-        extra_wget_args (tuple[tuple[str, str], ...], optional): Extra
-            arguments passed to wget only, as ``(flag, value)`` pairs.
-            Defaults to ().
+        temp_dir (str | None, optional): The directory the body is spooled in before
+            the move; use it when the host's ``/tmp`` cannot hold the artifact. Defaults
+            to None.
+        extra_curl_args (tuple[tuple[str, str], ...], optional): Extra arguments
+            passed to curl only, as ``(flag, value)`` pairs. Defaults to ().
+        extra_wget_args (tuple[tuple[str, str], ...], optional): Extra arguments
+            passed to wget only, as ``(flag, value)`` pairs. Defaults to ().
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The host's download command, one checksum verification per
-            pinned digest, and the move plus the requested ``chown``/``chmod``
-            -- only when the file must be downloaded; an already-downloaded
-            file yields only the owner/mode reconciliations that differ.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```bash
+    curl --insecure
+    wget --no-check-certificate
     ```
 
+    The host's download command, one checksum verification per pinned digest, and the
+      move plus the requested ``chown``/``chmod`` -- only when the file must be downloaded;
+      an already-downloaded file yields only the owner/mode reconciliations that differ.
+
+    Descriptor types yielded on changes: ``HostDownloadCommand``, ``MoveCommand``, ``DownloadChecksumCommand``, ``ChownCommand``, ``ChmodCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -5325,6 +5820,16 @@ async def download(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`File`][reemote.modules.files.files.File], ``Which``, ``Date``.
+        Early-return gates skip yielding when ``not download`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``HostDownloadCommand`` then ``MoveCommand`` then ``DownloadChecksumCommand``
+          then ``ChownCommand`` then ``ChmodCommand``) and their ``shell()``/``transfer()`` methods render command
+          lines when the driver materializes the plan, so value validation inside
+          ``shell()`` fires at render time. Requests elevate command execution with
+          ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``files.download`` parity, the host-side half of the URL pair:
@@ -5524,10 +6029,8 @@ _ARCHIVE_EXTENSIONS = tuple(_TAR_FORMATS) + _ZIP_FORMATS
 def _archive_format(name: str) -> tuple[str, tuple[str, ...]] | None:
     """The extraction tool and flags for an archive basename, or None.
 
-    Ports the baseline's ``_get_archive_format``: a ``.tar``-family extension
-    selects ``tar`` with the compression flag the suffix names, ``.zip``
-    selects ``unzip -o``, and anything else is unsupported (the operation
-    raises ``ValueError`` before any fetch or fact read).
+    Args:
+        name (str): The ``name`` parameter.
     """
     lower = name.lower()
     for ext, flags in _TAR_FORMATS.items():
@@ -5542,14 +6045,16 @@ def _archive_format(name: str) -> tuple[str, tuple[str, ...]] | None:
 def _unarchive_spool_path(url: str) -> str:
     """The deterministic ``/tmp`` spool file a URL-sourced unarchive uploads to.
 
-    The ``_install_spool_path`` collision rule applied to an archive URL: the
-    sha1 prefix of the URL keeps two different sources from sharing (and
-    clobbering) one spool while the name stays identical in both phases, and
-    the URL path's basename is appended so the spool keeps its extension --
-    the extraction derives its tool and flags from the *spool* path's suffix.
-    A top-level ``/tmp`` file (no subdirectory): the paired
-    ``RemoveTreeCommand`` removes it completely after the extraction. Like
-    install's spool, the name avoids collisions, not a hostile local user.
+    The ``_install_spool_path`` collision rule applied to an archive URL: the sha1 prefix of the URL
+      keeps two different sources from sharing (and clobbering) one spool while the name
+      stays identical in both phases, and the URL path's basename is appended so the
+      spool keeps its extension -- the extraction derives its tool and flags from the
+      *spool* path's suffix. A top-level ``/tmp`` file (no subdirectory): the paired
+      ``RemoveTreeCommand`` removes it completely after the extraction. Like install's spool, the name
+      avoids collisions, not a hostile local user.
+
+    Args:
+        url (str): The ``url`` parameter.
     """
     digest = hashlib.sha1(url.encode()).hexdigest()[:16]
     name = PurePosixPath(urllib.parse.urlparse(url).path).name
@@ -5560,17 +6065,19 @@ def _unarchive_spool_path(url: str) -> str:
 class UnarchiveSpoolCommand(TransferCommand):
     """Spool a URL-fetched archive's bytes to a ``/tmp`` path on the target.
 
-    The first step of a URL-sourced ``files.unarchive`` and a *non-shell*
-    descriptor: the copy rides the connection's scp channel via
-    ``Host.upload_file``, so it has no ``shell()`` and its loggable form is
-    the ``__str__`` rendering ``command_shell`` falls back to. Unlike
-    ``InstallSpoolCommand`` the content is raw ``bytes`` -- an archive is
-    binary, and bytes are hashable and equal across phases -- wrapped in a
-    fresh ``io.BytesIO`` only at transfer time, so no identity-stable stream
-    is needed at the call site. The copy rides as the login user (transfers
-    are unprivileged, so the request's ``sudo`` does not apply to it), which
-    is why the spool lives in world-writable ``/tmp`` rather than the
-    possibly root-owned destination directory.
+    The first step of a URL-sourced [`files.unarchive`][reemote.modules.files.files.unarchive] and a *non-shell* descriptor: the copy
+      rides the connection's scp channel via ``Host.upload_file``, so it has no ``shell()`` and its
+      loggable form is the ``__str__`` rendering ``command_shell`` falls back to. Unlike ``InstallSpoolCommand`` the
+      content is raw ``bytes`` -- an archive is binary, and bytes are hashable and equal
+      across phases -- wrapped in a fresh ``io.BytesIO`` only at transfer time, so no
+      identity-stable stream is needed at the call site. The copy rides as the login
+      user (transfers are unprivileged, so the request's ``sudo`` does not apply to it),
+      which is why the spool lives in world-writable ``/tmp`` rather than the possibly
+      root-owned destination directory.
+
+    Yielded by [`unarchive`][reemote.modules.files.files.unarchive] when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
     """
 
     content: bytes  # the fetched archive body (binary-safe, never decoded)
@@ -5587,13 +6094,16 @@ class UnarchiveSpoolCommand(TransferCommand):
 class UnarchiveCommand(Command):
     """Extract an archive into a directory (``tar``/``unzip`` shell text).
 
-    The tool and its flags derive from ``src``'s extension through
-    ``_archive_format`` (``tar -xz ... -f src -C dest`` for the tar family,
-    ``unzip -o ... src -d dest`` for a zip). ``extra_opts`` ride between the
-    flags and the archive path; tar keeps ``-f`` adjacent to the path so an
-    extra is never mistaken for it, the baseline's ordering kept. Paths and
-    extras are shell-quoted. An unsupported extension raises ``ValueError``
-    (the operation validates first, so this is a direct-construction guard).
+    The tool and its flags derive from ``src``'s extension through ``_archive_format`` (``tar -xz ... -f src -C dest``
+      for the tar family, ``unzip -o ... src -d dest`` for a zip). Paths and extras are shell-quoted. An
+      unsupported extension raises ``ValueError`` (the operation validates first, so this is a
+      direct-construction guard).
+
+    Yielded by [`unarchive`][reemote.modules.files.files.unarchive] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``, ``dest``, ``extra_opts``.
     """
 
     src: str  # the archive path on the target (remote src or the /tmp spool)
@@ -5634,56 +6144,56 @@ async def unarchive(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (str): The archive to extract: a remote path already on the
-            target, or an ``http(s)`` URL fetched control-side as binary
-            bytes and spooled to ``/tmp`` first.
-        dest (str): The remote directory to extract into, created (with its
-            parents) when absent.
-        creates (str | None, optional): A path whose existence makes the
-            operation a no-op -- Ansible's ``creates:`` idempotence, resolved
-            in-operation through the ``FileExists`` fact (which sees files
-            and directories alike). Defaults to None (always extract, the
-            baseline's stateless behaviour).
-        extra_opts (tuple[str, ...], optional): Additional arguments for the
-            extract command (eg ``("--strip-components=1",)``), placed
-            between the tool's flags and the archive path. Defaults to ().
-        user (str | None, optional): The user to own the extracted tree
-            (a recursive ``chown`` of ``dest`` after the extraction).
-            Defaults to None (the archive's stored owners are kept).
-        group (str | None, optional): The group to own the extracted tree.
-            Defaults to None.
-        checksum (str | None, optional): An Ansible-style
-            ``"<algorithm>:<hexdigest>"`` (eg ``"sha256:9f2c..."``) a
-            URL-fetched body must match; a mismatch raises ``ValueError``
-            before anything is staged. Pinning it makes the two-phase fetch
-            deterministic. Ignored for a remote-path ``src``. Defaults to
-            None (fetch without verification).
-        mode (int | str | None, optional): The extracted tree's permissions --
-            an octal-digit int or string (``755``, ``"0755"``, ``"0o755"``) or
-            a symbolic mode -- applied with a recursive ``chmod`` of ``dest``
-            after the extraction (Ansible's ``unarchive`` ``mode:``). Runs
-            after the ownership step, because a chown clears mode bits.
-            Defaults to None (the archive's stored modes are kept).
+        src (str): The archive to extract: a remote path already on the target, or
+            an ``http(s)`` URL fetched control-side as binary bytes and spooled to ``/tmp``
+            first.
+        dest (str): The remote directory to extract into, created (with its parents)
+            when absent.
+        creates (str | None, optional): A path whose existence makes the operation a
+            no-op -- Ansible's ``creates:`` idempotence, resolved in-operation through the
+            [`FileExists`][reemote.modules.files.files.FileExists] fact (which sees files and directories alike). Defaults to None.
+        extra_opts (tuple[str, ...], optional): Additional arguments for the extract
+            command (eg ``("--strip-components=1",)``), placed between the tool's flags and the archive path.
+            Defaults to ().
+        user (str | None, optional): The user to own the extracted tree (a recursive
+            ``chown`` of ``dest`` after the extraction). Defaults to None.
+        group (str | None, optional): The group to own the extracted tree. Defaults
+            to None.
+        checksum (str | None, optional): An Ansible-style ``"<algorithm>:<hexdigest>"`` (eg ``"sha256:9f2c..."``) a
+            URL-fetched body must match; a mismatch raises ``ValueError`` before anything is
+            staged. Pinning it makes the two-phase fetch deterministic. Ignored for a
+            remote-path ``src``. Defaults to None.
+        mode (int | str | None, optional): The extracted tree's permissions -- an
+            octal-digit int or string (``755``, ``"0755"``, ``"0o755"``) or a symbolic mode --
+            applied with a recursive ``chmod`` of ``dest`` after the extraction (Ansible's
+            ``unarchive`` ``mode:``). Runs after the ownership step, because a chown clears mode
+            bits. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The directory creation, spool transfer, extraction, spool
-            cleanup, ownership and mode commands, only when ``creates`` does
-            not already exist.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OSError, ValueError
+    ```bash
+    chmod -R
     ```
 
+    The directory creation, spool transfer, extraction, spool cleanup, ownership and
+      mode commands, only when ``creates`` does not already exist.
+
+    Descriptor types yielded on changes: ``UnarchiveCommand``, ``MkdirCommand``, ``UnarchiveSpoolCommand``, ``RemoveTreeCommand``, ``ChownCommand``,
+      ``ChmodCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
-        # Extract a remote archive into a directory (created when absent),
-        # gated by ``creates`` so a converged host reports no change (Ansible
-        # ``unarchive`` parity).
+        # Extract a remote archive into a directory (created when absent), # gated by ``creates`` so a converged host reports no change.
         yield op(
             files.unarchive,
             name="Unpack the release tarball",
@@ -5725,6 +6235,16 @@ async def unarchive(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Directory`][reemote.modules.files.files.Directory], [`FileExists`][reemote.modules.files.files.FileExists], [`File`][reemote.modules.files.files.File].
+        Early-return gates skip yielding when ``creates is not None and await ctx.facts.get(FileExists, creates)`` or ``ctx.planning`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``UnarchiveCommand`` then ``MkdirCommand`` then ``UnarchiveSpoolCommand``
+          then ``RemoveTreeCommand`` then ``ChownCommand`` then ``ChmodCommand``) and their ``shell()``/``transfer()`` methods
+          render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``files.unarchive`` parity, with the issue #21 resolution of the
@@ -5855,10 +6375,15 @@ async def unarchive(
 class MoveCommand(Command):
     """Move a remote path to a remote directory or file path (``mv src dest``).
 
-    ``dest`` is passed verbatim: an existing directory receives
-    ``basename(src)``, any other path is the full target path (the rename
-    form ``files.move`` gained with issue #22) -- ``mv`` itself draws the
-    same distinction.
+    ``dest`` is passed verbatim: an existing directory receives ``basename(src)``, any other path
+      is the full target path (the rename form [`files.move`][reemote.modules.files.files.move] gained with) -- ``mv`` itself
+      draws the same distinction.
+
+    Yielded by [`download`][reemote.modules.files.files.download] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``, ``dest``.
     """
 
     src: str
@@ -5872,9 +6397,14 @@ class MoveCommand(Command):
 class RemoveTreeCommand(Command):
     """Recursively remove a remote path (``rm -rf src``).
 
-    The overwrite branch of ``files.move``: unlike ``FileCommand``'s
-    ``rm -f`` (a regular-file probe), the move target may be a directory,
-    so the removal must be recursive.
+    The overwrite branch of [`files.move`][reemote.modules.files.files.move]: unlike ``FileCommand``'s ``rm -f`` (a regular-file probe),
+      the move target may be a directory, so the removal must be recursive.
+
+    Yielded by [`link`][reemote.modules.files.files.link] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``.
     """
 
     src: str
@@ -5898,36 +6428,42 @@ async def move(
     Args:
         ctx (OpContext): Execution context for the operation.
         src (str): The remote path to move.
-        dest (str): Where to move ``src``: an existing remote *directory*
-            (the moved path becomes ``dest/basename(src)``), or any other
-            path, treated as the full target path -- a **rename**
-            (``mv src dest``, the Ansible ``copy remote_src`` shape).
-            The target's parent directory must exist.
-        overwrite (bool, optional): When the destination path already exists,
-            remove it first (``rm -rf``) instead of raising. Defaults to False.
-        mode (int | str | None, optional): The moved path's permissions --
-            an octal-digit int or string (``750``, ``"0750"``, ``"0o750"``)
-            or a symbolic mode -- applied with ``chmod`` after the move.
-            Defaults to None (the source's mode is kept).
-        user (str | None, optional): The user to own the moved path
-            (a ``chown`` after the move, before the ``chmod``).
-            Defaults to None (the source's owner is kept).
-        group (str | None, optional): The group to own the moved path.
-            Defaults to None.
+        dest (str): Where to move ``src``: an existing remote *directory* (the moved
+            path becomes ``dest/basename(src)``), or any other path, treated as the full target path --
+            a **rename** (``mv src dest``, the Ansible ``copy remote_src`` shape). The target's parent
+            directory must exist.
+        overwrite (bool, optional): When the destination path already exists, remove
+            it first (``rm -rf``) instead of raising. Defaults to False.
+        mode (int | str | None, optional): The moved path's permissions -- an
+            octal-digit int or string (``750``, ``"0750"``, ``"0o750"``) or a symbolic mode --
+            applied with ``chmod`` after the move. Defaults to None.
+        user (str | None, optional): The user to own the moved path (a ``chown`` after
+            the move, before the ``chmod``). Defaults to None.
+        group (str | None, optional): The group to own the moved path. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The move command, always, preceded by a removal when
-            ``overwrite`` clears an existing target and followed by the
-            requested ``chown``/``chmod``.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    mv src dest
+    copy remote_src
+    rm -rf
     ```
 
+    The move command, always, preceded by a removal when ``overwrite`` clears an existing
+      target and followed by the requested ``chown``/``chmod``.
+
+    Descriptor types yielded on changes: ``MoveCommand``, ``RemoveTreeCommand``, ``ChownCommand``, ``ChmodCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -5956,6 +6492,16 @@ async def move(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`File`][reemote.modules.files.files.File], [`Directory`][reemote.modules.files.files.Directory].
+        Early-return gates skip yielding when ``ctx.planning`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``MoveCommand`` then ``RemoveTreeCommand`` then ``ChownCommand``
+          then ``ChmodCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``files.move``, extended with the issue #22
@@ -6047,13 +6593,15 @@ async def move(
 class CopyCommand(Command):
     """Copy a remote path into a directory or onto a file path (``cp -r [-f] src dest``).
 
-    ``dest`` is passed verbatim: an existing directory receives
-    ``basename(src)``, any other path is the full target path (the rename
-    form ``files.copy`` gained with issue #22) -- ``cp`` itself draws the
-    same distinction. Unlike ``files.move``'s overwrite branch there is no
-    ``rm -rf`` prelude: the baseline's copy expresses overwrite as ``cp``'s
-    own ``-f`` flag, so one descriptor with an ``overwrite`` field covers
-    both forms.
+    ``dest`` is passed verbatim: an existing directory receives ``basename(src)``, any other path
+      is the full target path (the rename form [`files.copy`][reemote.modules.files.files.copy] gained with) -- ``cp`` itself
+      draws the same distinction.
+
+    Yielded by [`copy`][reemote.modules.files.files.copy] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``, ``dest``, ``overwrite``.
     """
 
     src: str
@@ -6077,45 +6625,51 @@ async def copy(
 ) -> AsyncGenerator[Command]:
     """Copy a remote file/directory to a remote directory or file path.
 
-    Ansible's ``copy`` with ``remote_src: true``: the copy renames, sets
-    metadata and converges idempotently on content drift, in one request.
+    Ansible's ``copy`` with ``remote_src: true``: the copy renames, sets metadata and converges
+      idempotently on content drift, in one request.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         src (str): The remote path to copy; the source stays in place.
-        dest (str): Where to copy ``src``: an existing remote *directory*
-            (the copied path becomes ``dest/basename(src)``), or any other
-            path, treated as the full target path -- a **rename**
-            (``cp src dest``). The target's parent directory must exist.
-        overwrite (bool, optional): When the destination path already exists
-            with *different* content, force the copy (``cp -r -f``) instead
-            of raising. Sha1-gated: equal content is still a no-op, so a
-            drifted target converges once and a repeat reports no change
-            (Ansible's ``force: yes`` idempotence). Defaults to False.
-        mode (int | str | None, optional): The target's permissions --
-            an octal-digit int or string (``644``, ``"0644"``, ``"0o644"``)
-            or a symbolic mode. Applied with ``chmod`` after the copy, and
-            converged against the ``File`` fact's metadata when the content
-            is already equal. Defaults to None (the source's mode is kept).
-        user (str | None, optional): The user to own the target (a ``chown``
-            after the copy, before the ``chmod``; converged on a content
-            no-op too). Defaults to None (the source's owner is kept).
-        group (str | None, optional): The group to own the target.
-            Defaults to None.
+        dest (str): Where to copy ``src``: an existing remote *directory* (the
+            copied path becomes ``dest/basename(src)``), or any other path, treated as the full target
+            path -- a **rename** (``cp src dest``). The target's parent directory must exist.
+        overwrite (bool, optional): When the destination path already exists with
+            *different* content, force the copy (``cp -r -f``) instead of raising.
+            Sha1-gated: equal content is still a no-op, so a drifted target converges
+            once and a repeat reports no change (Ansible's ``force: yes`` idempotence).
+            Defaults to False.
+        mode (int | str | None, optional): The target's permissions -- an
+            octal-digit int or string (``644``, ``"0644"``, ``"0o644"``) or a symbolic mode.
+            Applied with ``chmod`` after the copy, and converged against the [`File`][reemote.modules.files.files.File]
+            fact's metadata when the content is already equal. Defaults to None.
+        user (str | None, optional): The user to own the target (a ``chown`` after the
+            copy, before the ``chmod``; converged on a content no-op too). Defaults to
+            None.
+        group (str | None, optional): The group to own the target. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The copy command when the content differs (or no comparison
-            is possible), followed by the requested ``chown``/``chmod``; on
-            equal content only the metadata commands whose values differ.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    cp src dest
+    cp -r -f
     ```
 
+    The copy command when the content differs (or no comparison is possible), followed
+      by the requested ``chown``/``chmod``; on equal content only the metadata commands
+      whose values differ.
+
+    Descriptor types yielded on changes: ``CopyCommand``, ``ChownCommand``, ``ChmodCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -6144,6 +6698,16 @@ async def copy(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Directory`][reemote.modules.files.files.Directory], [`File`][reemote.modules.files.files.File], [`RemoteFileSha1`][reemote.modules.files.files.RemoteFileSha1].
+        Early-return gates skip yielding when ``ctx.planning`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``CopyCommand`` then ``ChownCommand`` then ``ChmodCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # Mirrors the baseline's ``files.copy``, extended with the issue #22
@@ -6286,13 +6850,16 @@ async def copy(
 
 
 def _ensure_mode_int(mode: int | str | None) -> int | str | None:
-    """Normalise a requested mode to the baseline's canonical octal-digit int.
+    """``644``, ``"644"``, ``"0644"`` and ``"0o644"`` all mean ``rw-r--r--``; symbolic modes (``"u+x"``)
+      and ``None`` pass through unchanged. An integer is read as its octal *digit
+      representation* (``644`` means ``rw-r--r--``): a true octal literal is indistinguishable
+      from its decimal value at runtime, so use the ``"0o644"`` string form instead.
 
-    ``644``, ``"644"``, ``"0644"`` and ``"0o644"`` all mean ``rw-r--r--``;
-    symbolic modes (``"u+x"``) and ``None`` pass through unchanged. An
-    integer is read as its octal *digit representation* (``644`` means
-    ``rw-r--r--``): a true octal literal is indistinguishable from its
-    decimal value at runtime, so use the ``"0o644"`` string form instead.
+    Args:
+        mode (int | str | None): The ``mode`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     # Ports the baseline's ``operations.util.files.ensure_mode_int`` verbatim,
     # including the non-octal-digit ``ValueError``.
@@ -6319,7 +6886,14 @@ def _ensure_mode_int(mode: int | str | None) -> int | str | None:
 
 @dataclass(frozen=True)
 class MkdirCommand(Command):
-    """Create a directory and its missing parents (``mkdir -p path``)."""
+    """Create a directory and its missing parents (``mkdir -p path``).
+
+    Yielded by [`link`][reemote.modules.files.files.link] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -6331,10 +6905,14 @@ class MkdirCommand(Command):
 class ChmodCommand(Command):
     """Set a path's mode (``chmod [-R] mode path``).
 
-    The mode is the canonical spelling ``directory`` normalised it to --
-    an octal-digit int, or the symbolic string verbatim -- and renders
-    unquoted exactly as the baseline's chmod helper does; only the target is
-    shell-quoted.
+    The mode is the canonical spelling ``directory`` normalised it to -- an octal-digit int,
+      or the symbolic string verbatim.
+
+    Yielded by [`file`][reemote.modules.files.files.file] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``mode``, ``recursive``.
     """
 
     path: str
@@ -6350,11 +6928,14 @@ class ChmodCommand(Command):
 class ChownCommand(Command):
     """Set a path's owner and/or group (``chown``/``chgrp [-R] [-h] spec path``).
 
-    Mirrors the baseline's chown helper: a user alone or a ``user:group`` pair
-    render ``chown``, a group alone switches to ``chgrp``. At least one of
-    the two must be set. ``recursive`` adds ``-R``, and ``dereference``
-    (False only for ``files.link``, which owns the link and not its target)
-    adds ``-h``.
+    At least one of the two must be set. ``recursive`` adds ``-R``, and ``dereference`` (False only
+      for [`files.link`][reemote.modules.files.files.link], which owns the link and not its target) adds ``-h``.
+
+    Yielded by [`link`][reemote.modules.files.files.link] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``user``, ``group``, ``recursive``, ``dereference``.
     """
 
     path: str
@@ -6396,33 +6977,40 @@ async def directory(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The remote directory path to manage.
-        present (bool, optional): Whether the directory should exist.
-            Defaults to True.
-        user (str | None, optional): The user to own the directory.
+        present (bool, optional): Whether the directory should exist. Defaults to
+            True.
+        user (str | None, optional): The user to own the directory. Defaults to
+            None.
+        group (str | None, optional): The group to own the directory. Defaults to
+            None.
+        mode (int | str | None, optional): The directory's permissions -- an
+            octal-digit int or string (``750``, ``"0750"``, ``"0o750"``) or a symbolic mode.
             Defaults to None.
-        group (str | None, optional): The group to own the directory.
-            Defaults to None.
-        mode (int | str | None, optional): The directory's permissions --
-            an octal-digit int or string (``750``, ``"0750"``, ``"0o750"``)
-            or a symbolic mode. Defaults to None.
-        recursive (bool, optional): Whether to apply ``mode``, ``user``
-            and ``group`` recursively to the directory's contents.
-            Defaults to False.
-        force (bool, optional): Replace an existing non-directory at
-            ``path`` (``rm -rf``) instead of raising. Defaults to False.
+        recursive (bool, optional): Whether to apply ``mode``, ``user`` and ``group``
+            recursively to the directory's contents. Defaults to False.
+        force (bool, optional): Replace an existing non-directory at ``path``
+            (``rm -rf``) instead of raising. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The directory commands, only when the directory differs
-            from the request.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    rm -rf
     ```
 
+    The directory commands, only when the directory differs from the request.
+
+    Descriptor types yielded on changes: ``RemoveTreeCommand``, ``MkdirCommand``, ``ChmodCommand``, ``ChownCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -6458,6 +7046,16 @@ async def directory(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Directory`][reemote.modules.files.files.Directory].
+        Early-return gates skip yielding when ``not present`` or ``info is None`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``RemoveTreeCommand`` then ``MkdirCommand`` then ``ChmodCommand``
+          then ``ChownCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # baseline ``files.directory`` parity. The parameter is named ``path``
@@ -6556,12 +7154,17 @@ async def directory(
 class ChattrCommand(Command):
     """Set (``+``) or clear (``-``) ext2-family attribute flags (``chattr``).
 
-    One present-flagged descriptor covers both directions, mirroring
-    ``server.ModprobeCommand``: the flags render as a single concatenated
-    ``+ai``-style spec in the descriptor's order (``chattr`` takes bare
-    concatenated letters, never comma-separated ones), and only the path is
-    shell-quoted -- the spec carries no character ``shlex`` would mangle,
-    exactly as ``ChmodCommand`` renders its mode bare.
+    One present-flagged descriptor covers both directions, mirroring ``server.ModprobeCommand``: the
+      flags render as a single concatenated ``+ai``-style spec in the descriptor's order
+      (``chattr`` takes bare concatenated letters, never comma-separated ones), and only
+      the path is shell-quoted -- the spec carries no character ``shlex`` would mangle,
+      exactly as ``ChmodCommand`` renders its mode bare.
+
+    Yielded by [`flags`][reemote.modules.files.files.flags] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``flags``, ``present``.
     """
 
     path: str
@@ -6586,26 +7189,34 @@ async def flags(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The remote path whose attribute flags to manage.
-        flags (str | list[str] | tuple[str, ...] | None, optional): The
-            one-letter ext2 attribute flags to set or clear (``"i"``
-            immutable, ``"a"`` append-only, ...); a bare string names one
-            flag. Prefer a tuple when building requests via ``op()``,
-            because request arguments must stay hashable. Defaults to None.
-        present (bool, optional): Whether the flags should be set
-            (``True``) or cleared (``False``). Defaults to True.
+        flags (str | list[str] | tuple[str, ...] | None, optional): The one-letter
+            ext2 attribute flags to set or clear (``"i"`` immutable, ``"a"``
+            append-only, ...); a bare string names one flag. Prefer a tuple when
+            building requests via ``op()``, because request arguments must stay hashable.
+            Defaults to None.
+        present (bool, optional): Whether the flags should be set (``True``) or
+            cleared (``False``). Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The ``chattr`` command, only when some requested flag
-            differs from the current set.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    lsattr -d
     ```
 
+    The ``chattr`` command, only when some requested flag differs from the current set.
+
+    Descriptor types yielded on changes: ``ChattrCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
     Examples:
+
         ```python
         from reemote import op, files
 
@@ -6630,6 +7241,15 @@ async def flags(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`FileFlags`][reemote.modules.files.files.FileFlags].
+        Early-return gates skip yielding when ``not requested`` or ``not to_change`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``ChattrCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # baseline ``files.flags`` parity, in the developer-chosen Linux

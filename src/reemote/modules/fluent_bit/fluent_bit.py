@@ -42,7 +42,13 @@ _PLUGIN_NAME = re.compile(r"[a-z][a-z0-9_-]*")
 
 
 def _binary_shell(binary: str, arguments: str = "", *, optional: bool = False) -> str:
-    """Build a binary invocation, falling back to the upstream tarball path."""
+    """Build a binary invocation, falling back to the upstream tarball path.
+
+    Args:
+        binary (str): The ``binary`` parameter.
+        arguments (str, optional): The ``arguments`` parameter. Defaults to ''.
+        optional (bool, optional): The ``optional`` parameter. Defaults to False.
+    """
     fallback = f"{quote(binary)} {arguments}".rstrip()
     upstream = f"{quote(_FALLBACK_BINARY)} {arguments}".rstrip()
     command = (
@@ -53,11 +59,25 @@ def _binary_shell(binary: str, arguments: str = "", *, optional: bool = False) -
 
 
 class FluentBitConfigCheckResult(TypedDict):
-    """
+    """``FluentBitConfigCheckResult`` response fields.
+
+    Returned by [`FluentBitConfigCheck`][reemote.modules.fluent_bit.fluent_bit.FluentBitConfigCheck].
+
     Attributes:
-        valid: Whether Fluent Bit accepted the configuration during its dry run.
-        errors: Diagnostic lines from stderr followed by stdout when invalid;
-            empty when valid.
+        valid (bool): Whether Fluent Bit accepted the configuration during its dry
+            run.
+        errors (list[str]): Diagnostic lines from stderr followed by stdout when
+            invalid; empty when valid.
+
+    Note: Implementation details
+        A TypedDict keeps the result directly JSON-serializable and comparable with
+          literal dictionaries. The simulated seam copies the error list.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # A TypedDict keeps the result directly JSON-serializable and comparable
@@ -69,6 +89,8 @@ class FluentBitConfigCheckResult(TypedDict):
 class FluentBitVersion:
     """The installed Fluent Bit version, or None when it is absent.
 
+    Pass ``binary`` to ``process`` (``ctx.facts.get(FluentBitVersion, <binary>)``).
+
     **Commands:**
 
     ```bash
@@ -77,16 +99,17 @@ class FluentBitVersion:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The upstream tarball location is tried when ``fluent-bit`` is not on PATH. The
+          ``|| true`` guard makes an absent binary read as None.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # The upstream tarball location is tried when ``fluent-bit`` is not on PATH.
@@ -94,7 +117,9 @@ class FluentBitVersion:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
-        """Extract the version from ``Fluent Bit v4.2.0`` output."""
+        """Extract the version from ``Fluent Bit v4.2.0`` output.
+
+        """
         for line in output:
             match = re.search(r"\bFluent Bit\s+v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)", line)
             if match:
@@ -113,6 +138,9 @@ class FluentBitVersion:
 class FluentBitConfigCheck:
     """Validate a Fluent Bit configuration with ``--dry-run``.
 
+    Pass ``path`` (``str``), default ``DEFAULT_CONFIG`` and ``binary`` (``str``), default ``DEFAULT_BINARY`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -121,16 +149,17 @@ class FluentBitConfigCheck:
 
     **Returns:**
 
-    ```python
-    FluentBitConfigCheckResult
-    ```
+    [`FluentBitConfigCheckResult`][reemote.modules.fluent_bit.fluent_bit.FluentBitConfigCheckResult]
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        A missing binary or configuration produces ``valid=False`` with diagnostic lines in
+          ``errors``; a missing binary is not a transport error because the result
+          transport reports its exit status rather than raising for it.
 
+        Transport uses ``run_shell_result`` transport.
     """
 
     # A missing binary or configuration produces ``valid=False`` with diagnostic
@@ -141,7 +170,9 @@ class FluentBitConfigCheck:
     def parse(
         cls, stdout: str, stderr: str = "", exit_status: int = 0
     ) -> FluentBitConfigCheckResult:
-        """Return validity and the combined output on a failed dry run."""
+        """Return validity and the combined output on a failed dry run.
+
+        """
         valid = exit_status == 0
         errors = []
         if not valid:
@@ -172,6 +203,8 @@ class FluentBitConfigCheck:
 class FluentBitPlugins:
     """Compiled Fluent Bit plugins listed by ``fluent-bit --help``.
 
+    Pass ``binary`` to ``process`` (``ctx.facts.get(FluentBitPlugins, <binary>)``).
+
     **Commands:**
 
     ```bash
@@ -180,16 +213,19 @@ class FluentBitPlugins:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Names are qualified as ``input:tail``, ``filter:grep``, ``output:stdout`` or ``processor:modify`` so identically
+          named plugins remain distinct. Externally loaded plugins cannot be enumerated
+          without their shared objects. Help output may be colourised and
+          column-aligned, so escapes become spaces.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results,
+          deduplicating entries.
     """
 
     # Names are qualified as ``input:tail``, ``filter:grep``, ``output:stdout``
@@ -206,7 +242,9 @@ class FluentBitPlugins:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Parse the plugin sections of the help output."""
+        """Parse the plugin sections of the help output.
+
+        """
         plugins: set[str] = set()
         section: str | None = None
         for raw_line in output:
@@ -236,6 +274,9 @@ class FluentBitPlugins:
 class FluentBitBufferStats:
     """Storage metrics from Fluent Bit's monitoring HTTP endpoint.
 
+    Pass ``address`` (``str``), default ``'127.0.0.1'`` and ``port`` (``int``), default ``2020`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -244,16 +285,19 @@ class FluentBitBufferStats:
 
     **Returns:**
 
-    ```python
-    dict[str, Any]
-    ```
+    `dict[str, ```Any```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When an argument value or host response fails validation.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Note: Implementation details
+        An unavailable endpoint, missing curl or malformed JSON returns ``{}``. The
+          daemon must enable both its HTTP server and ``storage.metrics``. An invalid port is a
+          caller error and raises ValueError before transport.
 
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``, returning ``{}`` when input is empty or unmatched.
     """
 
     # An unavailable endpoint, missing curl or malformed JSON returns ``{}``.
@@ -262,7 +306,9 @@ class FluentBitBufferStats:
 
     @classmethod
     def parse(cls, output: str) -> dict[str, Any]:
-        """Decode the storage JSON object, tolerating empty or invalid output."""
+        """Decode the storage JSON object, tolerating empty or invalid output.
+
+        """
         try:
             value = json.loads(output)
         except (ValueError, TypeError):
@@ -271,7 +317,9 @@ class FluentBitBufferStats:
 
     @classmethod
     def command(cls, host: str = "127.0.0.1", port: int = 2020) -> str:
-        """Build the guarded localhost storage request."""
+        """Build the guarded localhost storage request.
+
+        """
         if (
             not isinstance(port, int)
             or isinstance(port, bool)
@@ -296,7 +344,14 @@ class FluentBitBufferStats:
 
 @dataclass(frozen=True)
 class FluentBitPackageCommand(Command):
-    """Install or remove the distribution's ``fluent-bit`` package."""
+    """Install or remove the distribution's ``fluent-bit`` package.
+
+    Yielded by [`install`][reemote.modules.fluent_bit.fluent_bit.install] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``manager``, ``version``, ``present``.
+    """
 
     manager: str
     version: str | None = None
@@ -318,7 +373,12 @@ class FluentBitPackageCommand(Command):
 
 
 async def _installed_versions(ctx: OpContext, manager: str) -> list[str]:
-    """Read the selected package manager's installed versions."""
+    """Read the selected package manager's installed versions.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        manager (str): The ``manager`` parameter.
+    """
     if manager == "apt":
         packages = await ctx.facts.get(apt.AptPackages)
     elif manager == "dnf":
@@ -343,22 +403,41 @@ async def install(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        present (bool, optional): Whether the package should be installed.
-            Defaults to True.
+        present (bool, optional): Whether the package should be installed. Defaults
+            to True.
         version (str | None, optional): Exact package version to install. None
-            selects the repository default. Only applies when present=True.
-            Defaults to None.
+            selects the repository default. Only applies when present=True. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The package-manager command when state differs.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    apk del fluent-bit
+    apt-get remove -y fluent-bit
+    dnf remove -y fluent-bit
     ```
 
+    The package-manager command when state differs.
+
+    Descriptor types yielded on changes: ``FluentBitPackageCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``LinuxDistribution``.
+        Early-return gates skip yielding when ``current and (version is None or version in current)`` or ``not current`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``fluent-bit is already absent``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``FluentBitPackageCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``fluent_bit.install`` parity, adapted to reemote's package facts:
@@ -404,6 +483,20 @@ async def _write_config(
     user: str | None,
     group: str | None,
 ) -> AsyncGenerator[Command]:
+    """Run the ``fluent_bit._write_config`` operation.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        content (str): The ``content`` parameter.
+        dest (str): The ``dest`` parameter.
+        binary (str): The ``binary`` parameter.
+        validate (bool): The ``validate`` parameter.
+        mode (str): The ``mode`` parameter.
+        user (str | None): The ``user`` parameter.
+        group (str | None): The ``group`` parameter.
+
+    **Commands yielded:**
+    """
     validator = None
     if validate:
         # Elevate the whole conditional and keep path substitution outside it.
@@ -428,6 +521,25 @@ async def _service_commands(
     restarted: bool,
     enabled: bool | None,
 ) -> AsyncGenerator[Command]:
+    """Run the ``fluent_bit._service_commands`` operation.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        service (str): The ``service`` parameter.
+        running (bool | None): The ``running`` parameter.
+        restarted (bool): The ``restarted`` parameter.
+        enabled (bool | None): The ``enabled`` parameter.
+
+    **Commands yielded:**
+
+    Descriptor types yielded on changes: ``SystemctlCommand``, ``RcServiceCommand``, ``RcUpdateCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+    """
     init = await ctx.facts.get(InitSystem)
     reasons: list[str] = []
     if init == "systemd":
@@ -504,37 +616,32 @@ async def configure(
     Args:
         ctx (OpContext): Execution context for the operation.
         src (IO[Any]): Seekable main configuration stream, reused across phases.
-        dest (str): Main configuration path. Defaults to
-            ``"/etc/fluent-bit/fluent-bit.conf"``.
-        parsers (IO[Any] | None, optional): Optional parsers configuration
-            stream, installed as ``parsers.conf`` beside ``dest``. Defaults to
-            None.
-        plugins (IO[Any] | None, optional): Optional external plugins
-            configuration stream, installed as ``plugins.conf`` beside ``dest``.
-            Defaults to None.
+        dest (str, optional): Main configuration path. Defaults to DEFAULT_CONFIG.
+        parsers (IO[Any] | None, optional): Optional parsers configuration stream,
+            installed as ``parsers.conf`` beside ``dest``. Defaults to None.
+        plugins (IO[Any] | None, optional): Optional external plugins configuration
+            stream, installed as ``plugins.conf`` beside ``dest``. Defaults to None.
         validate (bool, optional): Dry-run the staged main configuration before
             installing it. Defaults to True.
-        restart_on_change (bool, optional): Start a stopped service or restart
-            a running one after any configuration file changes. Defaults to True.
-        service (str, optional): Init service name. Defaults to ``"fluent-bit"``.
-        binary (str, optional): Fluent Bit executable used for validation.
-            Defaults to ``"fluent-bit"``.
-        mode (str, optional): Installed configuration file mode. Defaults to
-            ``"0644"``.
+        restart_on_change (bool, optional): Start a stopped service or restart a
+            running one after any configuration file changes. Defaults to True.
+        service (str, optional): Init service name. Defaults to 'fluent-bit'.
+        binary (str, optional): Fluent Bit executable used for validation. Defaults
+            to DEFAULT_BINARY.
+        mode (str, optional): Installed configuration file mode. Defaults to '0644'.
         user (str | None, optional): Optional file owner. Defaults to None.
         group (str | None, optional): Optional file group. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Spool, validation and install commands, then service commands
-            when configuration changed and restart_on_change is enabled.
+    **Commands yielded:**
 
-    **Raises:**
+    Spool, validation and install commands, then service commands when configuration
+      changed and restart_on_change is enabled.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
-
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``fluent_bit.configure`` parity: content-based file installation
@@ -606,25 +713,33 @@ async def pipeline_include(
         ctx (OpContext): Execution context for the operation.
         src (IO[Any]): Seekable include-file stream, reused across phases.
         dest (str): Include path, for example ``/etc/fluent-bit/conf.d/inputs.conf``.
-        present (bool, optional): Whether the include should exist. Defaults
-            to True.
-        binary (str, optional): Executable used for dry-run validation. Defaults
-            to ``"fluent-bit"``.
+        present (bool, optional): Whether the include should exist. Defaults to
+            True.
+        binary (str, optional): Executable used for dry-run validation. Defaults to
+            DEFAULT_BINARY.
         validate (bool, optional): Validate staged content before installation.
             Enable only when the include is a complete standalone configuration;
             ordinary pipeline fragments are not. Defaults to False.
-        mode (str, optional): Installed file mode. Defaults to ``"0644"``.
+        mode (str, optional): Installed file mode. Defaults to '0644'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Content-based install commands, or a removal command.
+    **Commands yielded:**
 
-    **Raises:**
+    Content-based install commands, or a removal command.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``FileCommand``.
 
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``FileExists``.
+        Descriptors are constructed in code order (``FileCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``fluent_bit.pipeline_include`` parity: manage one classic-format
@@ -666,7 +781,7 @@ async def service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        service (str, optional): Init service name. Defaults to ``"fluent-bit"``.
+        service (str, optional): Init service name. Defaults to 'fluent-bit'.
         running (bool | None, optional): Start, stop, or leave runtime state
             unchanged. Defaults to True.
         restarted (bool, optional): Restart only an already-running service.
@@ -675,15 +790,14 @@ async def service(
             unchanged. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Init-system commands only for state deltas.
+    **Commands yielded:**
 
-    **Raises:**
+    Init-system commands only for state deltas.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
-    ```
-
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``fluent_bit.service`` parity: systemd and OpenRC are selected from

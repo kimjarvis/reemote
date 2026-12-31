@@ -3,25 +3,11 @@
 
 # The ``iptables`` module: facts and operations in one source.
 #
-# Fact side: ``IptablesChains``/``IptablesRules`` and their ``Ip6tables``
-# siblings are the four iptables facts -- the chain ->
-# policy mapping and the parsed rule-definition list, both read from
-# ``iptables-save -t <table>`` (``ip6tables-save`` for IPv6). Ten reemote
-# originals widen the visibility that set leaves missing:
-# ``IptablesRulesOrdered``/``Ip6tablesRulesOrdered`` (rules with their
-# 1-based line numbers and exact packet/byte counters, parsed from
-# ``iptables -t <table> -L -n -v -x --line-numbers`` -- the ordered-rules
-# and rule-counters proposals answered by one fact),
-# ``IptablesTables``/``Ip6tablesTables`` (the loaded tables, from
-# ``/proc/net/ip_tables_names`` / ``ip6_tables_names``),
-# ``IptablesVersion``/``Ip6tablesVersion`` (the installed release and the
-# legacy-vs-nf_tables backend), ``IptablesModules`` (the loaded ``xt_*``
-# match extensions), ``IpSets`` (the ipset containers and their members),
-# and ``IptablesPersistence``/``Ip6tablesPersistence`` (whether the live
-# rules match an on-disk ``iptables-save`` snapshot, comment lines
-# ignored because the save header carries a fresh timestamp every run).
-# Like every fact they are phase-unaware: their ``process`` coroutine
-# just gathers the raw value.
+# Fact side: ``IptablesChains``/``IptablesRules`` and their ``Ip6tables`` siblings are
+# the four iptables facts -- the chain -> policy mapping and the parsed rule-definition
+# list, both read from ``iptables-save -t <table>`` (``ip6tables-save`` for IPv6). Like
+# every fact they are phase-unaware: their ``process`` coroutine just gathers the raw
+# value.
 #
 # Privilege note: ``iptables-save``, ``iptables -L`` and ``ipset list``
 # need CAP_NET_ADMIN on the target. Every root-read fact is two-tier:
@@ -39,28 +25,19 @@
 # operations below flag their commands ``sudo=True`` at the ``op()``
 # call site.
 #
-# Operation side: ``iptables.chain`` and ``iptables.rule`` are the
-# two operations (chain create/delete/policy, rule add/insert/delete with
-# the core matches, NAT target arguments and the ``extras`` escape
-# hatch). ``rule`` gains first-class typed match extensions (``ctstate``,
-# ``destination_ports``/``source_ports`` multiport, ``limit``/
-# ``limit_burst``, ``match_set``, ``log_level``, and the ICMP/ICMPv6
-# matchers ``icmp_type``/``icmpv6_type``/``icmpv6_code`` with
-# symbolic-to-numeric normalization) folded into the same extras
-# comparison the port/comment shortcuts use, plus a ``position`` argument
-# for insertion at an explicit line number. The protocol match module is
-# looked up in ``_PROTOCOL_MATCH_MODULE`` rather than guessed from the
-# protocol name, so ``-p ipv6-icmp`` (which loads ``icmp6``) and the
-# module-less protocols (``all``, numeric) converge like ``tcp``/``udp``.
-# Six reemote originals
-# complete the control surface: ``policy`` (standalone built-in chain
-# policy management), ``flush`` (idempotent rule flush), ``zero``
-# (stateless counter reset), ``save``/``restore`` (persistence to/from a
-# host-side snapshot file, idempotent through the Persistence facts) and
-# ``ipset`` (set and membership management, idempotent through
-# ``IpSets``). Kernel-mutating iptables commands accept ``wait``: False keeps
-# the fail-fast default, True waits indefinitely for the xtables lock, and an
-# integer waits that many seconds.
+# Operation side: ``iptables.chain`` and ``iptables.rule`` are the two operations (chain
+# create/delete/policy, rule add/insert/delete with the core matches, NAT target
+# arguments and the ``extras`` escape hatch). ``rule`` gains first-class typed match
+# extensions (``ctstate``, ``destination_ports``/``source_ports`` multiport, ``limit``/
+# ``limit_burst``, ``match_set``, ``log_level``, and the ICMP/ICMPv6 matchers
+# ``icmp_type``/``icmpv6_type``/``icmpv6_code`` with symbolic-to-numeric normalization)
+# folded into the same extras comparison the port/comment shortcuts use, plus a
+# ``position`` argument for insertion at an explicit line number. The protocol match
+# module is looked up in ``_PROTOCOL_MATCH_MODULE`` rather than guessed from the
+# protocol name, so ``-p ipv6-icmp`` (which loads ``icmp6``) and the module-less
+# protocols (``all``, numeric) converge like ``tcp``/``udp``. Kernel-mutating iptables
+# commands accept ``wait``: False keeps the fail-fast default, True waits indefinitely
+# for the xtables lock, and an integer waits that many seconds.
 #
 # Deliberately absent (decided with the developer): a ``bulk_rule``
 # operation taking a list of rule dicts -- ``op()`` arguments must be
@@ -81,7 +58,6 @@
 # Operations are async generators that receive an ``OpContext``, await
 # facts, set ``ctx.changed``/``ctx.reason``, and yield command
 # descriptors; they never touch the host directly.
-
 
 import re
 import shlex
@@ -129,12 +105,14 @@ _UNORDERED_MATCHER_FLAGS = frozenset({"--ctstate"})
 def _parse_extras(tokens: Iterable[str]) -> list[list[str]]:
     """Parse tokens into a sorted list of ``[flag, value]`` pairs.
 
-    Tokens that don't start with
-    ``-`` (or ``! -`` for a negated flag) are joined as the value of the
-    preceding flag, and the pairs are sorted so two rules differing only
-    in argument order compare equal. The value inside a pair is left exactly
-    as the host printed it; ``_canonical_extras`` normalizes the set-valued
-    matchers when two definitions are compared. Pure and testable.
+    Tokens that don't start with ``-`` (or ``! -`` for a negated flag) are joined as
+      the value of the preceding flag, and the pairs are sorted so two rules differing
+      only in argument order compare equal. The value inside a pair is left exactly as
+      the host printed it; ``_canonical_extras`` normalizes the set-valued matchers when two
+      definitions are compared. Pure and testable.
+
+    Args:
+        tokens (Iterable[str]): The ``tokens`` parameter.
     """
     extras: list[list[str]] = []
     current_flag: str | None = None
@@ -158,14 +136,15 @@ def _parse_extras(tokens: Iterable[str]) -> list[list[str]]:
 def _canonical_extras(extras: Iterable[list[str]]) -> list[list[str]]:
     """Sort the extras pairs and the parts of every set-valued flag.
 
-    ``_parse_extras`` sorts the pairs, which makes two rules that differ
-    only in argument order compare equal, but it cannot see inside a
-    value. A set-valued matcher whose parts the kernel repacks therefore
-    never compares equal to the request that set it, and every re-run of
-    ``rule`` appended a second copy of a rule the host already had.
-    Sorting the comma-separated parts of each ``_UNORDERED_MATCHER_FLAGS``
-    value puts the request and the save output in one canonical form.
-    Pure and testable.
+    ``_parse_extras`` sorts the pairs, which makes two rules that differ only in argument order
+      compare equal, but it cannot see inside a value. A set-valued matcher whose parts
+      the kernel repacks therefore never compares equal to the request that set it, and
+      every re-run of ``rule`` appended a second copy of a rule the host already had.
+      Sorting the comma-separated parts of each ``_UNORDERED_MATCHER_FLAGS`` value puts the request and the
+      save output in one canonical form. Pure and testable.
+
+    Args:
+        extras (Iterable[list[str]]): The ``extras`` parameter.
     """
     canonical: list[list[str]] = []
     for pair in extras:
@@ -179,11 +158,13 @@ def _canonical_extras(extras: Iterable[list[str]]) -> list[list[str]]:
 def _canonical_rule(rule: "IptablesRule") -> "IptablesRule":
     """The comparison form of one rule definition.
 
-    Returns a copy whose ``extras`` pairs are canonicalized (the nested
-    pairs are rebuilt, so the fact's own list is never mutated); a
-    definition without extras passes through unchanged. Both sides of
-    ``rule``'s membership test go through here, so the fact a caller
-    gathers still reports the host's own ordering.
+    Returns a copy whose ``extras`` pairs are canonicalized (the nested pairs are
+      rebuilt, so the fact's own list is never mutated); a definition without extras
+      passes through unchanged. Both sides of ``rule``'s membership test go through here,
+      so the fact a caller gathers still reports the host's own ordering.
+
+    Args:
+        rule ('IptablesRule'): The ``rule`` parameter.
     """
     if "extras" not in rule:
         return rule
@@ -195,11 +176,13 @@ def _canonical_rule(rule: "IptablesRule") -> "IptablesRule":
 def _parse_iptables_rule(line: str) -> "IptablesRule":
     """Parse one ``iptables-save`` rule line into a definition dict.
 
-    Each flag maps through
-    ``_IPTABLES_ARGS`` to a named key (a preceding ``!`` prefixes the key
-    with ``not_``), and unmapped flags collect into the sorted ``extras``
-    pair list. An unmapped negated flag keeps its ``!`` in the extras flag
-    so it cannot compare equal to the positive matcher. Pure and testable.
+    Each flag maps through ``_IPTABLES_ARGS`` to a named key (a preceding ``!`` prefixes the
+      key with ``not_``), and unmapped flags collect into the sorted ``extras`` pair list.
+      An unmapped negated flag keeps its ``!`` in the extras flag so it cannot compare
+      equal to the positive matcher. Pure and testable.
+
+    Args:
+        line (str): The ``line`` parameter.
     """
     bits = shlex.split(line)
 
@@ -250,7 +233,11 @@ def _parse_iptables_rule(line: str) -> "IptablesRule":
 
 
 def _copy_rule(rule: "IptablesRule") -> "IptablesRule":
-    """Copy one rule definition including its nested extras pairs."""
+    """Copy one rule definition including its nested extras pairs.
+
+    Args:
+        rule ('IptablesRule'): The ``rule`` parameter.
+    """
     copied = dict(rule)
     if "extras" in copied:
         copied["extras"] = [list(pair) for pair in copied["extras"]]
@@ -260,8 +247,14 @@ def _copy_rule(rule: "IptablesRule") -> "IptablesRule":
 def _binary(version: int) -> str:
     """The iptables/ip6tables binary for a ``version`` argument.
 
-    Raises ``ValueError`` for anything but 4 or 6 -- every operation
-    validates its ``version`` through this helper before reading facts.
+    Raises ``ValueError`` for anything but 4 or 6 -- every operation validates its ``version``
+      through this helper before reading facts.
+
+    Args:
+        version (int): The ``version`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     if version == 4:
         return "iptables"
@@ -273,8 +266,14 @@ def _binary(version: int) -> str:
 def _wait_args(wait: bool | int) -> tuple[str, ...]:
     """Render the xtables lock wait option.
 
-    ``False`` preserves iptables' fail-fast default, ``True`` waits
-    indefinitely, and a non-negative integer waits that many seconds.
+    ``False`` preserves iptables' fail-fast default, ``True`` waits indefinitely, and a
+      non-negative integer waits that many seconds.
+
+    Args:
+        wait (bool | int): The ``wait`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     if wait is True:
         return ("-w",)
@@ -288,11 +287,10 @@ def _wait_args(wait: bool | int) -> tuple[str, ...]:
 class _ReadDenied:
     """Sentinel type: a root read the login user could not make.
 
-    Answered both by a refusal (the login user and the in-shell
-    ``sudo -n`` retry were denied) and by an escalation tier with no
-    usable tool at all -- in both cases the state is not observable
-    from where the fact stands, and the caller decides what that reads
-    as.
+    Answered both by a refusal (the login user and the in-shell ``sudo -n`` retry were
+      denied) and by an escalation tier with no usable tool at all -- in both cases the
+      state is not observable from where the fact stands, and the caller decides what
+      that reads as.
     """
 
 
@@ -336,14 +334,16 @@ _PROBE_TOOL_MISSING = (
 def _root_read_shell(command: str) -> str:
     """Wrap a root-read command with the cheap passwordless ``sudo -n`` tier.
 
-    The first tier still runs as the login user, so a root login or a
-    NOPASSWD sudoers rule answers in one round trip without ever
-    touching the elevation layer (facts stay side-effect free and
-    prompt-free). Nothing is masked: the denial text and the exit
-    status survive for ``_root_read`` to classify, and a missing binary
-    is no longer hidden behind ``|| true``. A host with no ``sudo`` at
-    all fails this tier with exit 127, which ``_root_read`` reads as a
-    denial so the elevated tier can pick the host's own tool.
+    The first tier still runs as the login user, so a root login or a NOPASSWD sudoers
+      rule answers in one round trip without ever touching the elevation layer (facts
+      stay side-effect free and prompt-free). Nothing is masked: the denial text and the
+      exit status survive for ``_root_read`` to classify, and a missing binary is no longer
+      hidden behind ``|| true``. A host with no ``sudo`` at all fails this tier with exit
+      127, which ``_root_read`` reads as a denial so the elevated tier can pick the host's own
+      tool.
+
+    Args:
+        command (str): The ``command`` parameter.
     """
     return f"{command} || {_PROBE_TOOL} -n {command}"
 
@@ -351,9 +351,12 @@ def _root_read_shell(command: str) -> str:
 def _drop_probe_tool_noise(text: str) -> str:
     """The lowercased failure text with the probe tool's own complaint removed.
 
-    Returned unchanged when the tool did not complain, so a caller tells
-    "the retry tier could not run at all" from "the target binary is
-    missing" by comparing the two.
+    Returned unchanged when the tool did not complain, so a caller tells "the retry
+      tier could not run at all" from "the target binary is missing" by comparing the
+      two.
+
+    Args:
+        text (str): The ``text`` parameter.
     """
     kept = [
         line
@@ -366,18 +369,20 @@ def _drop_probe_tool_noise(text: str) -> str:
 async def _root_read(host: Host, command: str) -> str | _ReadDenied:
     """Run one root-read probe over the raw transport and classify it.
 
-    A missing binary surfaces as ``CommandNotFoundError`` (either tier
-    reports the absence as ``command not found``), and a denial --
-    permission error or ``sudo -n`` asking for a password -- surfaces as
-    the ``_DENIED`` sentinel, which the fact's ``process`` turns into
-    one elevated re-read through ``run_shell_privileged``. Every other
-    outcome, including a successful read of genuinely empty state and
-    an ordinary non-zero failure without a denial signature, returns
-    the stdout for the fact's parser to handle as before. A host
-    shipping no ``sudo`` makes the retry tier itself fail with 127;
-    that is a missing *escalation tool*, not a missing target binary,
-    so it also reads as ``_DENIED`` and the elevated re-read picks the
-    host's own tool (issue #78).
+    A missing binary surfaces as ``CommandNotFoundError`` (either tier reports the absence as ``command not found``),
+      and a denial -- permission error or ``sudo -n`` asking for a password -- surfaces as
+      the ``_DENIED`` sentinel, which the fact's ``process`` turns into one elevated re-read
+      through ``run_shell_privileged``. A host shipping no ``sudo`` makes the retry tier itself fail with
+      127; that is a missing *escalation tool*, not a missing target binary, so it also
+      reads as ``_DENIED`` and the elevated re-read picks the host's own tool.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
     """
     shell = _root_read_shell(command)
     result = await host.run_shell_result(shell)
@@ -402,11 +407,14 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
 def _seam_denied(host: Host, privileged: bool) -> bool:
     """Whether the SimulatedHost seam should answer the denial sentinel.
 
-    The ``firewall_reads_denied`` field models a login that can read the
-    firewall state neither directly nor through passwordless sudo; only
-    the unprivileged tier honours it, so the elevated re-read of the
-    same seam succeeds offline exactly as ``run_shell_privileged`` does
-    over SSH.
+    The ``firewall_reads_denied`` field models a login that can read the firewall state neither directly
+      nor through passwordless sudo; only the unprivileged tier honours it, so the
+      elevated re-read of the same seam succeeds offline exactly as ``run_shell_privileged`` does over
+      SSH.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        privileged (bool): The ``privileged`` parameter.
     """
     return not privileged and bool(getattr(host, "firewall_reads_denied", False))
 
@@ -414,10 +422,13 @@ def _seam_denied(host: Host, privileged: bool) -> bool:
 def _normalize_host(value: str, version: int) -> str:
     """Expand a bare address to its host prefix the way iptables-save prints it.
 
-    A slash-less source/destination gains ``/32`` for IPv4 and ``/128``
-    for IPv6 (the correct single-host prefix for each family), because a
-    ``/32`` IPv6 definition would never compare equal to what
-    ``ip6tables-save`` prints.
+    A slash-less source/destination gains ``/32`` for IPv4 and ``/128`` for IPv6 (the
+      correct single-host prefix for each family), because a ``/32`` IPv6 definition
+      would never compare equal to what ``ip6tables-save`` prints.
+
+    Args:
+        value (str): The ``value`` parameter.
+        version (int): The ``version`` parameter.
     """
     if "/" in value:
         return value
@@ -490,10 +501,18 @@ _ICMPV6_TYPES = {
 def _normalize_icmp_type(value: int | str, names: dict[str, int], label: str) -> str:
     """Normalize one ICMP/ICMPv6 type to the numeric string iptables-save prints.
 
-    Accepts an int, a numeric string, or a symbolic name from ``names``
-    (``echo-request`` -> ``8``). Raises ``ValueError`` for an unknown
-    name or an out-of-range number, so a typo fails the deploy instead
-    of rendering a rule that never compares equal to the fact.
+    Accepts an int, a numeric string, or a symbolic name from ``names`` (``echo-request`` ->
+      ``8``). Raises ``ValueError`` for an unknown name or an out-of-range number, so a typo
+      fails the deploy instead of rendering a rule that never compares equal to the
+      fact.
+
+    Args:
+        value (int | str): The ``value`` parameter.
+        names (dict[str, int]): The ``names`` parameter.
+        label (str): The ``label`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     text = str(value).strip().lower()
     if text in names:
@@ -513,8 +532,15 @@ def _normalize_icmp_type(value: int | str, names: dict[str, int], label: str) ->
 def _normalize_icmp_code(value: int | str, label: str) -> str:
     """Normalize one ICMP/ICMPv6 code to its numeric string form.
 
-    Codes carry no symbolic names in iptables, so only an int or a
-    numeric string is accepted; anything else is a ``ValueError``.
+    Codes carry no symbolic names in iptables, so only an int or a numeric string is
+      accepted; anything else is a ``ValueError``.
+
+    Args:
+        value (int | str): The ``value`` parameter.
+        label (str): The ``label`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
     """
     text = str(value).strip()
     try:
@@ -531,18 +557,20 @@ def _normalize_icmp_code(value: int | str, label: str) -> str:
 def _persistence_command(binary: str, path: str) -> str:
     """The shell comparing the live rules against a saved snapshot file.
 
-    Both sides drop ``#`` comment lines before comparing: the
-    ``iptables-save`` header carries a fresh timestamp on every run, so
-    a raw diff would always report drift. Command substitution keeps the
-    whole probe POSIX-sh safe (no bash process substitution) and
-    side-effect free. Inner failures propagate (``|| exit $?``) instead
-    of being masked, so the surrounding ``_root_read`` wrapper can
-    classify them: a missing binary or a denied live read surfaces for
-    the ``sudo -n`` retry and the elevated re-read, and an unreadable
-    snapshot says so on stderr rather than silently comparing against
-    empty content (an *absent* snapshot is not an error -- it reads
-    empty and compares as drifted). An empty live ruleset is real
-    state: it matches only an empty or absent snapshot.
+    Both sides drop ``#`` comment lines before comparing: the ``iptables-save`` header carries
+      a fresh timestamp on every run, so a raw diff would always report drift. Command
+      substitution keeps the whole probe POSIX-sh safe (no bash process substitution)
+      and side-effect free. Inner failures propagate (``|| exit $?``) instead of being masked,
+      so the surrounding ``_root_read`` wrapper can classify them: a missing binary or a denied
+      live read surfaces for the ``sudo -n`` retry and the elevated re-read, and an
+      unreadable snapshot says so on stderr rather than silently comparing against empty
+      content (an *absent* snapshot is not an error -- it reads empty and compares as
+      drifted). An empty live ruleset is real state: it matches only an empty or absent
+      snapshot.
+
+    Args:
+        binary (str): The ``binary`` parameter.
+        path (str): The ``path`` parameter.
     """
     quoted = shlex.quote(path)
     inner = (
@@ -562,6 +590,8 @@ def _persistence_command(binary: str, path: str) -> str:
 class IptablesChains:
     """The iptables chains and their policies in one table.
 
+    Pass ``table`` to ``process`` (``ctx.facts.get(IptablesChains, <table>)``).
+
     **Commands:**
 
     ```bash
@@ -570,15 +600,33 @@ class IptablesChains:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The ``:NAME POLICY [pkts:bytes]`` lines of ``iptables-save -t <table>`` map each chain to its policy word. A user-defined
+          chain's policy is ``-`` (it has none); the built-in chains carry
+          ACCEPT/DROP. The packet/byte counters on the same lines are ignored -- [`IptablesRulesOrdered`][reemote.modules.iptables.iptables.IptablesRulesOrdered]
+          answers per-rule counters instead.
+        Deliberate design choices: the ``table`` argument is shell-quoted rather than
+          interpolated raw, there is no command-existence gate, and the bare ``iptables-save -t <table>``
+          gains the two-tier root read (the module header's privilege note): the
+          in-shell passwordless ``sudo -n`` retry, then an elevated re-read through ``run_shell_privileged``
+          on a denial. A missing binary raises ``CommandNotFoundError`` instead of parsing as empty
+          state.
+        SimulatedHost seam note: the ``iptables_chains`` field stores table -> {chain: policy}; an
+          unseeded table reads as {}. The ``firewall_reads_denied`` field makes the unprivileged tier
+          answer the denial sentinel; the elevated re-read then returns to the seam for
+          the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read. On ``SimulatedHost`` it reads the ``iptables_chains`` state store,
+          deep-copying simulated values before returning.
     """
 
     # The ``:NAME POLICY
@@ -616,12 +664,16 @@ class IptablesChains:
 
     @classmethod
     def command(cls, table: str = "filter") -> str:
-        """Two-tier root-read shell string ``_read`` probes for ``table``."""
+        """Two-tier root-read shell string ``_read`` probes for ``table``.
+
+        """
         return _root_read_shell(f"{cls.BINARY} -t {shlex.quote(table)}")
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
-        """Parse ``iptables-save`` chain lines into chain -> policy. Pure."""
+        """Parse ``iptables-save`` chain lines into chain -> policy. Pure.
+
+        """
         chains: dict[str, str] = {}
         for line in output:
             if line.startswith(":"):
@@ -683,15 +735,21 @@ class Ip6tablesChains(IptablesChains):
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The IPv6 sibling of [`IptablesChains`][reemote.modules.iptables.iptables.IptablesChains]: the parse is inherited verbatim and only the save
+          binary and the SimulatedHost seam field flip.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``ip6tables_chains`` state store, deep-copying simulated values before returning.
     """
 
     # The IPv6 sibling of ``IptablesChains``: the parse is inherited
@@ -709,32 +767,61 @@ class Ip6tablesChains(IptablesChains):
 
 
 class IptablesRule(TypedDict):
-    """
+    """``IptablesRule`` response fields.
+
+    Returned by [`IptablesRules`][reemote.modules.iptables.iptables.IptablesRules].
+
     Attributes:
-        chain: The chain the rule lives in (the ``-A`` argument).
-        jump: The rule's target (the ``-j`` argument), when the line
-            carried one.
-        protocol: The protocol match (``tcp``, ``udp``, ...), when set.
-        source: The source address/CIDR match, when set.
-        destination: The destination address/CIDR match, when set.
-        in_interface: The incoming interface match, when set.
-        out_interface: The outgoing interface match, when set.
-        not_protocol: The negated protocol match (``! -p``), when set.
-        not_source: The negated source match (``! -s``), when set.
-        not_destination: The negated destination match (``! -d``), when
-            set.
-        not_in_interface: The negated incoming interface match, when set.
-        not_out_interface: The negated outgoing interface match, when
-            set.
-        log_prefix: The LOG target's ``--log-prefix`` value, when set.
-        to_destination: The DNAT target's ``--to-destination`` value,
-            when set.
-        to_source: The SNAT target's ``--to-source`` value, when set.
-        to_ports: The REDIRECT target's ``--to-ports`` value, when set.
-        extras: Every unmapped flag as sorted ``[flag, value]`` pairs
-            (``-m`` modules, ``--dport``, ``--comment``, ``--log-level``,
-            ...), with negation retained in the flag (``! --dport``),
-            absent when the rule carried none.
+        chain (str): The chain the rule lives in (the ``-A`` argument); the key may
+            be omitted when the value is absent.
+        jump (str): The rule's target (the ``-j`` argument), when the line carried
+            one; the key may be omitted when the value is absent.
+        protocol (str): The protocol match (``tcp``, ``udp``, ...), when set; the
+            key may be omitted when the value is absent.
+        source (str): The source address/CIDR match, when set; the key may be
+            omitted when the value is absent.
+        destination (str): The destination address/CIDR match, when set; the key may
+            be omitted when the value is absent.
+        in_interface (str): The incoming interface match, when set; the key may be
+            omitted when the value is absent.
+        out_interface (str): The outgoing interface match, when set; the key may be
+            omitted when the value is absent.
+        not_protocol (str): The negated protocol match (``! -p``), when set; the key
+            may be omitted when the value is absent.
+        not_source (str): The negated source match (``! -s``), when set; the key may
+            be omitted when the value is absent.
+        not_destination (str): The negated destination match (``! -d``), when set;
+            the key may be omitted when the value is absent.
+        not_in_interface (str): The negated incoming interface match, when set; the
+            key may be omitted when the value is absent.
+        not_out_interface (str): The negated outgoing interface match, when set; the
+            key may be omitted when the value is absent.
+        log_prefix (str): The LOG target's ``--log-prefix`` value, when set; the key may be
+            omitted when the value is absent.
+        to_destination (str): The DNAT target's ``--to-destination`` value, when set; the key may
+            be omitted when the value is absent.
+        to_source (str): The SNAT target's ``--to-source`` value, when set; the key may be
+            omitted when the value is absent.
+        to_ports (str): The REDIRECT target's ``--to-ports`` value, when set; the key may
+            be omitted when the value is absent.
+        extras (list[list[str]]): Every unmapped flag as sorted ``[flag, value]`` pairs
+            (``-m`` modules, ``--dport``, ``--comment``, ``--log-level``, ...), with negation retained in
+            the flag (``! --dport``), absent when the rule carried none.
+
+    Note: Implementation details
+        One parsed ``iptables-save`` rule line ([`IptablesRules`][reemote.modules.iptables.iptables.IptablesRules]' entry), as a plain dict -- the ``_parse_iptables_rule``
+          shape. Every key is NotRequired because the parser only records the flags the
+          line actually carried; even ``chain``/``jump`` are absent on a degenerate line.
+          The ``extras`` pairs are lists (not tuples) so the entries stay JSON-serializable
+          and compare equal by value.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising. Optional keys (``chain``, ``jump``, ``protocol``, ``source``,
+          ``destination``, ``in_interface``, ``out_interface``, ``not_protocol``, ``not_source``, ``not_destination``) are only present
+          when the source output reports them.
     """
 
     # One parsed ``iptables-save`` rule line (``IptablesRules``' entry),
@@ -766,6 +853,8 @@ class IptablesRule(TypedDict):
 class IptablesRules:
     """The iptables rules of one table, as parsed rule definitions.
 
+    Pass ``table`` to ``process`` (``ctx.facts.get(IptablesRules, <table>)``).
+
     **Commands:**
 
     ```bash
@@ -774,15 +863,31 @@ class IptablesRules:
 
     **Returns:**
 
-    ```python
-    list[IptablesRule]
-    ```
+    `list[`[`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Every ``-``-prefixed line of ``iptables-save -t <table>`` parses through ``_parse_iptables_rule`` into an [`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule]
+          dict, in listing order (which is chain order, then rule order -- but the *line
+          number* within a chain is not recorded; [`IptablesRulesOrdered`][reemote.modules.iptables.iptables.IptablesRulesOrdered] answers order and counters
+          together). The table defaults to ``filter``; pass ``table="nat"``/``"mangle"``/``"raw"`` for the
+          others.
+        Deliberate design choices: the ``table`` argument is shell-quoted, there is no
+          command-existence gate, and the save command gains the two-tier root read (the
+          module header's privilege note); a missing binary raises ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``iptables_rules`` field stores table -> [rule definitions];
+          an unseeded table reads as []. The ``firewall_reads_denied`` field makes the unprivileged tier
+          answer the denial sentinel; the elevated re-read then returns to the seam for
+          the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read. On ``SimulatedHost`` it reads the ``iptables_rules`` state store,
+          deep-copying simulated values before returning.
     """
 
     # Every ``-``-prefixed
@@ -820,12 +925,16 @@ class IptablesRules:
 
     @classmethod
     def command(cls, table: str = "filter") -> str:
-        """Two-tier root-read shell string ``_read`` probes for ``table``."""
+        """Two-tier root-read shell string ``_read`` probes for ``table``.
+
+        """
         return _root_read_shell(f"{cls.BINARY} -t {shlex.quote(table)}")
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[IptablesRule]:
-        """Parse ``iptables-save`` rule lines into definitions. Pure."""
+        """Parse ``iptables-save`` rule lines into definitions. Pure.
+
+        """
         return [_parse_iptables_rule(line) for line in output if line.startswith("-")]
 
     @classmethod
@@ -882,15 +991,21 @@ class Ip6tablesRules(IptablesRules):
 
     **Returns:**
 
-    ```python
-    list[IptablesRule]
-    ```
+    `list[`[`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The IPv6 sibling of [`IptablesRules`][reemote.modules.iptables.iptables.IptablesRules]: the parse is inherited verbatim and only the save
+          binary and the SimulatedHost seam field flip.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``ip6tables_rules`` state store, deep-copying simulated values before returning.
     """
 
     # The IPv6 sibling of ``IptablesRules``: the parse is inherited
@@ -908,25 +1023,38 @@ class Ip6tablesRules(IptablesRules):
 
 
 class IptablesOrderedRule(TypedDict):
-    """
+    """``IptablesOrderedRule`` response fields.
+
+    Returned by [`IptablesRulesOrdered`][reemote.modules.iptables.iptables.IptablesRulesOrdered].
+
     Attributes:
-        chain: The chain the rule lives in (from the ``Chain`` header).
-        number: The 1-based rule number within its chain (the
-            ``--line-numbers`` column).
-        packets: The exact packets counter (``-x``, never K/M-scaled).
-        bytes: The exact bytes counter (``-x``, never K/M-scaled).
-        target: The rule's target column (``ACCEPT``, ``DROP``, a user
-            chain, ...).
-        protocol: The protocol column as printed (``tcp``, ``udp``,
-            ``all``, or a numeric protocol on some releases).
-        opt: The options column, usually ``--``.
-        in_interface: The incoming interface column (``*`` for any).
-        out_interface: The outgoing interface column (``*`` for any).
-        source: The source address/CIDR column (``0.0.0.0/0`` for any).
-        destination: The destination address/CIDR column.
-        options: The trailing match/target detail text (``tcp dpt:22``,
-            ``ctstate RELATED,ESTABLISHED``, ...), ``""`` when the row
-            carried none.
+        chain (str): The chain the rule lives in (from the ``Chain`` header).
+        number (int): The 1-based rule number within its chain (the ``--line-numbers`` column).
+        packets (int): The exact packets counter (``-x``, never K/M-scaled).
+        bytes (int): The exact bytes counter (``-x``, never K/M-scaled).
+        target (str): The rule's target column (``ACCEPT``, ``DROP``, a user chain,
+            ...).
+        protocol (str): The protocol column as printed (``tcp``, ``udp``, ``all``,
+            or a numeric protocol on some releases).
+        opt (str): The options column, usually ``--``.
+        in_interface (str): The incoming interface column (``*`` for any).
+        out_interface (str): The outgoing interface column (``*`` for any).
+        source (str): The source address/CIDR column (``0.0.0.0/0`` for any).
+        destination (str): The destination address/CIDR column.
+        options (str): The trailing match/target detail text (``tcp dpt:22``, ``ctstate RELATED,ESTABLISHED``,
+            ...), ``""`` when the row carried none.
+
+    Note: Implementation details
+        One numbered, counted rule row ([`IptablesRulesOrdered`][reemote.modules.iptables.iptables.IptablesRulesOrdered]' entry), as a plain dict. Unlike
+          [`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule] (the iptables-save definition shape) every column is always present,
+          because the ``-L -n -v -x --line-numbers`` listing is columnar; the counters are ints because ``-x``
+          disables the K/M suffix scaling.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One numbered, counted rule row (``IptablesRulesOrdered``' entry),
@@ -952,6 +1080,9 @@ class IptablesOrderedRule(TypedDict):
 class IptablesRulesOrdered:
     """The iptables rules with line numbers and packet/byte counters.
 
+    Pass ``table`` (``str``), default ``'filter'`` and ``chain`` (``str | None``), default ``None`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -960,15 +1091,33 @@ class IptablesRulesOrdered:
 
     **Returns:**
 
-    ```python
-    list[IptablesOrderedRule]
-    ```
+    `list[`[`IptablesOrderedRule`][reemote.modules.iptables.iptables.IptablesOrderedRule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``chain`` narrows the listing to one chain; the default None lists every chain
+          of the table and the ``Chain NAME (...)`` headers attribute each row. ``-n`` keeps
+          addresses numeric (no DNS lookups -- a fact must not block on resolution).
+        The ``protocol`` column stays as printed: releases disagree on numeric-vs-named
+          protocol rendering under ``-n``, so no normalization is attempted. Chain
+          policy/counter headers are not returned ([`IptablesChains`][reemote.modules.iptables.iptables.IptablesChains] answers policies).
+        Reading the tables needs CAP_NET_ADMIN, so the listing rides the two-tier root
+          read (the module header's privilege note): the in-shell passwordless ``sudo -n``
+          retry, then an elevated re-read on a denial; a missing binary raises ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``iptables_ordered_rules`` field stores table -> [entries across all
+          chains]; the ``chain`` argument filters that list, and the rule/flush/zero
+          mutators keep the numbers renumbered per chain. The ``firewall_reads_denied`` field makes the
+          unprivileged tier answer the denial sentinel; the elevated re-read then
+          returns to the seam for the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read. On ``SimulatedHost`` it reads the ``iptables_ordered_rules`` state store,
+          deep-copying simulated values before returning.
     """
 
     # A reemote original answering the ordered-rules *and* rule-counters
@@ -1016,11 +1165,10 @@ class IptablesRulesOrdered:
     def parse(cls, output: Iterable[str], chain: str | None = None) -> list[IptablesOrderedRule]:
         """Parse ``-L -n -v -x --line-numbers`` rows into entries. Pure.
 
-        ``Chain NAME (...)`` headers set the current chain; a row whose
-        first token is an integer is a rule (the column header line and
-        blank lines contribute nothing). The first ten whitespace
-        columns are fixed; everything after the destination column is
-        the free-form ``options`` text.
+        ``Chain NAME (...)`` headers set the current chain; a row whose first token is an integer is a
+          rule (the column header line and blank lines contribute nothing). The first ten
+          whitespace columns are fixed; everything after the destination column is the
+          free-form ``options`` text.
         """
         rules: list[IptablesOrderedRule] = []
         current: str | None = None
@@ -1058,7 +1206,9 @@ class IptablesRulesOrdered:
 
     @classmethod
     def command(cls, table: str = "filter", chain: str | None = None) -> str:
-        """Two-tier root-read shell string ``_read`` probes for ``table``/``chain``."""
+        """Two-tier root-read shell string ``_read`` probes for ``table``/``chain``.
+
+        """
         target = f" {shlex.quote(chain)}" if chain is not None else ""
         cmd = f"{cls.BINARY} -t {shlex.quote(table)} -L{target} -n -v -x --line-numbers"
         return _root_read_shell(cmd)
@@ -1124,15 +1274,22 @@ class Ip6tablesRulesOrdered(IptablesRulesOrdered):
 
     **Returns:**
 
-    ```python
-    list[IptablesOrderedRule]
-    ```
+    `list[`[`IptablesOrderedRule`][reemote.modules.iptables.iptables.IptablesOrderedRule]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The IPv6 sibling of [`IptablesRulesOrdered`][reemote.modules.iptables.iptables.IptablesRulesOrdered]: the columnar parse is inherited verbatim (the
+          address column simply holds IPv6 CIDRs) and only the binary and the
+          SimulatedHost seam field flip.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``ip6tables_ordered_rules`` state store, deep-copying simulated values before returning.
     """
 
     # The IPv6 sibling of ``IptablesRulesOrdered``: the columnar parse is
@@ -1164,15 +1321,24 @@ class IptablesTables:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``/proc/net/ip_tables_names`` lists exactly the tables whose kernel modules are loaded (a table
+          appears the first time something references it), in load order -- which is
+          what the fact returns, unsorted, one name per line. The proc file is
+          world-readable, so unlike the save/list facts this one needs no privileged
+          login.
+        The ``|| true`` guard masks a missing proc file (a kernel without the tables
+          loaded) and a missing ``cat`` alike, so only ``HostConnectionError`` can surface.
+        SimulatedHost seam note: the ``iptables_tables`` field stores the name list directly; the
+          default [] models a host with no tables loaded.
+
+        Transport uses ``run_shell`` transport. On ``SimulatedHost`` it reads the ``iptables_tables`` state store,
+          deep-copying simulated values before returning.
     """
 
     # A reemote original: no other fact inventories the tables, yet
@@ -1203,7 +1369,9 @@ class IptablesTables:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Parse proc-file lines into table names, in load order. Pure."""
+        """Parse proc-file lines into table names, in load order. Pure.
+
+        """
         return [line.strip() for line in output if line.strip()]
 
     @classmethod
@@ -1228,15 +1396,17 @@ class Ip6tablesTables(IptablesTables):
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The IPv6 sibling of [`IptablesTables`][reemote.modules.iptables.iptables.IptablesTables]: the IPv6 tables register in their own proc file,
+          and only the path and the SimulatedHost seam field flip.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``ip6tables_tables`` state store, deep-copying simulated values before returning.
     """
 
     # The IPv6 sibling of ``IptablesTables``: the IPv6 tables register in
@@ -1254,14 +1424,28 @@ class Ip6tablesTables(IptablesTables):
 
 
 class IptablesVersionInfo(TypedDict):
-    """
+    """``IptablesVersionInfo`` response fields.
+
+    Returned by [`IptablesVersion`][reemote.modules.iptables.iptables.IptablesVersion].
+
     Attributes:
-        version: The iptables release string, as printed after the ``v``
+        version (str): The iptables release string, as printed after the ``v``
             (e.g. ``1.8.9``).
-        backend: The packet-filtering backend the binary drives:
-            ``nf_tables`` or ``legacy``. A release too old to print a
-            parenthesized backend reads ``legacy`` (the nft backend
-            arrived in 1.8).
+        backend (str): The packet-filtering backend the binary drives: ``nf_tables`` or
+            ``legacy``. A release too old to print a parenthesized backend reads ``legacy``
+            (the nft backend arrived in 1.8).
+
+    Note: Implementation details
+        The [`IptablesVersion`][reemote.modules.iptables.iptables.IptablesVersion] fact's return record, as a plain dict. The backend matters because
+          iptables-nft and iptables-legacy differ in extension behaviour and cannot
+          share rule state -- a deploy can branch on it (gathered before the run) to
+          pick the right tooling.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The ``IptablesVersion`` fact's return record, as a plain dict. The
@@ -1284,15 +1468,23 @@ class IptablesVersion:
 
     **Returns:**
 
-    ```python
-    IptablesVersionInfo | None
-    ```
+    [`IptablesVersionInfo`][reemote.modules.iptables.iptables.IptablesVersionInfo] | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The ``--version`` probe needs no privileged login. Unparseable or empty output reads
+          as None; a host without the binary raises ``CommandNotFoundError`` (exit 127, no guard).
+        SimulatedHost seam note: the ``iptables_version`` field stores the record dict; the
+          empty-dict default projects to None -- a simulated host whose version has not
+          been seeded.
+
+        Transport uses ``run_shell`` transport. On ``SimulatedHost`` it reads the ``iptables_version`` state store,
+          deep-copying simulated values before returning. ``parse`` works by matching rows
+          with ``_REGEX``, returning ``None`` when input is empty or unmatched.
     """
 
     # A reemote original: no other fact reports the version, yet the backend
@@ -1321,7 +1513,9 @@ class IptablesVersion:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> IptablesVersionInfo | None:
-        """Parse the ``--version`` banner into a version record. Pure."""
+        """Parse the ``--version`` banner into a version record. Pure.
+
+        """
         match = cls._REGEX.search("\n".join(output))
         if match is None:
             return None
@@ -1353,15 +1547,21 @@ class Ip6tablesVersion(IptablesVersion):
 
     **Returns:**
 
-    ```python
-    IptablesVersionInfo | None
-    ```
+    [`IptablesVersionInfo`][reemote.modules.iptables.iptables.IptablesVersionInfo] | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        The IPv6 sibling of [`IptablesVersion`][reemote.modules.iptables.iptables.IptablesVersion]: the banner regex already matches both binaries,
+          and only the probed binary and the SimulatedHost seam field flip. The two
+          families can be driven by different backends on a misconfigured host, so each
+          is probed separately.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``ip6tables_version`` state store, deep-copying simulated values before returning.
     """
 
     # The IPv6 sibling of ``IptablesVersion``: the banner regex already
@@ -1391,15 +1591,21 @@ class IptablesModules:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``lsmod`` is world-readable; the grep narrows to the netfilter extension family
+          (the ``nf_*`` core modules are deliberately out of scope). Only the module-name column is kept, in listing
+          order. The ``|| true`` guard masks both an empty grep (exit 1) and a missing
+          lsmod, so only ``HostConnectionError`` can surface. Loading a module is [`server.modprobe`][reemote.modules.server.server.modprobe]'s job, not
+          this namespace's.
+        SimulatedHost seam note: the ``iptables_modules`` field stores the name list directly; the
+          default [] models a host with no extension modules loaded.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original: which ``-m`` extensions are usable on a host
@@ -1422,7 +1628,9 @@ class IptablesModules:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Parse ``lsmod`` rows into module names, in listing order. Pure."""
+        """Parse ``lsmod`` rows into module names, in listing order. Pure.
+
+        """
         modules: list[str] = []
         for line in output:
             columns = line.split()
@@ -1442,19 +1650,31 @@ class IptablesModules:
 
 
 class IpSet(TypedDict):
-    """
+    """``IpSet`` response fields.
+
+    Returned by [`IpSets`][reemote.modules.iptables.iptables.IpSets].
+
     Attributes:
-        type: The set's type (``hash:ip``, ``hash:net``, ``bitmap:port``,
-            ...).
-        revision: The kernel set-type revision number.
-        header: The ``Header:`` line's creation parameters (``family
-            inet hashsize 1024 maxelem 65536``), as printed.
-        size_in_memory: The set's in-memory size in bytes.
-        references: How many iptables rules reference the set.
-        members: The set's entries, one string per member (``10.0.0.5``,
-            ``192.168.0.0/24``, ``10.0.0.5,tcp:80``); per-member
-            counters/timeout suffixes are dropped, and an empty set
-            reads [].
+        type (str): The set's type (``hash:ip``, ``hash:net``, ``bitmap:port``, ...).
+        revision (int): The kernel set-type revision number.
+        header (str): The ``Header:`` line's creation parameters (``family inet hashsize 1024 maxelem 65536``), as printed.
+        size_in_memory (int): The set's in-memory size in bytes.
+        references (int): How many iptables rules reference the set.
+        members (list[str]): The set's entries, one string per member (``10.0.0.5``,
+            ``192.168.0.0/24``, ``10.0.0.5,tcp:80``); per-member counters/timeout suffixes are dropped, and an
+            empty set reads [].
+
+    Note: Implementation details
+        One ipset container ([`IpSets`][reemote.modules.iptables.iptables.IpSets]' entry), as a plain dict. The member strings keep
+          only the entry itself (the first whitespace token of each Members: row) so
+          ``ipset add``/``del`` arguments compare equal to the listed membership regardless of
+          the timeout/counter options a row may carry.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One ipset container (``IpSets``' entry), as a plain dict. The
@@ -1482,15 +1702,27 @@ class IpSets:
 
     **Returns:**
 
-    ```python
-    dict[str, IpSet]
-    ```
+    `dict[str, `[`IpSet`][reemote.modules.iptables.iptables.IpSet]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Sets are the performance companion to ``-m set --match-set`` rules: one hash lookup replaces
+          thousands of linear rules. ``ipset list`` needs CAP_NET_ADMIN, so the listing rides
+          the two-tier root read (the module header's privilege note): the in-shell
+          passwordless ``sudo -n`` retry, then an elevated re-read on a denial; a missing
+          ipset binary raises ``CommandNotFoundError`` instead of reading {}.
+        SimulatedHost seam note: the ``ipsets`` field stores name -> [`IpSet`][reemote.modules.iptables.iptables.IpSet] record; the
+          create/destroy/entry mutators maintain it. The ``firewall_reads_denied`` field makes the
+          unprivileged tier answer the denial sentinel; the elevated re-read then
+          returns to the seam for the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read.
     """
 
     # A reemote original (there is no other ipset support): the
@@ -1517,7 +1749,9 @@ class IpSets:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, IpSet]:
-        """Parse ``ipset list`` blocks into name -> set records. Pure."""
+        """Parse ``ipset list`` blocks into name -> set records. Pure.
+
+        """
         sets: dict[str, IpSet] = {}
         current: IpSet | None = None
         in_members = False
@@ -1609,6 +1843,8 @@ class IpSets:
 class IptablesPersistence:
     """Whether the live iptables rules match a saved snapshot file.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(IptablesPersistence, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -1617,15 +1853,31 @@ class IptablesPersistence:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Comment lines are dropped on both sides before comparing because the save
+          header's timestamp changes every run; an absent file or any difference reads
+          False, and an empty live ruleset is real state (it matches only an empty or
+          absent snapshot). The probe is read-only, and its inner failures propagate so
+          the two-tier root read (the module header's privilege note) can classify them:
+          a denied live or snapshot read re-reads the whole comparison elevated, and a
+          missing binary raises ``CommandNotFoundError``.
+        SimulatedHost seam note: the ``iptables_persistence`` field stores path -> synced bool; an
+          unseeded path reads False (like an absent file). The save/restore mutators set
+          the path True, and every rule/chain/flush mutation flips the stored paths back
+          to False. The ``firewall_reads_denied`` field makes the unprivileged tier answer the denial
+          sentinel; the elevated re-read then returns to the seam for the answer.
+
+        Transport uses ``run_shell_result`` for the unprivileged ``_root_read`` probe, then ``run_shell_privileged_auto`` for the elevated re-read. On ``SimulatedHost`` it reads the ``iptables_persistence`` state store,
+          deep-copying simulated values before returning.
     """
 
     # A reemote original answering the persistence-status proposal:
@@ -1665,7 +1917,9 @@ class IptablesPersistence:
 
     @classmethod
     def command(cls, path: str | None = None) -> str:
-        """Two-tier root-read shell string ``_read`` probes for ``path``."""
+        """Two-tier root-read shell string ``_read`` probes for ``path``.
+
+        """
         resolved = cls.DEFAULT_PATH if path is None else path
         return _root_read_shell(_persistence_command(cls.BINARY, resolved))
 
@@ -1725,15 +1979,18 @@ class Ip6tablesPersistence(IptablesPersistence):
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The IPv6 sibling of [`IptablesPersistence`][reemote.modules.iptables.iptables.IptablesPersistence]: only the save binary, the default snapshot path
+          (``rules.v6``) and the SimulatedHost seam field flip; the comment-stripping
+          comparison is inherited.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``ip6tables_persistence`` state store, deep-copying simulated values before returning.
     """
 
     # The IPv6 sibling of ``IptablesPersistence``: only the save binary,
@@ -1763,10 +2020,15 @@ class Ip6tablesPersistence(IptablesPersistence):
 class IptablesChainCommand(Command):
     """``iptables -t <table> -N|-X <chain>``: create or delete one chain.
 
-    The descriptor ``iptables.chain`` yields for existence changes. The
-    ``present`` flag toggles ``-N`` (new chain) vs ``-X`` (delete); a
-    user chain created with ``-N`` has policy ``-`` until referenced.
-    Chain and table are ``shlex``-quoted.
+    The descriptor [`iptables.chain`][reemote.modules.iptables.iptables.chain] yields for existence changes. The ``present`` flag toggles
+      ``-N`` (new chain) vs ``-X`` (delete); a user chain created with ``-N`` has
+      policy ``-`` until referenced. Chain and table are ``shlex``-quoted.
+
+    Yielded by [`chain`][reemote.modules.iptables.iptables.chain] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``chain``, ``table``, ``version``, ``present``, ``wait``.
     """
 
     chain: str
@@ -1792,11 +2054,16 @@ class IptablesChainCommand(Command):
 class IptablesPolicyCommand(Command):
     """``iptables -t <table> -P <chain> <policy>``: set one chain's policy.
 
-    The descriptor both ``iptables.chain`` (its ``policy`` argument) and
-    the standalone ``iptables.policy`` yield. Only built-in chains
-    accept a policy on a real host; the kernel rejects ``-P`` on a user
-    chain. Chain, table and the validated policy word are
-    ``shlex``-quoted.
+    The descriptor both [`iptables.chain`][reemote.modules.iptables.iptables.chain] (its ``policy`` argument) and the standalone [`iptables.policy`][reemote.modules.iptables.iptables.policy]
+      yield. Only built-in chains accept a policy on a real host; the kernel rejects
+      ``-P`` on a user chain. Chain, table and the validated policy word are
+      ``shlex``-quoted.
+
+    Yielded by [`chain`][reemote.modules.iptables.iptables.chain] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``chain``, ``policy``, ``table``, ``version``, ``wait``.
     """
 
     chain: str
@@ -1833,30 +2100,31 @@ async def chain(
     Args:
         ctx (OpContext): Execution context for the operation.
         chain (str): The name of the chain to manage.
-        present (bool, optional): Whether the chain should exist.
-            Defaults to True.
-        table (str, optional): The iptables table the chain belongs to.
-            Defaults to "filter".
-        policy (str | None, optional): The policy the chain should have
-            (built-in chains only -- the kernel rejects ``-P`` on user
-            chains). Defaults to None.
-        version (int, optional): Whether to target iptables (4) or
-            ip6tables (6). Defaults to 4.
-        wait (bool | int, optional): Whether to wait for the xtables lock.
-            True waits indefinitely; an integer waits that many seconds;
-            False preserves iptables' fail-fast default. Defaults to False.
+        present (bool, optional): Whether the chain should exist. Defaults to True.
+        table (str, optional): The iptables table the chain belongs to. Defaults to
+            'filter'.
+        policy (str | None, optional): The policy the chain should have (built-in
+            chains only -- the kernel rejects ``-P`` on user chains). Defaults to None.
+        version (int, optional): Whether to target iptables (4) or ip6tables (6).
+            Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock. True
+            waits indefinitely; an integer waits that many seconds; False preserves
+            iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated iptables chain commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated iptables chain commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IptablesChainCommand``, ``IptablesPolicyCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -1888,6 +2156,16 @@ async def chain(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``fact``.
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``IptablesChainCommand`` then ``IptablesPolicyCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Idempotent on the Chains fact. present=False deletes an existing
@@ -1950,30 +2228,32 @@ async def policy(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        chain (str): The built-in chain whose policy to set (``INPUT``,
-            ``FORWARD``, ``OUTPUT``, ``PREROUTING``, ``POSTROUTING`` --
-            which exist depends on the table).
-        policy (str): The policy target: ``ACCEPT``, ``DROP``, ``QUEUE``
-            or ``RETURN``.
-        table (str, optional): The iptables table the chain belongs to.
-            Defaults to "filter".
-        version (int, optional): Whether to target iptables (4) or
-            ip6tables (6). Defaults to 4.
-        wait (bool | int, optional): Whether to wait for the xtables lock.
-            True waits indefinitely; an integer waits that many seconds;
-            False preserves iptables' fail-fast default. Defaults to False.
+        chain (str): The built-in chain whose policy to set (``INPUT``, ``FORWARD``,
+            ``OUTPUT``, ``PREROUTING``, ``POSTROUTING`` -- which exist depends on the table).
+        policy (str): The policy target: ``ACCEPT``, ``DROP``, ``QUEUE`` or ``RETURN``.
+        table (str, optional): The iptables table the chain belongs to. Defaults to
+            'filter'.
+        version (int, optional): Whether to target iptables (4) or ip6tables (6).
+            Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock. True
+            waits indefinitely; an integer waits that many seconds; False preserves
+            iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated iptables policy commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated iptables policy commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IptablesPolicyCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -1997,6 +2277,13 @@ async def policy(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``fact``.
+        Descriptors are constructed in code order (``IptablesPolicyCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the standalone-policy proposal): ``chain``
@@ -2034,14 +2321,19 @@ async def policy(
 class IptablesRuleCommand(Command):
     """``iptables -t <table> -A|-I|-D <chain> [n] <spec>``: one rule change.
 
-    The descriptor ``iptables.rule`` yields. ``action`` is the iptables
-    verb (``-A`` append, ``-I`` insert, ``-D`` delete); ``position`` is
-    the 1-based line number an insert addresses (None appends at the
-    top). ``spec`` carries the pre-rendered rule arguments -- matches,
-    the ``extras`` text, the jump and the target options -- as a
-    hashable token tuple, so the descriptor stays frozen and stable
-    across phases. Chain and table are ``shlex``-quoted; the spec tokens
-    were quoted where user-supplied when the operation built them.
+    The descriptor [`iptables.rule`][reemote.modules.iptables.iptables.rule] yields. ``action`` is the iptables verb (``-A`` append,
+      ``-I`` insert, ``-D`` delete); ``position`` is the 1-based line number an insert
+      addresses (None appends at the top). ``spec`` carries the pre-rendered rule
+      arguments -- matches, the ``extras`` text, the jump and the target options -- as a
+      hashable token tuple, so the descriptor stays frozen and stable across phases.
+      Chain and table are ``shlex``-quoted; the spec tokens were quoted where
+      user-supplied when the operation built them.
+
+    Yielded by [`rule`][reemote.modules.iptables.iptables.rule] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``chain``, ``spec``, ``table``, ``version``, ``position``, ``wait``.
     """
 
     action: str
@@ -2112,111 +2404,98 @@ async def rule(
     Args:
         ctx (OpContext): Execution context for the operation.
         chain (str): The chain this rule should live in.
-        jump (str): The target of the rule (``ACCEPT``, ``DROP``,
-            ``LOG``, ``DNAT``, a user chain, ...).
-        present (bool, optional): Whether the rule should exist.
-            Defaults to True.
-        table (str, optional): The iptables table this rule belongs to.
-            Defaults to "filter".
-        append (bool, optional): Whether to append (True) or insert at
-            the top (False) when adding the rule. Defaults to True.
-        version (int, optional): Whether to target iptables (4) or
-            ip6tables (6). Defaults to 4.
-        position (int | None, optional): The 1-based line number to
-            insert a new rule at (overrides ``append``); an existing
-            rule is never repositioned. Defaults to None.
-        protocol (str | None, optional): Filter by protocol (``tcp``,
-            ``udp``, ...; case-insensitive). Defaults to None.
-        not_protocol (str | None, optional): Negated protocol filter.
+        jump (str): The target of the rule (``ACCEPT``, ``DROP``, ``LOG``, ``DNAT``, a
+            user chain, ...).
+        present (bool, optional): Whether the rule should exist. Defaults to True.
+        table (str, optional): The iptables table this rule belongs to. Defaults to
+            'filter'.
+        append (bool, optional): Whether to append (True) or insert at the top
+            (False) when adding the rule. Defaults to True.
+        version (int, optional): Whether to target iptables (4) or ip6tables (6).
+            Defaults to 4.
+        position (int | None, optional): The 1-based line number to insert a new
+            rule at (overrides ``append``); an existing rule is never repositioned.
             Defaults to None.
-        source (str | None, optional): Filter by source address/CIDR.
+        protocol (str | None, optional): Filter by protocol (``tcp``, ``udp``, ...;
+            case-insensitive). Defaults to None.
+        not_protocol (str | None, optional): Negated protocol filter. Defaults to
+            None.
+        source (str | None, optional): Filter by source address/CIDR. Defaults to
+            None.
+        not_source (str | None, optional): Negated source filter. Defaults to None.
+        destination (str | None, optional): Filter by destination address/CIDR.
             Defaults to None.
-        not_source (str | None, optional): Negated source filter.
-            Defaults to None.
-        destination (str | None, optional): Filter by destination
-            address/CIDR. Defaults to None.
-        not_destination (str | None, optional): Negated destination
-            filter. Defaults to None.
-        in_interface (str | None, optional): Filter by incoming
-            interface. Defaults to None.
-        not_in_interface (str | None, optional): Negated incoming
-            interface filter. Defaults to None.
-        out_interface (str | None, optional): Filter by outgoing
-            interface. Defaults to None.
-        not_out_interface (str | None, optional): Negated outgoing
-            interface filter. Defaults to None.
-        to_destination (str | None, optional): Where to route when
-            ``jump="DNAT"`` (requires ``table="nat"``). Defaults to
-            None.
-        to_source (str | None, optional): Where to route when
-            ``jump="SNAT"`` (requires ``table="nat"``). Defaults to
-            None.
-        to_ports (int | str | None, optional): Where to route when
-            ``jump="REDIRECT"`` (requires ``table="nat"``). Defaults to
-            None.
-        log_prefix (str | None, optional): Log prefix when
-            ``jump="LOG"``. Defaults to None.
-        log_level (int | str | None, optional): Syslog level when
-            ``jump="LOG"`` (0-7 or a level name). Defaults to None.
-        destination_port (int | None, optional): Destination port
-            shortcut (requires ``protocol``). Defaults to None.
-        source_port (int | None, optional): Source port shortcut
-            (requires ``protocol``). Defaults to None.
-        destination_ports (tuple[int | str, ...], optional): Multiport
-            destination match, e.g. ``(80, 443)`` or ``("8000:9000",)``
-            (requires ``protocol``). Defaults to ().
-        source_ports (tuple[int | str, ...], optional): Multiport
-            source match (requires ``protocol``). Defaults to ().
-        ctstate (tuple[str, ...], optional): Conntrack state match, e.g.
-            ``("ESTABLISHED", "RELATED")``. Compared as a set, since
-            ``iptables-save`` repacks the states in its own order.
-            Defaults to ().
-        limit (str | None, optional): Rate limit match, e.g.
-            ``"50/sec"`` or ``"10/min"``. Defaults to None.
-        limit_burst (int | None, optional): Burst allowance for
-            ``limit`` (requires ``limit``). Defaults to None.
-        match_set (tuple[str, str] | None, optional): An ipset match as
-            ``(set_name, direction)`` where direction is ``src``,
-            ``dst`` or a comma combination (e.g. ``("blacklist",
-            "src")``); manage the set with ``iptables.ipset``. Defaults
+        not_destination (str | None, optional): Negated destination filter. Defaults
             to None.
-        icmp_type (int | str | None, optional): The ICMP type match for
-            ``protocol="icmp"`` (IPv4) -- a number, a numeric string, or
-            a symbolic name iptables accepts (``echo-request``,
-            ``destination-unreachable``, ...), normalized to the numeric
-            form ``iptables-save`` prints. Requires ``protocol="icmp"``.
+        in_interface (str | None, optional): Filter by incoming interface. Defaults
+            to None.
+        not_in_interface (str | None, optional): Negated incoming interface filter.
             Defaults to None.
-        icmpv6_type (int | str | None, optional): The ICMPv6 type match
-            for ``protocol="ipv6-icmp"`` (IPv6) -- a number, a numeric
-            string, or a symbolic name (``echo-request``,
-            ``router-solicitation``, ``neighbour-advertisement``, ...),
-            normalized to the numeric form. Requires
-            ``protocol="ipv6-icmp"``. Defaults to None.
-        icmpv6_code (int | str | None, optional): The ICMPv6 code match,
-            rendered as ``--icmpv6-type <type>/<code>``. Requires
-            ``icmpv6_type``. Defaults to None.
-        comment (str | None, optional): Rule comment (the ``comment``
-            match -- the reliable idempotency/auditing marker).
+        out_interface (str | None, optional): Filter by outgoing interface. Defaults
+            to None.
+        not_out_interface (str | None, optional): Negated outgoing interface filter.
             Defaults to None.
-        extras (str, optional): Raw iptables extension arguments for
-            anything the typed parameters do not cover (e.g.
-            ``"-m physdev --physdev-in eth0"``). Defaults to "".
-        wait (bool | int, optional): Whether to wait for the xtables lock.
-            True waits indefinitely; a non-negative integer waits that many
-            seconds; False preserves iptables' fail-fast default. Defaults to
-            False.
+        to_destination (str | None, optional): Where to route when ``jump="DNAT"`` (requires
+            ``table="nat"``). Defaults to None.
+        to_source (str | None, optional): Where to route when ``jump="SNAT"`` (requires
+            ``table="nat"``). Defaults to None.
+        to_ports (int | str | None, optional): Where to route when ``jump="REDIRECT"`` (requires
+            ``table="nat"``). Defaults to None.
+        log_prefix (str | None, optional): Log prefix when ``jump="LOG"``. Defaults to
+            None.
+        log_level (int | str | None, optional): Syslog level when ``jump="LOG"`` (0-7 or a
+            level name). Defaults to None.
+        destination_port (int | None, optional): Destination port shortcut (requires
+            ``protocol``). Defaults to None.
+        source_port (int | None, optional): Source port shortcut (requires ``protocol``).
+            Defaults to None.
+        destination_ports (tuple[int | str, ...], optional): Multiport destination
+            match, e.g. ``(80, 443)`` or ``("8000:9000",)`` (requires ``protocol``). Defaults to ().
+        source_ports (tuple[int | str, ...], optional): Multiport source match
+            (requires ``protocol``). Defaults to ().
+        ctstate (tuple[str, ...], optional): Conntrack state match, e.g. ``("ESTABLISHED", "RELATED")``.
+            Compared as a set, since ``iptables-save`` repacks the states in its own order.
+            Defaults to ().
+        limit (str | None, optional): Rate limit match, e.g. ``"50/sec"`` or ``"10/min"``.
+            Defaults to None.
+        limit_burst (int | None, optional): Burst allowance for ``limit`` (requires
+            ``limit``). Defaults to None.
+        match_set (tuple[str, str] | None, optional): An ipset match as ``(set_name, direction)``
+            where direction is ``src``, ``dst`` or a comma combination (e.g. ``("blacklist", "src")``);
+            manage the set with [`iptables.ipset`][reemote.modules.iptables.iptables.ipset]. Defaults to None.
+        icmp_type (int | str | None, optional): The ICMP type match for ``protocol="icmp"``
+            (IPv4) -- a number, a numeric string, or a symbolic name iptables accepts
+            (``echo-request``, ``destination-unreachable``, ...), normalized to the numeric form ``iptables-save`` prints.
+            Requires ``protocol="icmp"``. Defaults to None.
+        icmpv6_type (int | str | None, optional): The ICMPv6 type match for ``protocol="ipv6-icmp"``
+            (IPv6) -- a number, a numeric string, or a symbolic name (``echo-request``, ``router-solicitation``,
+            ``neighbour-advertisement``, ...), normalized to the numeric form. Requires ``protocol="ipv6-icmp"``. Defaults to
+            None.
+        icmpv6_code (int | str | None, optional): The ICMPv6 code match, rendered as
+            ``--icmpv6-type <type>/<code>``. Requires ``icmpv6_type``. Defaults to None.
+        comment (str | None, optional): Rule comment (the ``comment`` match -- the
+            reliable idempotency/auditing marker). Defaults to None.
+        extras (str, optional): Raw iptables extension arguments for anything the
+            typed parameters do not cover (e.g. ``"-m physdev --physdev-in eth0"``). Defaults to ''.
+        wait (bool | int, optional): Whether to wait for the xtables lock. True
+            waits indefinitely; a non-negative integer waits that many seconds; False
+            preserves iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated iptables rule commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated iptables rule commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IptablesRuleCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -2333,6 +2612,15 @@ async def rule(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``fact``.
+        Early-return gates skip yielding when ``comparison in existing`` or ``comparison not in existing`` holds, leaving
+          ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``IptablesRuleCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The rule definition (named matches + the sorted extras pair list)
@@ -2596,10 +2884,15 @@ async def rule(
 class IptablesFlushCommand(Command):
     """``iptables -t <table> -F [chain]``: flush rules from one chain or all.
 
-    The descriptor ``iptables.flush`` yields. A ``chain`` of None omits
-    the argument, flushing every chain of the table; chain policies and
-    user-defined chains survive a flush (only ``-X``/``-P`` touch
-    those). Chain and table are ``shlex``-quoted.
+    The descriptor [`iptables.flush`][reemote.modules.iptables.iptables.flush] yields. A ``chain`` of None omits the argument, flushing
+      every chain of the table; chain policies and user-defined chains survive a flush
+      (only ``-X``/``-P`` touch those). Chain and table are ``shlex``-quoted.
+
+    Yielded by [`flush`][reemote.modules.iptables.iptables.flush] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``table``, ``version``, ``chain``, ``wait``.
     """
 
     table: str = "filter"
@@ -2627,27 +2920,29 @@ async def flush(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        chain (str | None, optional): The chain to flush; None flushes
-            every chain of the table. Defaults to None.
-        table (str, optional): The iptables table to flush. Defaults to
-            "filter".
-        version (int, optional): Whether to target iptables (4) or
-            ip6tables (6). Defaults to 4.
-        wait (bool | int, optional): Whether to wait for the xtables lock.
-            True waits indefinitely; an integer waits that many seconds;
-            False preserves iptables' fail-fast default. Defaults to False.
+        chain (str | None, optional): The chain to flush; None flushes every chain
+            of the table. Defaults to None.
+        table (str, optional): The iptables table to flush. Defaults to 'filter'.
+        version (int, optional): Whether to target iptables (4) or ip6tables (6).
+            Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock. True
+            waits indefinitely; an integer waits that many seconds; False preserves
+            iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated iptables flush commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated iptables flush commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IptablesFlushCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -2667,6 +2962,13 @@ async def flush(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``fact``.
+        Descriptors are constructed in code order (``IptablesFlushCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the flush proposal): idempotent on the Rules
@@ -2698,9 +3000,14 @@ async def flush(
 class IptablesZeroCommand(Command):
     """``iptables -t <table> -Z [chain]``: zero counters in one chain or all.
 
-    The descriptor ``iptables.zero`` yields. A ``chain`` of None omits
-    the argument, zeroing every chain of the table. Chain and table are
-    ``shlex``-quoted.
+    The descriptor [`iptables.zero`][reemote.modules.iptables.iptables.zero] yields. A ``chain`` of None omits the argument, zeroing every
+      chain of the table. Chain and table are ``shlex``-quoted.
+
+    Yielded by [`zero`][reemote.modules.iptables.iptables.zero] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``table``, ``version``, ``chain``, ``wait``.
     """
 
     table: str = "filter"
@@ -2728,28 +3035,24 @@ async def zero(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        chain (str | None, optional): The chain whose counters to zero;
-            None zeroes every chain of the table. Defaults to None.
-        table (str, optional): The iptables table to zero. Defaults to
-            "filter".
-        version (int, optional): Whether to target iptables (4) or
-            ip6tables (6). Defaults to 4.
-        wait (bool | int, optional): Whether to wait for the xtables lock.
-            True waits indefinitely; an integer waits that many seconds;
-            False preserves iptables' fail-fast default. Defaults to False.
+        chain (str | None, optional): The chain whose counters to zero; None zeroes
+            every chain of the table. Defaults to None.
+        table (str, optional): The iptables table to zero. Defaults to 'filter'.
+        version (int, optional): Whether to target iptables (4) or ip6tables (6).
+            Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock. True
+            waits indefinitely; an integer waits that many seconds; False preserves
+            iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The iptables zero command, always (the operation is
-        stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The iptables zero command, always (the operation is stateless).
 
-    ```python
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``IptablesZeroCommand``.
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -2768,6 +3071,12 @@ async def zero(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``IptablesZeroCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the zero_counters proposal), deliberately
@@ -2794,11 +3103,16 @@ async def zero(
 class IptablesSaveCommand(Command):
     """``sh -c 'iptables-save > <path>'``: snapshot the live rules to a file.
 
-    The descriptor ``iptables.save`` yields. The ``>`` redirect is
-    wrapped in ``sh -c`` so the whole write runs elevated under
-    ``sudo sh -c '...'`` -- a bare ``sudo iptables-save > /etc/...``
-    would open the redirect as the login user (the DnfRepoCommand
-    precedent). The path is ``shlex``-quoted inside the wrapper.
+    The descriptor [`iptables.save`][reemote.modules.iptables.iptables.save] yields. The ``>`` redirect is wrapped in ``sh -c`` so the
+      whole write runs elevated under ``sudo sh -c '...'`` -- a bare ``sudo iptables-save > /etc/...`` would open the redirect
+      as the login user (the DnfRepoCommand precedent). The path is ``shlex``-quoted
+      inside the wrapper.
+
+    Yielded by [`save`][reemote.modules.iptables.iptables.save] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``version``.
     """
 
     path: str
@@ -2819,24 +3133,26 @@ async def save(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        path (str | None, optional): The host-side file to write;
-            None picks ``/etc/iptables/rules.v4`` (version 4) or
-            ``/etc/iptables/rules.v6`` (version 6), the
-            iptables-persistent locations. Defaults to None.
-        version (int, optional): Whether to save iptables (4) or
-            ip6tables (6) rules. Defaults to 4.
+        path (str | None, optional): The host-side file to write; None picks ``/etc/iptables/rules.v4``
+            (version 4) or ``/etc/iptables/rules.v6`` (version 6), the iptables-persistent locations.
+            Defaults to None.
+        version (int, optional): Whether to save iptables (4) or ip6tables (6)
+            rules. Defaults to 4.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated iptables-save commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated iptables-save commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IptablesSaveCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -2857,6 +3173,13 @@ async def save(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``fact``.
+        Descriptors are constructed in code order (``IptablesSaveCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the save/persist proposal): idempotent on the
@@ -2899,11 +3222,16 @@ async def save(
 class IptablesRestoreCommand(Command):
     """``sh -c 'iptables-restore [-n] < <path>'``: load rules from a file.
 
-    The descriptor ``iptables.restore`` yields. ``noflush`` adds ``-n``
-    (append the file's rules without flushing the existing ones). The
-    ``<`` redirect is wrapped in ``sh -c`` so the read runs elevated
-    under ``sudo sh -c '...'`` even for a root-only snapshot file. The
-    path is ``shlex``-quoted inside the wrapper.
+    The descriptor [`iptables.restore`][reemote.modules.iptables.iptables.restore] yields. ``noflush`` adds ``-n`` (append the file's rules
+      without flushing the existing ones). The ``<`` redirect is wrapped in ``sh -c`` so
+      the read runs elevated under ``sudo sh -c '...'`` even for a root-only snapshot file. The path
+      is ``shlex``-quoted inside the wrapper.
+
+    Yielded by [`restore`][reemote.modules.iptables.iptables.restore] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``version``, ``noflush``, ``wait``.
     """
 
     path: str
@@ -2931,30 +3259,30 @@ async def restore(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        path (str): The host-side iptables-restore format file to load
-            (upload it with ``files.put`` first when it lives on the
-            controller).
-        version (int, optional): Whether to restore iptables (4) or
-            ip6tables (6) rules. Defaults to 4.
-        noflush (bool, optional): Whether to append the file's rules
-            without flushing the existing ones (``iptables-restore
-            -n``). Defaults to False.
-        wait (bool | int, optional): Whether to wait for the xtables lock.
-            True waits indefinitely; a non-negative integer waits that many
-            seconds; False preserves iptables-restore's fail-fast default.
-            Defaults to False.
+        path (str): The host-side iptables-restore format file to load (upload it
+            with [`files.put`][reemote.modules.files.files.put] first when it lives on the controller).
+        version (int, optional): Whether to restore iptables (4) or ip6tables (6)
+            rules. Defaults to 4.
+        noflush (bool, optional): Whether to append the file's rules without
+            flushing the existing ones (``iptables-restore -n``). Defaults to False.
+        wait (bool | int, optional): Whether to wait for the xtables lock. True
+            waits indefinitely; a non-negative integer waits that many seconds; False
+            preserves iptables-restore's fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated iptables-restore commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated iptables-restore commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IptablesRestoreCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -2976,6 +3304,13 @@ async def restore(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``fact``.
+        Descriptors are constructed in code order (``IptablesRestoreCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # A reemote original (the restore/bulk_rule proposal): the atomic
@@ -3009,10 +3344,15 @@ async def restore(
 class IpsetCreateCommand(Command):
     """``ipset create <name> <type> -exist``: ensure one set exists.
 
-    The descriptor ``iptables.ipset`` yields for a missing set. The
-    ``-exist`` flag makes a concurrent re-create a no-op rather than an
-    error (the fact read may be stale). Set
-    name and type are ``shlex``-quoted.
+    The descriptor [`iptables.ipset`][reemote.modules.iptables.iptables.ipset] yields for a missing set. The ``-exist`` flag makes a
+      concurrent re-create a no-op rather than an error (the fact read may be stale).
+      Set name and type are ``shlex``-quoted.
+
+    Yielded by [`ipset`][reemote.modules.iptables.iptables.ipset] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``set_name``, ``set_type``.
     """
 
     set_name: str
@@ -3026,9 +3366,15 @@ class IpsetCreateCommand(Command):
 class IpsetDestroyCommand(Command):
     """``ipset destroy <name>``: delete one set.
 
-    The descriptor ``iptables.ipset`` yields for ``present=False`` with
-    no entries. A set still referenced by a rule cannot be destroyed;
-    the kernel rejects it and the apply fails with ``CommandError``.
+    The descriptor [`iptables.ipset`][reemote.modules.iptables.iptables.ipset] yields for ``present=False`` with no entries. A set still referenced
+      by a rule cannot be destroyed; the kernel rejects it and the apply fails with
+      ``CommandError``.
+
+    Yielded by [`ipset`][reemote.modules.iptables.iptables.ipset] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``set_name``.
     """
 
     set_name: str
@@ -3041,11 +3387,16 @@ class IpsetDestroyCommand(Command):
 class IpsetEntryCommand(Command):
     """``ipset add|del <name> <entry>``: one membership change.
 
-    The descriptor ``iptables.ipset`` yields per differing entry. Adds
-    carry ``-exist`` so a stale fact read cannot turn a re-add into an
-    error; deletes carry no tolerance flag (the operation only yields
-    them for entries the fact saw). Set name and entry are
-    ``shlex``-quoted.
+    The descriptor [`iptables.ipset`][reemote.modules.iptables.iptables.ipset] yields per differing entry. Adds carry ``-exist`` so a stale
+      fact read cannot turn a re-add into an error; deletes carry no tolerance flag (the
+      operation only yields them for entries the fact saw). Set name and entry are
+      ``shlex``-quoted.
+
+    Yielded by [`ipset`][reemote.modules.iptables.iptables.ipset] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``set_name``, ``entry``, ``present``.
     """
 
     set_name: str
@@ -3071,29 +3422,30 @@ async def ipset(
     Args:
         ctx (OpContext): Execution context for the operation.
         set_name (str): The name of the set to manage.
-        set_type (str, optional): The set type used when creating it
-            (``hash:ip``, ``hash:net``, ``hash:ip,port``, ...). An
-            existing set of a different type raises ``ValueError``
-            rather than silently recreating it. Defaults to "hash:ip".
-        entries (tuple[str, ...], optional): The member entries to add
-            (``present=True``) or remove (``present=False``); with
-            ``present=False`` and no entries the whole set is
-            destroyed. Membership is additive -- entries not listed
-            are left alone. Defaults to ().
-        present (bool, optional): Whether the set (and the listed
-            entries) should exist. Defaults to True.
+        set_type (str, optional): The set type used when creating it (``hash:ip``,
+            ``hash:net``, ``hash:ip,port``, ...). An existing set of a different type raises ``ValueError``
+            rather than silently recreating it. Defaults to 'hash:ip'.
+        entries (tuple[str, ...], optional): The member entries to add (``present=True``) or
+            remove (``present=False``); with ``present=False`` and no entries the whole set is destroyed.
+            Membership is additive -- entries not listed are left alone. Defaults to ().
+        present (bool, optional): Whether the set (and the listed entries) should
+            exist. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ipset commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated ipset commands.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IpsetCreateCommand``, ``IpsetEntryCommand``, ``IpsetDestroyCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, iptables
 
@@ -3127,6 +3479,16 @@ async def ipset(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`IpSets`][reemote.modules.iptables.iptables.IpSets].
+        Early-return gates skip yielding when ``not present`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``IpsetCreateCommand`` then ``IpsetEntryCommand`` then ``IpsetDestroyCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # A reemote original (the ipset proposal -- there is no other ipset

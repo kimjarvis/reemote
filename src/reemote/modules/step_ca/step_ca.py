@@ -1,14 +1,13 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Smallstep ``step-ca`` facts and idempotent operations.
-
-The five public facts inspect installed versions, initialization, configuration
-and certificate metadata. Operations reconcile accounts, pinned binaries,
-directories, initialization, the systemd unit and provisioners. CA passwords
-are always read from files; OIDC client secrets are deliberately not accepted
-as operation arguments because they would appear in process listings and logs.
-"""
+# Smallstep ``step-ca`` facts and idempotent operations.
+#
+# The five public facts inspect installed versions, initialization, configuration and
+# certificate metadata. Operations reconcile accounts, pinned binaries, directories,
+# initialization, the systemd unit and provisioners. CA passwords are always read from
+# files; OIDC client secrets are deliberately not accepted as operation arguments
+# because they would appear in process listings and logs.
 
 import json
 import re
@@ -42,18 +41,16 @@ class StepCaVersion:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_version.py``.
+    Note: Implementation details
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     COMMAND = "if command -v step-ca >/dev/null 2>&1; then step-ca --version; fi"
@@ -84,18 +81,16 @@ class StepCliVersion:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_cli_version.py``.
+    Note: Implementation details
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     COMMAND = "if command -v step >/dev/null 2>&1; then step version; fi"
@@ -116,6 +111,11 @@ class StepCliVersion:
 
 
 def _protected_command(config_path: str) -> str:
+    """Run the ``step_ca._protected_command`` helper.
+
+    Args:
+        config_path (str): The ``config_path`` parameter.
+    """
     path = shlex.quote(config_path)
     return (
         f"if output=$(LC_ALL=C cat -- {path} 2>&1); then printf '%s' \"$output\"; "
@@ -126,6 +126,18 @@ def _protected_command(config_path: str) -> str:
 
 
 async def _protected_result(host: Host, command: str) -> str:
+    """Run the ``step_ca._protected_result`` helper.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandError: When the protected read fails or escalation is unavailable.
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
     result = await host.run_shell_result(command)
     if result.exit_status == 0:
         return result.stdout or ""
@@ -151,6 +163,12 @@ async def _protected_result(host: Host, command: str) -> str:
 
 
 async def _protected_text(host: Host, config_path: str) -> str:
+    """Run the ``step_ca._protected_text`` helper.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        config_path (str): The ``config_path`` parameter.
+    """
     command = _protected_command(config_path)
     if hasattr(host, "remote_files"):
         content = host.remote_files.get(config_path)
@@ -159,6 +177,11 @@ async def _protected_text(host: Host, config_path: str) -> str:
 
 
 def _protected_exists_command(path: str) -> str:
+    """Run the ``step_ca._protected_exists_command`` helper.
+
+    Args:
+        path (str): The ``path`` parameter.
+    """
     return (
         f"if output=$(LC_ALL=C stat -- {shlex.quote(path)} 2>&1); then printf yes; "
         f"else case \"$output\" in *'No such file or directory'*) printf no;; "
@@ -169,6 +192,8 @@ def _protected_exists_command(path: str) -> str:
 class StepCaInitialized:
     """Whether the CA configuration exists; initialization is never repeated.
 
+    Pass ``config_path`` to ``process`` (``ctx.facts.get(StepCaInitialized, <config_path>)``).
+
     **Commands:**
 
     ```bash
@@ -177,18 +202,16 @@ class StepCaInitialized:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandError: When the protected read fails or escalation is unavailable.
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandError, HostConnectionError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_initialized.py``.
+    Note: Implementation details
+        Transport uses ``run_shell_result`` for the unprivileged read, then ``run_shell_privileged_auto`` on an access denial; the command is wrapped in ``sh -c`` for that elevated retry.
     """
 
     @classmethod
@@ -211,6 +234,8 @@ class StepCaInitialized:
 class StepCaConfig:
     """Parsed ``ca.json``, or ``None`` when the CA is not initialized.
 
+    Pass ``config_path`` to ``process`` (``ctx.facts.get(StepCaConfig, <config_path>)``).
+
     **Commands:**
 
     ```bash
@@ -219,18 +244,18 @@ class StepCaConfig:
 
     **Returns:**
 
-    ```python
-    dict[str, Any] | None
-    ```
+    `dict[str, ```Any```]` | None
 
-    **Raises:**
+    Raises:
+        CommandError: When the protected read fails or escalation is unavailable.
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+        TypeError: When an argument has an unsupported type.
 
-    ```python
-    CommandError, HostConnectionError, JSONDecodeError, TypeError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_config.py``.
+    Note: Implementation details
+        Transport uses ``run_shell_result`` for the unprivileged read, then ``run_shell_privileged_auto`` on an access denial; the command is wrapped in ``sh -c`` for that elevated retry. ``parse`` works by decoding
+          JSON output with ``json.loads``, returning ``None`` when input is empty or unmatched.
     """
 
     @classmethod
@@ -257,10 +282,22 @@ class StepCaConfig:
 class StepCaCertMetadata(TypedDict):
     """Certificate identity and expiry metadata.
 
+    Returned by [`StepCaCertInfo`][reemote.modules.step_ca.step_ca.StepCaCertInfo].
+
     Attributes:
-        subject: Distinguished subject name, or a JSON-encoded structured subject.
-        issuer: Distinguished issuer name, or a JSON-encoded structured issuer.
-        not_after: Certificate expiry timestamp from ``validity.end``; empty when absent.
+        subject (str): Distinguished subject name, or a JSON-encoded structured
+            subject.
+        issuer (str): Distinguished issuer name, or a JSON-encoded structured
+            issuer.
+        not_after (str): Certificate expiry timestamp from ``validity.end``; empty when
+            absent.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     subject: str
@@ -269,6 +306,12 @@ class StepCaCertMetadata(TypedDict):
 
 
 def _certificate_name(distinguished_name: Any, structured: Any) -> str:
+    """Run the ``step_ca._certificate_name`` helper.
+
+    Args:
+        distinguished_name (Any): The ``distinguished_name`` parameter.
+        structured (Any): The ``structured`` parameter.
+    """
     if isinstance(distinguished_name, str) and distinguished_name:
         return distinguished_name
     if isinstance(structured, str):
@@ -281,6 +324,8 @@ def _certificate_name(distinguished_name: Any, structured: Any) -> str:
 class StepCaCertInfo:
     """Inspect a local CA certificate through ``step certificate inspect``.
 
+    Pass ``cert_path`` to ``process`` (``ctx.facts.get(StepCaCertInfo, <cert_path>)``).
+
     **Commands:**
 
     ```bash
@@ -289,18 +334,17 @@ class StepCaCertInfo:
 
     **Returns:**
 
-    ```python
-    StepCaCertMetadata | None
-    ```
+    [`StepCaCertMetadata`][reemote.modules.step_ca.step_ca.StepCaCertMetadata] | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        TypeError: When an argument has an unsupported type.
 
-    ```python
-    CommandError, HostConnectionError, JSONDecodeError, TypeError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_cert_info.py``.
+    Note: Implementation details
+        Transport uses ``run_shell`` transport. ``parse`` works by decoding JSON output with
+          ``json.loads``, returning ``None`` when input is empty or unmatched.
     """
 
     @classmethod
@@ -340,6 +384,19 @@ class StepCaCertInfo:
 
 
 class _StepGroup:
+    """Read the ``_StepGroup`` host fact.
+
+    Pass ``group`` to ``process`` (``ctx.facts.get(_StepGroup, <group>)``).
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     @classmethod
     async def process(cls, host: Host, group: str) -> bool:
         if hasattr(host, "os_groups"):
@@ -349,6 +406,19 @@ class _StepGroup:
 
 
 class _StepUser:
+    """Read the ``_StepUser`` host fact.
+
+    Pass ``user`` to ``process`` (``ctx.facts.get(_StepUser, <user>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     @classmethod
     async def process(cls, host: Host, user: str) -> str | None:
         if hasattr(host, "os_users"):
@@ -360,6 +430,20 @@ class _StepUser:
 
 
 class _StepDirectory:
+    """Read the ``_StepDirectory`` host fact.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_StepDirectory, <path>)``).
+
+    **Returns:**
+
+    ``tuple[str, str, str]`` | None
+
+    Raises:
+        CommandError: When the protected read fails or escalation is unavailable.
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
     @classmethod
     async def process(cls, host: Host, path: str) -> tuple[str, str, str] | None:
         if hasattr(host, "directory_stats"):
@@ -375,6 +459,20 @@ class _StepDirectory:
 
 
 class _StepFileStats:
+    """Read the ``_StepFileStats`` host fact.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_StepFileStats, <path>)``).
+
+    **Returns:**
+
+    ``tuple[str, str, str]`` | None
+
+    Raises:
+        CommandError: When the protected read fails or escalation is unavailable.
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
     @classmethod
     async def process(cls, host: Host, path: str) -> tuple[str, str, str] | None:
         if hasattr(host, "file_stats"):
@@ -386,6 +484,11 @@ class _StepFileStats:
 
 
 def _protected_stats_command(path: str) -> str:
+    """Run the ``step_ca._protected_stats_command`` helper.
+
+    Args:
+        path (str): The ``path`` parameter.
+    """
     return (
         f"if output=$(LC_ALL=C stat -c '%U %G %a' -- {shlex.quote(path)} 2>&1); "
         f'then printf \'%s\' "$output"; else case "$output" in '
@@ -395,6 +498,12 @@ def _protected_stats_command(path: str) -> str:
 
 
 async def _protected_stats(host: Host, path: str) -> tuple[str, str, str] | None:
+    """Run the ``step_ca._protected_stats`` helper.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        path (str): The ``path`` parameter.
+    """
     output = await _protected_result(host, _protected_stats_command(path))
     if output == _ABSENT:
         return None
@@ -403,6 +512,19 @@ async def _protected_stats(host: Host, path: str) -> tuple[str, str, str] | None
 
 
 class _StepUnit:
+    """Read the ``_StepUnit`` host fact.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_StepUnit, <path>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     @classmethod
     async def process(cls, host: Host, path: str) -> str | None:
         if hasattr(host, "remote_files"):
@@ -415,6 +537,19 @@ class _StepUnit:
 
 
 class _StepService:
+    """Read the ``_StepService`` host fact.
+
+    Pass ``service`` to ``process`` (``ctx.facts.get(_StepService, <service>)``).
+
+    **Returns:**
+
+    ``tuple[bool, bool]``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+    """
     @classmethod
     async def process(cls, host: Host, service: str) -> tuple[bool, bool]:
         if hasattr(host, "services"):
@@ -432,6 +567,12 @@ class _StepService:
 
 @dataclass(frozen=True)
 class StepGroupAddCommand(Command):
+    """Command descriptor for [`ensure_user`][reemote.modules.step_ca.step_ca.ensure_user].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``.
+    """
     user: str = "step"
 
     def shell(self) -> str:
@@ -440,6 +581,12 @@ class StepGroupAddCommand(Command):
 
 @dataclass(frozen=True)
 class StepUserAddCommand(Command):
+    """Command descriptor for [`ensure_user`][reemote.modules.step_ca.step_ca.ensure_user].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``group``, ``login_shell``.
+    """
     user: str = "step"
     group: str = "step"
     login_shell: str = "/usr/sbin/nologin"
@@ -453,6 +600,12 @@ class StepUserAddCommand(Command):
 
 @dataclass(frozen=True)
 class StepUserModifyCommand(Command):
+    """Command descriptor for [`ensure_user`][reemote.modules.step_ca.step_ca.ensure_user].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``user``, ``login_shell``.
+    """
     user: str = "step"
     login_shell: str = "/usr/sbin/nologin"
 
@@ -464,6 +617,12 @@ class StepUserModifyCommand(Command):
 
 @dataclass(frozen=True)
 class StepDirectoryCommand(Command):
+    """Command descriptor for [`ensure_directories`][reemote.modules.step_ca.step_ca.ensure_directories].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``user``, ``group``, ``mode``.
+    """
     path: str
     user: str
     group: str
@@ -480,6 +639,12 @@ class StepDirectoryCommand(Command):
 
 @dataclass(frozen=True)
 class StepPasswordModeCommand(Command):
+    """Command descriptor for [`ensure_directories`][reemote.modules.step_ca.step_ca.ensure_directories].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``password_file``, ``user``, ``group``.
+    """
     password_file: str
     user: str = "step"
     group: str = "step"
@@ -496,6 +661,12 @@ class StepPasswordModeCommand(Command):
 
 @dataclass(frozen=True)
 class StepInstallBinariesCommand(Command):
+    """Command descriptor for [`install_binaries`][reemote.modules.step_ca.step_ca.install_binaries].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``version``, ``cli_source_url``, ``cli_sha256``, ``ca_source_url``, ``ca_sha256``, ``bin_dir``.
+    """
     version: str
     cli_source_url: str
     cli_sha256: str
@@ -531,6 +702,13 @@ class StepInstallBinariesCommand(Command):
 
 @dataclass(frozen=True)
 class StepCaInitCommand(Command):
+    """Command descriptor for [`initialize_ca`][reemote.modules.step_ca.step_ca.initialize_ca].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``ca_name``, ``dns_names``, ``address``, ``provisioner_name``, ``password_file``, ``config_path``, ``deployment_type``,
+      ``user``, ``group``, ``step_bin``.
+    """
     ca_name: str
     dns_names: tuple[str, ...]
     address: str
@@ -580,6 +758,12 @@ class StepCaInitCommand(Command):
 
 @dataclass(frozen=True)
 class StepUnitInstallCommand(Command):
+    """Command descriptor for [`configure_service`][reemote.modules.step_ca.step_ca.configure_service].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``content``.
+    """
     path: str
     content: str
 
@@ -594,6 +778,12 @@ class StepUnitInstallCommand(Command):
 
 @dataclass(frozen=True)
 class StepServiceCommand(Command):
+    """Command descriptor for [`configure_service`][reemote.modules.step_ca.step_ca.configure_service].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``service``, ``running``, ``enabled``, ``daemon_reload``, ``restarted``.
+    """
     service: str
     running: bool
     enabled: bool
@@ -616,6 +806,14 @@ class StepServiceCommand(Command):
 
 @dataclass(frozen=True)
 class StepProvisionerAddCommand(Command):
+    """Command descriptor for [`ensure_provisioner`][reemote.modules.step_ca.step_ca.ensure_provisioner].
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``provisioner_name``, ``provisioner_type``, ``ca_config``, ``ca_url``, ``create``, ``force_cn``, ``require_eab``,
+      ``challenge``, ``client_id``, ``configuration_endpoint``, ``admins``, ``domains``, ``groups``, ``x5c_roots``, ``password_file``,
+      ``admin_cert`` and further fields.
+    """
     provisioner_name: str
     provisioner_type: str
     ca_config: str
@@ -682,22 +880,29 @@ async def ensure_user(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        user (str, optional): System account name. Defaults to "step".
-        group (str, optional): Primary group name. Defaults to "step".
-        shell (str, optional): Login shell. Defaults to "/usr/sbin/nologin".
+        user (str, optional): System account name. Defaults to 'step'.
+        group (str, optional): Primary group name. Defaults to 'step'.
+        shell (str, optional): Login shell. Defaults to '/usr/sbin/nologin'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated account management commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated account management commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``StepGroupAddCommand``, ``StepUserAddCommand``, ``StepUserModifyCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_ensure_user.py``.
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_StepUser``, ``_StepGroup``.
+        Descriptors are constructed in code order (``StepGroupAddCommand`` then ``StepUserAddCommand`` then ``StepUserModifyCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
     reasons = []
     if not await ctx.facts.get(_StepGroup, group=group):
@@ -740,20 +945,29 @@ async def install_binaries(
         ca_source_url (str): CA archive URL; ``{version}`` is expanded.
         ca_sha256 (str): Expected 64-character hexadecimal CA archive digest.
         bin_dir (str, optional): Binary installation directory. Defaults to
-            "/usr/local/bin".
+            '/usr/local/bin'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated checksum-verified binary installation command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated checksum-verified binary installation command.
 
-    ```python
-    HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``StepInstallBinariesCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_install_binaries.py``.
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`StepCaVersion`][reemote.modules.step_ca.step_ca.StepCaVersion], [`StepCliVersion`][reemote.modules.step_ca.step_ca.StepCliVersion].
+        Early-return gates skip yielding when ``all((value == version for value in versions))`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``StepInstallBinariesCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``step`` and ``step-ca`` come from separate Smallstep repositories and
@@ -801,29 +1015,36 @@ async def ensure_directories(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        user (str, optional): Directory and password owner. Defaults to "step".
-        group (str, optional): Directory and password group. Defaults to "step".
+        user (str, optional): Directory and password owner. Defaults to 'step'.
+        group (str, optional): Directory and password group. Defaults to 'step'.
         config_dir (str, optional): Configuration directory. Defaults to
-            "/etc/step-ca/config".
+            '/etc/step-ca/config'.
         secrets_dir (str, optional): Secrets directory. Defaults to
-            "/etc/step-ca/secrets".
+            '/etc/step-ca/secrets'.
         data_dir (str, optional): Persistent database directory. Defaults to
-            "/etc/step-ca/db" (the CLI's default database under ``STEPPATH``).
+            '/etc/step-ca/db'.
         password_file (str, optional): Existing CA password file to restrict.
-            Defaults to "/etc/step-ca/secrets/password.txt".
+            Defaults to '/etc/step-ca/secrets/password.txt'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated directory and password permission commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated directory and password permission commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``StepPasswordModeCommand``, ``StepDirectoryCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_ensure_directories.py``.
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_StepDirectory``, ``_StepFileStats``.
+        Descriptors are constructed in code order (``StepPasswordModeCommand`` then ``StepDirectoryCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
     reasons = []
     for path in dict.fromkeys((config_dir, secrets_dir, data_dir)):
@@ -868,35 +1089,44 @@ async def initialize_ca(
         ctx (OpContext): Execution context for the operation.
         ca_name (str): Human-readable certificate authority name.
         dns_names (tuple[str, ...], optional): DNS subject alternative names.
-            Defaults to ("localhost",).
-        address (str, optional): Listen address. Defaults to ":443".
-        provisioner_name (str, optional): Initial JWK provisioner name.
-            Defaults to "admin".
+            Defaults to ('localhost',).
+        address (str, optional): Listen address. Defaults to ':443'.
+        provisioner_name (str, optional): Initial JWK provisioner name. Defaults to
+            'admin'.
         password_file (str, optional): Existing password file. Defaults to
-            "/etc/step-ca/secrets/password.txt".
+            '/etc/step-ca/secrets/password.txt'.
         config_path (str, optional): Target ``ca.json`` path. Defaults to
-            "/etc/step-ca/config/ca.json".
+            '/etc/step-ca/config/ca.json'.
         deployment_type (str, optional): One of standalone, linked or hosted.
-            Defaults to "standalone".
-        user (str, optional): Owner of generated CA files. Defaults to "step".
-        group (str, optional): Group of generated CA files. Defaults to "step".
-        step_bin (str, optional): CLI executable the elevated shell runs.
-            Defaults to "/usr/local/bin/step" -- by path rather than by name,
-            because sudo's ``secure_path`` on Enterprise Linux omits the
-            directory ``install_binaries`` writes into.
+            Defaults to 'standalone'.
+        user (str, optional): Owner of generated CA files. Defaults to 'step'.
+        group (str, optional): Group of generated CA files. Defaults to 'step'.
+        step_bin (str, optional): CLI executable the elevated shell runs. Defaults
+            to '/usr/local/bin/step'.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated non-interactive CA initialization command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated non-interactive CA initialization command.
 
-    ```python
-    CommandError, HostConnectionError, ValueError
-    ```
+    Descriptor types yielded on changes: ``StepCaInitCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_initialize_ca.py``.
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`StepCaInitialized`][reemote.modules.step_ca.step_ca.StepCaInitialized].
+        Early-return gates skip yielding when ``await ctx.facts.get(StepCaInitialized, config_path=config_path)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        ``ctx.reason`` explains no-op or change decisions (for example ``CA is already initialized``; ``CA will be initialized``), and
+          ``ctx.changed`` tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``StepCaInitCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # The password must already exist in a readable file. This operation never
@@ -941,6 +1171,11 @@ async def initialize_ca(
 
 
 def _systemd_argument(value: str) -> str:
+    """Run the ``step_ca._systemd_argument`` helper.
+
+    Args:
+        value (str): The ``value`` parameter.
+    """
     escaped = value.replace("%", "%%").replace("$", "$$")
     escaped = (
         escaped.replace("\\", "\\\\")
@@ -961,6 +1196,17 @@ def _unit_content(
     certs_dir: str,
     bind_capability: bool,
 ) -> str:
+    """Run the ``step_ca._unit_content`` helper.
+
+    Args:
+        user (str): The ``user`` parameter.
+        step_ca_bin (str): The ``step_ca_bin`` parameter.
+        config_path (str): The ``config_path`` parameter.
+        password_file (str): The ``password_file`` parameter.
+        data_dir (str): The ``data_dir`` parameter.
+        certs_dir (str): The ``certs_dir`` parameter.
+        bind_capability (bool): The ``bind_capability`` parameter.
+    """
     config = PurePosixPath(config_path)
     step_path = (
         config.parent.parent if config.parent.name == "config" else config.parent
@@ -1016,38 +1262,47 @@ async def configure_service(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        user (str, optional): Unprivileged service account. Defaults to "step".
-        service (str, optional): systemd unit name. Defaults to "step-ca.service".
+        user (str, optional): Unprivileged service account. Defaults to 'step'.
+        service (str, optional): systemd unit name. Defaults to 'step-ca.service'.
         unit_path (str, optional): Unit installation path. Defaults to
-            "/etc/systemd/system/step-ca.service".
+            '/etc/systemd/system/step-ca.service'.
         step_ca_bin (str, optional): CA executable path. Defaults to
-            "/usr/local/bin/step-ca".
+            '/usr/local/bin/step-ca'.
         config_path (str, optional): CA configuration path. Defaults to
-            "/etc/step-ca/config/ca.json".
+            '/etc/step-ca/config/ca.json'.
         password_file (str, optional): CA password file. Defaults to
-            "/etc/step-ca/secrets/password.txt".
+            '/etc/step-ca/secrets/password.txt'.
         data_dir (str, optional): Writable database directory. Defaults to
-            "/etc/step-ca/db" (the CLI's default under ``STEPPATH``).
+            '/etc/step-ca/db'.
         certs_dir (str, optional): Writable certificate directory. Defaults to
-            "/etc/step-ca/certs".
+            '/etc/step-ca/certs'.
         running (bool, optional): Whether the service should run. Defaults to True.
-        enabled (bool, optional): Whether the service should start at boot.
-            Defaults to True.
+        enabled (bool, optional): Whether the service should start at boot. Defaults
+            to True.
         bind_capability (bool, optional): Grant CAP_NET_BIND_SERVICE for a
             privileged listen port. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated unit installation and service management commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated unit installation and service management commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``StepServiceCommand``, ``StepUnitInstallCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_configure_service.py``.
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_StepService``, ``_StepUnit``.
+        Early-return gates skip yielding when ``not unit_changed and (not service_changed)`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``StepServiceCommand`` then ``StepUnitInstallCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
     content = _unit_content(
         user,
@@ -1102,53 +1357,62 @@ async def ensure_provisioner(
     Args:
         ctx (OpContext): Execution context for the operation.
         provisioner_name (str): Provisioner name to ensure.
-        provisioner_type (str, optional): ACME, JWK, OIDC, SCEP or X5C.
-            Defaults to "ACME".
+        provisioner_type (str, optional): ACME, JWK, OIDC, SCEP or X5C. Defaults to
+            'ACME'.
         ca_config (str, optional): CA configuration path. Defaults to
-            "/etc/step-ca/config/ca.json".
+            '/etc/step-ca/config/ca.json'.
         ca_url (str, optional): CA URL passed to the CLI. Defaults to
-            "https://localhost:9000".
+            'https://localhost:9000'.
         create (bool, optional): Create a new JWK provisioner. Defaults to False.
-        force_cn (bool, optional): Require the requested common name. Defaults to False.
+        force_cn (bool, optional): Require the requested common name. Defaults to
+            False.
         require_eab (bool, optional): Require ACME external account binding.
             Defaults to False.
         challenge (str, optional): ACME challenge method. SCEP inline challenge
-            secrets are rejected because they would appear in plans and logs.
-            Defaults to "".
-        client_id (str, optional): OIDC client ID. Defaults to "".
-        configuration_endpoint (str, optional): OIDC discovery endpoint.
-            Defaults to "".
-        admins (tuple[str, ...], optional): OIDC administrator subjects.
-            Defaults to ().
+            secrets are rejected because they would appear in plans and logs. Defaults
+            to ''.
+        client_id (str, optional): OIDC client ID. Defaults to ''.
+        configuration_endpoint (str, optional): OIDC discovery endpoint. Defaults to
+            ''.
+        admins (tuple[str, ...], optional): OIDC administrator subjects. Defaults to
+            ().
         domains (tuple[str, ...], optional): OIDC domain subjects. Defaults to ().
         groups (tuple[str, ...], optional): OIDC group subjects. Defaults to ().
-        x5c_roots (str, optional): X5C root certificate path. Defaults to "".
+        x5c_roots (str, optional): X5C root certificate path. Defaults to ''.
         password_file (str, optional): Existing JWK encryption password file;
-            required with ``create=True``. Defaults to "".
-        admin_cert (str, optional): Administrative certificate path. Defaults to "".
-        admin_key (str, optional): Administrative key path. Defaults to "".
-        admin_password_file (str, optional): Administrative password file.
-            Defaults to "".
-        step_bin (str, optional): CLI executable the elevated shell runs.
-            Defaults to "/usr/local/bin/step"; named by path for the same reason
-            ``initialize_ca`` names it.
-        root_cert (str, optional): Root certificate passed as ``--root``; when
-            empty, derived as ``<step_path>/certs/root_ca.crt`` from
-            ``ca_config``. Defaults to "".
+            required with ``create=True``. Defaults to ''.
+        admin_cert (str, optional): Administrative certificate path. Defaults to ''.
+        admin_key (str, optional): Administrative key path. Defaults to ''.
+        admin_password_file (str, optional): Administrative password file. Defaults
+            to ''.
+        step_bin (str, optional): CLI executable the elevated shell runs. Defaults
+            to "/usr/local/bin/step"; named by path for the same reason ``initialize_ca`` names
+            it. Defaults to '/usr/local/bin/step'.
+        root_cert (str, optional): Root certificate passed as ``--root``; when empty,
+            derived as ``<step_path>/certs/root_ca.crt`` from ``ca_config``. Defaults to ''.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated provisioner creation command.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated provisioner creation command.
 
-    ```python
-    CommandError, HostConnectionError, JSONDecodeError, OperationError, TypeError,
-    ValueError
-    ```
+    Descriptor types yielded on changes: ``StepProvisionerAddCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/step_ca/step_ca_ensure_provisioner.py``.
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`StepCaConfig`][reemote.modules.step_ca.step_ca.StepCaConfig].
+        Early-return gates skip yielding when ``existing.get('name') == provisioner_name`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``StepProvisionerAddCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Existing names are never overwritten. OIDC client secrets are deliberately

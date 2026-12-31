@@ -3,11 +3,10 @@
 
 """Provision or deprovision Tailscale through the ``tailscale.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/tailscale/provision_tailscale.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.tailscale.provision` through
+This wave-based provisioning example accepts ``--inventory`` and ``--present``
+and prints user-facing messages, resolves the wave's ``present`` role variable
+and delegates the per-host work to
+:func:`reemote.provision.tailscale.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/tailscale/provision.py --inventory inventory.json --present True

@@ -23,6 +23,7 @@ directly; compose those namespaces for rules beyond ufw's model.
 
 
 
+
 <!---
 
 `reemote.modules.ufw.ufw` gives complete control over and visibility of
@@ -184,42 +185,5 @@ rules, deletes every user rule, restores installation defaults and
 disables the firewall — it runs only when a deploy explicitly yields it
 (follow it with `rule`/`default_policy`/`state` requests to rebuild the
 baseline).
-
-## Example
-
-The read-only fact-gathering scripts under
-[`examples/modules/ufw/`](../examples/modules/ufw.md) gather one fact
-each over `gather_fact` on the supported hosts in the inventory file named by
-`--inventory` (the module-example convention — the `is_supported` guard
-filters the host list before the fan-out, admitting the `"Ubuntu"` and
-`"Alpine"` families and skipping others, including RedHat where ufw is
-unsupported and not recommended): `ufw_ufw_status.py`, `ufw_ufw_rules.py`
-and `ufw_ufw_applications.py`; `ufw_ufw_status_password_sudo.py` attaches a
-per-family privilege section (Ubuntu sudo credential, Alpine passwordless
-doas target). The examples assume ufw is already
-provisioned on their hosts (run
-`provision_ufw.py --inventory inventory.json --present True` first) and
-read their inventory from the file named by `--inventory` (for example
-`--inventory inventory.json`).
-
-The operation scripts beside them demonstrate `ufw.state`
-(`ufw_state.py`, the enable switch twice), `ufw.default_policy`
-(`ufw_default_policy.py`, routed deny — the non-router-safe target),
-`ufw.logging` (`ufw_logging.py`, the low level twice), `ufw.reset`
-(`ufw_reset.py`, the stateless destructive contract, yielded once) and
-`ufw.rule` (`ufw_rule.py`, the SSH lockout guard twice plus a multiport
-HTTP/HTTPS tuple rule from a trusted subnet, a source-port-restricted DNS
-rule, a routed rule with explicit input/output interfaces, an `app` profile
-rule, a rate-limited/logged rule, an inserted port range, an outbound
-`to_ip` rule, an IPv6-source rule and `deny`/`reject` rules). Every request
-carries the static `when=is_supported` guard and elevates with its family's
-tool (`sudo` on Ubuntu, passwordless `doas` on Alpine). Each captures
-the state it is about to change (the ruleset via `UfwRules`, the active flag
-via `UfwStatus`, and the file-backed defaults/`LOGLEVEL` that read empty
-while the firewall is down) and drives a `finally`-run restore pass that
-undoes its own mutations, so they leave the shared hosts as they found
-them; each accepts `--check` to stop after the prepare-phase plan, and all
-are compile-checked and rendered on the
-[ufw examples page](../examples/modules/ufw.md).
 
 --->

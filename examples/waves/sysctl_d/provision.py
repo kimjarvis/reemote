@@ -3,14 +3,12 @@
 
 """Provision or deprovision the sysctl_d module through the ``sysctl_d.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/sysctl_d/provision_sysctl_d.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`waves.sysctl_d.provision` through
-:func:`reemote.run_waves`. Both directions are explicit no-ops because
-``sysctl`` ships in Ubuntu's and RedHat's baseline ``procps`` package, so no
-host is contacted and nothing is changed::
+This is the wave-based provisioning CLI for the sysctl_d module. It accepts
+``--inventory`` and ``--present`` parameters, resolves the wave's ``present``
+role variable and delegates the per-host work to the ``sysctl_d.provision``
+wave through :func:`reemote.run_waves`. Both directions are explicit no-ops
+because ``sysctl`` ships in Ubuntu's and RedHat's baseline ``procps`` package,
+so no host is contacted and nothing is changed::
 
     uv run python examples/waves/sysctl_d/provision.py --inventory inventory.json --present True
 
@@ -35,7 +33,7 @@ from reemote import (
 )
 from reemote.provision import sysctl_d
 
-# Families the sysctl_d examples cover; an inventory entry of any other family
+# Families the sysctl_d wave covers; an inventory entry of any other family
 # is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
@@ -60,7 +58,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the sysctl_d examples for their inventory path."""
+    """Build the parser for this script's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",

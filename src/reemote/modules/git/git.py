@@ -31,26 +31,16 @@
 # of failing the read. Like every fact they are phase-unaware: the ``process``
 # coroutine just gathers the raw value.
 #
-# Operation side: ``git.config`` manages a git configuration item at the
-# repository, user or system level, comparing against ``GitConfig`` and yielding
-# the ``GitConfigCommand`` descriptor only on a difference; ``git.repo``
-# clones or updates a repository -- reconciling ``origin`` against ``src``
-# through ``GitConfig``/``GitBranch``/``GitTag``/``GitLocalCommit``/
-# ``GitRemoteBranchCommit`` and yielding the
-# ``GitCloneCommand``/``GitRemoteSetUrlCommand``/``GitFetchCommand``/
+# Operation side: ``git.config`` manages a git configuration item at the repository,
+# user or system level, comparing against ``GitConfig`` and yielding the
+# ``GitConfigCommand`` descriptor only on a difference; ``git.repo`` clones or updates a
+# repository -- reconciling ``origin`` against ``src`` through
+# ``GitConfig``/``GitBranch``/``GitTag``/``GitLocalCommit``/ ``GitRemoteBranchCommit``
+# and yielding the ``GitCloneCommand``/``GitRemoteSetUrlCommand``/``GitFetchCommand``/
 # ``GitCheckoutCommand``/``GitRepoPullCommand``/``GitSubmoduleUpdateCommand``
-# descriptors; ``git.worktree``
-# manages git working trees -- adding one from a source repository, pulling an
-# existing one, or removing it -- and yields the
-# ``GitWorktreeAddCommand``/``GitWorktreeRemoveCommand``/``GitPullCommand``
-# descriptors. All three read the in-namespace git facts plus a private
-# ``_DirectoryExists`` stand-in for ``files.Directory`` (the
-# zero-cross-module-import invariant forbids reaching into the ``files``
-# namespace, so the existence check lives here -- the ``apt.sources_file``
-# pattern): ``git.worktree`` gates on the worktree and the source ``.git``,
-# ``git.repo`` gates its clone/update branch on ``dest/.git``, and
-# ``git.config`` gates a repo-scoped write on ``repo/.git``, exactly as
-# The baseline gates it on ``files.Directory``.
+# descriptors; ``git.worktree`` manages git working trees -- adding one from a source
+# repository, pulling an existing one, or removing it -- and yields the
+# ``GitWorktreeAddCommand``/``GitWorktreeRemoveCommand``/``GitPullCommand`` descriptors.
 # """
 
 import posixpath
@@ -101,12 +91,11 @@ _SUBMODULE_STATES = {
 def _normalize_config_key(key: str) -> str:
     """Normalize a git config key the way ``git config -l`` reports it.
 
-    The section and variable name are case-insensitive (lowercased) while a
-    subsection between them stays case-sensitive, the baseline's
-    ``_normalise_config_key`` rule: ``init.defaultBranch`` matches the stored
-    ``init.defaultbranch``, whereas ``Remote.Origin.URL`` still differs from
-    ``remote.origin.url``. Both ``git.config``'s comparison and the simulated
-    ``git config`` write use it so a mixed-case key converges.
+    Both [`git.config`][reemote.modules.git.git.config]'s comparison and the simulated ``git config`` write use it so a mixed-case
+      key converges.
+
+    Args:
+        key (str): The ``key`` parameter.
     """
     parts = key.split(".")
     parts[0] = parts[0].lower()
@@ -120,6 +109,8 @@ def _normalize_config_key(key: str) -> str:
 class GitBranch:
     """The branch a repository is on, according to ``git describe --all``.
 
+    Pass ``repo`` to ``process`` (``ctx.facts.get(GitBranch, <repo>)``).
+
     **Commands:**
 
     ```bash
@@ -128,15 +119,24 @@ class GitBranch:
 
     **Returns:**
 
-    ```python
-    str
-    ```
+    ``str``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [`git.GitBranch`][reemote.modules.git.git.GitBranch]: ``git describe --all`` prints the current ref as ``heads/<branch>`` (or ``tags/<tag>`` on a tagged
+          commit) and the ``heads/``/``tags/`` prefix is stripped, so a checkout of ``develop``
+          reads as::
+        "develop"
+        A missing repository directory short-circuits the ``! test -d <repo> ||`` guard to no output,
+          which reads as ``""``. The repo path is ``shlex``-quoted. The ``requires_command`` gating is
+          deliberately dropped: with the directory present, a *missing* ``git`` exits
+          127, which ``run_shell`` reports as ``CommandNotFoundError`` rather than ``""``.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_DESCRIBE_PREFIX_RE``.
     """
 
     # ``git.GitBranch``: ``git describe --all`` prints the
@@ -158,8 +158,8 @@ class GitBranch:
     def command(cls, repo: str) -> str:
         """Shell describing the repo's current ref, guarded on the directory.
 
-        The repo path is quoted, so a path carrying shell metacharacters is
-        read literally rather than executed.
+        The repo path is quoted, so a path carrying shell metacharacters is read literally
+          rather than executed.
         """
         quoted = shlex.quote(repo)
         return f"! test -d {quoted} || (cd {quoted} && git describe --all)"
@@ -168,8 +168,8 @@ class GitBranch:
     def parse(cls, output: Iterable[str]) -> str:
         """Parse ``git describe --all`` output into the ref name.
 
-        The ``heads/``/``tags/`` prefix is stripped from the joined output
-        (the ``re.sub`` form); empty output reads as ``""``.
+        The ``heads/``/``tags/`` prefix is stripped from the joined output (the ``re.sub`` form);
+          empty output reads as ``""``.
         """
         return _DESCRIBE_PREFIX_RE.sub("", "\n".join(output))
 
@@ -187,11 +187,27 @@ class GitBranch:
 
 
 class GitConfigItem(TypedDict):
-    """
+    """``GitConfigItem`` response fields.
+
+    Returned by [`GitConfig`][reemote.modules.git.git.GitConfig].
+
     Attributes:
-        key: The configuration item's key, for example ``user.email``.
-        values: The key's values in listing order; a multi-valued key
+        key (str): The configuration item's key, for example ``user.email``.
+        values (list[str]): The key's values in listing order; a multi-valued key
             (``safe.directory``) keeps every entry.
+
+    Note: Implementation details
+        One configuration item [`GitConfig`][reemote.modules.git.git.GitConfig] reports.
+
+        A TypedDict rather than a class instance, like ``AptSource``: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One configuration item ``GitConfig`` reports.
@@ -207,6 +223,9 @@ class GitConfigItem(TypedDict):
 class GitConfig:
     """The git configuration items, as a list of key/values entries.
 
+    Pass ``repo`` (``str | None``), default ``None`` and ``system`` (``bool``), default ``False`` to
+      ``process``.
+
     **Commands:**
 
     ```bash
@@ -215,15 +234,26 @@ class GitConfig:
 
     **Returns:**
 
-    ```python
-    list[GitConfigItem]
-    ```
+    `list[`[`GitConfigItem`][reemote.modules.git.git.GitConfigItem]`]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [`git.GitConfig`][reemote.modules.git.git.GitConfig]: ``git config -l`` prints ``key=value`` rows and the rows fold into one [`GitConfigItem`][reemote.modules.git.git.GitConfigItem] per
+          key, in first-appearance order -- a multi-valued key (``safe.directory``) keeps every
+          value in its ``values`` list in listing order -- for example::
+        [{"key": "user.email", "values": ["nick@gmail.com"]}]
+        The entry list is a deliberate shape deviation from the key -> value-list dict
+          (the TypedDict-entry guideline). Without a ``repo`` the login user's scope is
+          read -- ``git config --global -l || true``, or ``git config --system -l || true`` with ``system=True`` -- where the ``|| true`` guard maps a
+          missing git or config file to ``[]`` (an empty-dict default, projected onto
+          entries). With a ``repo`` the repository's ``--local`` config is read, and a
+          missing directory short-circuits the ``! test -d`` guard to ``[]`` as well. Rows
+          without an ``=`` are skipped (a naive parser would raise ``ValueError`` on them;
+          reemote hardens the parser). The repo path is ``shlex``-quoted.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # ``git.GitConfig``: ``git config -l`` prints
@@ -252,9 +282,8 @@ class GitConfig:
     def command(cls, repo: str | None = None, system: bool = False) -> str:
         """Shell listing the config items of the requested scope.
 
-        ``repo=None`` reads the global (or with ``system=True`` the system)
-        scope, swallowing a missing config with ``|| true``; a ``repo``
-        reads its local config behind the directory guard.
+        ``repo=None`` reads the global (or with ``system=True`` the system) scope, swallowing a missing
+          config with ``|| true``; a ``repo`` reads its local config behind the directory guard.
         """
         if repo is None:
             level = "--system" if system else "--global"
@@ -266,10 +295,9 @@ class GitConfig:
     def parse(cls, output: Iterable[str]) -> list[GitConfigItem]:
         """Parse ``git config -l`` rows into the config item list.
 
-        Each ``key=value`` row appends its value to the key's list (the
-        split is on the *first* ``=``, so a value may contain ``=``);
-        rows without an ``=`` are skipped. One entry is emitted per key,
-        in first-appearance order.
+        Each ``key=value`` row appends its value to the key's list (the split is on the *first*
+          ``=``, so a value may contain ``=``); rows without an ``=`` are skipped. One
+          entry is emitted per key, in first-appearance order.
         """
         items: dict[str, list[str]] = {}
         for line in output:
@@ -304,6 +332,8 @@ class GitConfig:
 class GitHeadDetached:
     """Whether the repository's ``HEAD`` is detached, or None if undetermined.
 
+    Pass ``repo`` to ``process`` (``ctx.facts.get(GitHeadDetached, <repo>)``).
+
     **Commands:**
 
     ```bash
@@ -312,15 +342,29 @@ class GitHeadDetached:
 
     **Returns:**
 
-    ```python
-    bool | None
-    ```
+    ``bool`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``git symbolic-ref -q HEAD`` succeeds --
+          printing ``refs/heads/<branch>`` -- while ``HEAD`` points at a branch, and fails silently when
+          ``HEAD`` is detached on a bare commit, the state a tag checkout leaves behind
+          and where a later ``git pull`` fails. The probe is wrapped so the three outcomes
+          stay distinguishable, and the answer is that tri-state, for example::
+        True   # detached: a tag or commit is checked out directly
+        ``attached`` reads as ``False`` (``HEAD`` is on a branch), ``detached`` as ``True``, and
+          *no* token -- a missing repository directory (the ``! test -d`` guard) or a
+          directory that is not a repository (the ``git rev-parse --git-dir`` fallback also fails) -- reads
+          as ``None``, so an absent or invalid repository is never mistaken for a
+          detached one (an operation can then clone instead of skipping the pull). The
+          repo path is ``shlex``-quoted, like every sibling fact.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # A reemote-original fact (there is no counterpart). ``git symbolic-ref
@@ -344,9 +388,8 @@ class GitHeadDetached:
     def command(cls, repo: str) -> str:
         """Shell printing ``attached``/``detached``, guarded on the directory.
 
-        ``git symbolic-ref -q HEAD`` is the primary probe; a ``git rev-parse
-        --git-dir`` fallback separates a detached ``HEAD`` from a directory
-        that is not a repository at all, which prints neither token.
+        ``git symbolic-ref -q HEAD`` is the primary probe; a ``git rev-parse --git-dir`` fallback separates a detached ``HEAD`` from
+          a directory that is not a repository at all, which prints neither token.
         """
         quoted = shlex.quote(repo)
         return (
@@ -359,9 +402,9 @@ class GitHeadDetached:
     def parse(cls, output: Iterable[str]) -> bool | None:
         """Parse the ``attached``/``detached`` token into the tri-state.
 
-        ``detached`` reads as ``True`` and ``attached`` as ``False``; any
-        other first non-blank line -- including no output at all -- reads as
-        ``None`` (the repository state could not be determined).
+        ``detached`` reads as ``True`` and ``attached`` as ``False``; any other first non-blank line --
+          including no output at all -- reads as ``None`` (the repository state could not be
+          determined).
         """
         for line in output:
             token = line.strip()
@@ -390,6 +433,8 @@ class GitHeadDetached:
 class GitIsRepo:
     """Whether a directory is a valid git working-tree repository.
 
+    Pass ``repo`` to ``process`` (``ctx.facts.get(GitIsRepo, <repo>)``).
+
     **Commands:**
 
     ```bash
@@ -398,15 +443,28 @@ class GitIsRepo:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``git rev-parse --is-inside-work-tree`` asks git itself to
+          resolve the working tree, so it *validates* the repository instead of merely
+          trusting that a ``.git`` directory exists -- a corrupt or half-initialized
+          ``.git`` answers nothing::
+        True
+        The answer is ``True`` only when the first output line is exactly ``true``. A
+          missing repository directory (the ``! test -d`` guard), a directory that is not a
+          repository, a *bare* repository (which has no work tree, so ``--is-inside-work-tree`` prints
+          ``false``) and a corrupt ``.git`` all read as ``False`` (``2>/dev/null`` swallows git's
+          ``fatal:`` diagnostic). This is a more precise validity check than probing for a
+          ``.git`` directory, so an operation can refuse to act on a broken checkout. The
+          repo path is ``shlex``-quoted, like every sibling fact.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote-original fact (there is no counterpart). ``git rev-parse
@@ -430,8 +488,8 @@ class GitIsRepo:
     def command(cls, repo: str) -> str:
         """Shell resolving the work tree, guarded on the directory.
 
-        ``2>/dev/null`` swallows the ``fatal: not a git repository`` a
-        non-repository writes, leaving ``process`` to report ``False``.
+        ``2>/dev/null`` swallows the ``fatal: not a git repository`` a non-repository writes, leaving ``process`` to report
+          ``False``.
         """
         quoted = shlex.quote(repo)
         return (
@@ -443,8 +501,8 @@ class GitIsRepo:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse ``git rev-parse --is-inside-work-tree`` into a bool.
 
-        ``True`` only when the first non-blank line is exactly ``true``;
-        anything else -- including no output -- reads as ``False``.
+        ``True`` only when the first non-blank line is exactly ``true``; anything else --
+          including no output -- reads as ``False``.
         """
         for line in output:
             token = line.strip()
@@ -469,6 +527,8 @@ class GitIsRepo:
 class GitLocalCommit:
     """The SHA of a local ref (default ``HEAD``) in a repository, or None.
 
+    Pass ``repo`` (``str``) and ``ref`` (``str``), default ``'HEAD'`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -477,15 +537,23 @@ class GitLocalCommit:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        [`git.GitLocalCommit`][reemote.modules.git.git.GitLocalCommit]: ``git rev-parse <ref>`` prints the commit digest the ref resolves to, and the first
+          line is kept only when it fullmatches a 40-character (SHA-1) or 64-character
+          (SHA-256) lowercase hex digest, for example::
+        "1a2b3c4d5e6f7890abcdef1234567890abcdef12"
+        A missing repository directory (the ``! test -d`` guard), an unknown ref (``2>/dev/null``
+          plus the trailing ``|| true`` swallow the failure) or any non-SHA answer reads as
+          ``None``, exactly like the fixtures. The repo path and the ref are
+          ``shlex``-quoted.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_SHA_RE``,
+          returning ``None`` when input is empty or unmatched.
     """
 
     # ``git.GitLocalCommit``: ``git rev-parse <ref>``
@@ -505,8 +573,8 @@ class GitLocalCommit:
     def command(cls, repo: str, ref: str = "HEAD") -> str:
         """Shell resolving the ref's SHA, swallowing every failure mode.
 
-        The directory guard, ``2>/dev/null`` and ``|| true`` keep a
-        missing repo, an unknown ref and a missing git all at no output.
+        The directory guard, ``2>/dev/null`` and ``|| true`` keep a missing repo, an unknown ref and a
+          missing git all at no output.
         """
         quoted = shlex.quote(repo)
         return (
@@ -518,9 +586,9 @@ class GitLocalCommit:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse ``git rev-parse`` output into the SHA string, or None.
 
-        Only the first line is considered: it must fullmatch the SHA
-        digest shape (40 or 64 lowercase hex characters); anything else --
-        including no output at all -- reads as ``None``.
+        Only the first line is considered: it must fullmatch the SHA digest shape (40 or
+          64 lowercase hex characters); anything else -- including no output at all -- reads
+          as ``None``.
         """
         for line in output:
             stripped = line.strip()
@@ -543,6 +611,9 @@ class GitLocalCommit:
 class GitRemoteBranchCommit:
     """The tip SHA of a branch on a remote, via ``git ls-remote``, or None.
 
+    Pass ``repo`` (``str``), ``remote`` (``str``), default ``'origin'`` and ``branch`` (``str | None``),
+      default ``None`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -551,15 +622,26 @@ class GitRemoteBranchCommit:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        [`git.GitRemoteBranchCommit`][reemote.modules.git.git.GitRemoteBranchCommit]: ``git ls-remote <remote> <branch>`` prints ``<sha>\\\\t<ref>`` rows and the first column of the first row
+          (``| head -n1``) is kept when it fullmatches the SHA digest shape, for example::
+        "1a2b3c4d5e6f7890abcdef1234567890abcdef12"
+        ``branch`` defaults to ``None``, which asks for the remote's ``HEAD``; a falsy
+          branch (``None`` or ``""``) takes that default. A missing repository
+          directory (the ``! test -d`` guard), a missing ``git`` (its exit 127 masked by the
+          pipeline into ``head -n1``), an unreachable remote or an unknown branch (``2>/dev/null``)
+          reads as ``None``, as does a first column that is not a full digest. The repo
+          path, remote name and ref are ``shlex``-quoted.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_SHA_RE``,
+          returning ``None`` when input is empty or unmatched.
     """
 
     # ``git.GitRemoteBranchCommit``: ``git ls-remote
@@ -583,8 +665,7 @@ class GitRemoteBranchCommit:
     def command(cls, repo: str, remote: str = "origin", branch: str | None = None) -> str:
         """Shell listing the remote's ref, guarded on the directory.
 
-        A falsy ``branch`` asks for the remote's ``HEAD``, mirroring
-        the ``ref = branch if branch else "HEAD"`` default.
+        A falsy ``branch`` asks for the remote's ``HEAD``, mirroring the ``ref = branch if branch else "HEAD"`` default.
         """
         ref = branch if branch else "HEAD"
         quoted = shlex.quote(repo)
@@ -597,9 +678,9 @@ class GitRemoteBranchCommit:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse ``git ls-remote`` output into the tip SHA, or None.
 
-        Only the first row's first tab-separated column is considered, and
-        only when it fullmatches the SHA digest shape; anything else --
-        including no output at all -- reads as ``None``.
+        Only the first row's first tab-separated column is considered, and only when it
+          fullmatches the SHA digest shape; anything else -- including no output at all --
+          reads as ``None``.
         """
         for line in output:
             digest = line.strip().split("\t", 1)[0]
@@ -628,6 +709,9 @@ class GitRemoteBranchCommit:
 class GitRemoteUrl:
     """A remote's fetch (or push) URL, or None when it cannot be resolved.
 
+    Pass ``repo`` (``str``), ``remote`` (``str``), default ``'origin'`` and ``push`` (``bool``),
+      default ``False`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -636,15 +720,27 @@ class GitRemoteUrl:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``git remote get-url <remote>`` prints the URL a
+          repository fetches from -- or, with ``push=True``, the one it pushes to (``--push``) --
+          for example::
+        "git@github.com:acme/app.git"
+        ``remote`` defaults to ``origin``. A missing repository directory (the ``! test -d``
+          guard), an unknown remote (``git remote get-url`` exits 2 with ``error: No such remote``, swallowed by ``2>/dev/null``)
+          and any other failure all read as ``None``, so an operation can compare the
+          answer against the URL it expects and re-point a migrated remote instead of
+          pulling from the wrong one. The repo path and the remote name are
+          ``shlex``-quoted, like every sibling fact.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by returning ``None`` when
+          input is empty or unmatched.
     """
 
     # A reemote-original fact (there is no counterpart). ``git remote
@@ -665,9 +761,8 @@ class GitRemoteUrl:
     def command(cls, repo: str, remote: str = "origin", push: bool = False) -> str:
         """Shell printing the remote's URL, guarded on the directory.
 
-        ``--push`` selects the push URL; ``2>/dev/null`` swallows the
-        ``error: No such remote`` an unknown remote writes, leaving
-        ``process`` to report ``None``.
+        ``--push`` selects the push URL; ``2>/dev/null`` swallows the ``error: No such remote`` an unknown remote
+          writes, leaving ``process`` to report ``None``.
         """
         quoted = shlex.quote(repo)
         flag = " --push" if push else ""
@@ -680,8 +775,8 @@ class GitRemoteUrl:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse ``git remote get-url`` output into the URL string, or None.
 
-        The first non-blank line, stripped, is the URL; empty output -- an
-        unknown remote or a missing repository -- reads as ``None``.
+        The first non-blank line, stripped, is the URL; empty output -- an unknown remote
+          or a missing repository -- reads as ``None``.
         """
         for line in output:
             token = line.strip()
@@ -710,6 +805,9 @@ class GitRemoteUrl:
 class GitSshKeyConfigured:
     """Whether ``ssh -T`` authenticates the user to a git remote host.
 
+    Pass ``remote_host`` (``str``), ``user`` (``str``), default ``'git'`` and ``timeout`` (``int``),
+      default ``10`` to ``process``.
+
     **Commands:**
 
     ```bash
@@ -718,15 +816,31 @@ class GitSshKeyConfigured:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        This is the one fact here that is *not* repository-scoped: it probes the login user's SSH configuration
+          against a remote host before a clone or pull depends on it. ``ssh -T <user>@<host>`` attempts a
+          non-interactive authentication; the probe normalizes ssh's exit status
+          in-shell because a *successful* git handshake still exits non-zero (GitHub
+          answers ``1`` -- it grants no shell -- while printing its welcome banner on
+          stderr), and only ``255`` means the connection or the authentication itself
+          failed::
+        True
+        The answer is ``True`` when the probe prints ``authenticated`` (any exit status but
+          ``255``) and ``False`` when it prints ``unauthenticated`` (``255``: unreachable host,
+          refused key, no agent). ``BatchMode=yes`` forbids password prompts so the fact never
+          blocks, and ``StrictHostKeyChecking=accept-new`` records an unseen host key instead of failing on it. A
+          missing ``ssh`` exits ``127``, which the probe re-raises so ``run_shell`` reports
+          ``CommandNotFoundError`` rather than a false ``False``. The ``user``@``remote_host`` target is
+          ``shlex``-quoted.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote-original fact (there is no counterpart), and the one fact
@@ -753,9 +867,9 @@ class GitSshKeyConfigured:
     def command(cls, remote_host: str, user: str = "git", timeout: int = 10) -> str:
         """Shell printing ``authenticated``/``unauthenticated`` for the host.
 
-        ``ssh -T`` runs in batch mode with a connect timeout; its exit status
-        is captured (``rc``) and mapped -- ``127`` propagates a missing ssh,
-        ``255`` is the only failure, anything else reads as authenticated.
+        ``ssh -T`` runs in batch mode with a connect timeout; its exit status is captured
+          (``rc``) and mapped -- ``127`` propagates a missing ssh, ``255`` is the only
+          failure, anything else reads as authenticated.
         """
         target = shlex.quote(f"{user}@{remote_host}")
         return (
@@ -769,8 +883,8 @@ class GitSshKeyConfigured:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse the ``authenticated``/``unauthenticated`` token into a bool.
 
-        ``True`` only when the first non-blank line is ``authenticated``;
-        anything else -- including no output -- reads as ``False``.
+        ``True`` only when the first non-blank line is ``authenticated``; anything else -- including
+          no output -- reads as ``False``.
         """
         for line in output:
             token = line.strip()
@@ -796,13 +910,30 @@ class GitSshKeyConfigured:
 
 
 class GitStatusSummary(TypedDict):
-    """
+    """``GitStatusSummary`` response fields.
+
+    Returned by [`GitStatus`][reemote.modules.git.git.GitStatus].
+
     Attributes:
-        dirty: ``True`` when any of the three path lists is non-empty.
-        staged: Paths with an index (``git add``-ed) change.
-        unstaged: Paths with a work-tree change not yet staged. A path both
-            staged and modified in the work tree appears in both lists.
-        untracked: Paths git does not track (the porcelain ``??`` rows).
+        dirty (bool): ``True`` when any of the three path lists is non-empty.
+        staged (list[str]): Paths with an index (``git add``-ed) change.
+        unstaged (list[str]): Paths with a work-tree change not yet staged. A path
+            both staged and modified in the work tree appears in both lists.
+        untracked (list[str]): Paths git does not track (the porcelain ``??``
+            rows).
+
+    Note: Implementation details
+        The working-tree state [`GitStatus`][reemote.modules.git.git.GitStatus] reports for a repository.
+
+        A TypedDict rather than a class instance, like ``AptSource``: the answer is an
+          ordinary dict, so equality against a literal dict works and ``json.dumps`` serializes
+          it directly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # The working-tree state ``GitStatus`` reports for a repository.
@@ -820,6 +951,8 @@ class GitStatusSummary(TypedDict):
 class GitStatus:
     """The working tree's staged, unstaged and untracked changes.
 
+    Pass ``repo`` to ``process`` (``ctx.facts.get(GitStatus, <repo>)``).
+
     **Commands:**
 
     ```bash
@@ -828,15 +961,28 @@ class GitStatus:
 
     **Returns:**
 
-    ```python
-    GitStatusSummary
-    ```
+    [`GitStatusSummary`][reemote.modules.git.git.GitStatusSummary]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``git status --porcelain`` prints one row per
+          changed path as two status columns (index, then work tree) plus the path, and
+          ``??`` marks an untracked file; the rows are folded into a [`GitStatusSummary`][reemote.modules.git.git.GitStatusSummary], for
+          example::
+        {"dirty": True, "staged": [], "unstaged": ["app.py"], "untracked": []}
+        A row whose index column is not a space is staged, one whose work-tree column
+          is not a space is unstaged (a path can be both), and ``??`` is untracked;
+          ``dirty`` is ``True`` when any list is non-empty. A rename row keeps its ``orig -> new``
+          path verbatim. A missing repository directory short-circuits the ``! test -d`` guard
+          to no output, which reads as a clean summary (``dirty=False``, empty lists), as does a
+          repository with no changes -- so an operation can refuse to pull over a dirty
+          tree. The repo path is ``shlex``-quoted, like every sibling fact.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote-original fact (there is no counterpart). ``git status
@@ -857,7 +1003,9 @@ class GitStatus:
 
     @classmethod
     def command(cls, repo: str) -> str:
-        """Shell printing the porcelain working-tree status, guarded on the dir."""
+        """Shell printing the porcelain working-tree status, guarded on the dir.
+
+        """
         quoted = shlex.quote(repo)
         return f"! test -d {quoted} || (cd {quoted} && git status --porcelain)"
 
@@ -865,11 +1013,10 @@ class GitStatus:
     def parse(cls, output: Iterable[str]) -> GitStatusSummary:
         """Parse ``git status --porcelain`` rows into a summary.
 
-        Each row's first two columns are the index and work-tree status and
-        its fourth column onward the path (``XY<space>PATH``): ``??`` is
-        untracked, a non-space index column is staged, a non-space work-tree
-        column is unstaged. Short or blank rows are skipped; empty output
-        reads as a clean summary.
+        Each row's first two columns are the index and work-tree status and its fourth
+          column onward the path (``XY<space>PATH``): ``??`` is untracked, a non-space index column
+          is staged, a non-space work-tree column is unstaged. Short or blank rows are
+          skipped; empty output reads as a clean summary.
         """
         staged: list[str] = []
         unstaged: list[str] = []
@@ -915,14 +1062,29 @@ class GitStatus:
 
 
 class GitSubmoduleStatus(TypedDict):
-    """
+    """``GitSubmoduleStatus`` response fields.
+
+    Returned by [`GitSubmodule`][reemote.modules.git.git.GitSubmodule].
+
     Attributes:
-        path: The submodule's path within the repository.
-        sha: The commit the submodule is checked out at.
-        state: One of ``synced``, ``uninitialized``, ``modified``,
-            ``conflicted`` or ``unknown``.
-        describe: The ``git describe`` detail git appends in parentheses, or
+        path (str): The submodule's path within the repository.
+        sha (str): The commit the submodule is checked out at.
+        state (str): One of ``synced``, ``uninitialized``, ``modified``, ``conflicted`` or ``unknown``.
+        describe (str | None): The ``git describe`` detail git appends in parentheses, or
             ``None`` when the row carries none (an uninitialized submodule).
+
+    Note: Implementation details
+        One submodule row [`GitSubmodule`][reemote.modules.git.git.GitSubmodule] reports.
+
+        A TypedDict rather than a class instance, like ``AptSource``: rows are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One submodule row ``GitSubmodule`` reports.
@@ -940,6 +1102,8 @@ class GitSubmoduleStatus(TypedDict):
 class GitSubmodule:
     """The repository's submodules and their synchronization state.
 
+    Pass ``repo`` to ``process`` (``ctx.facts.get(GitSubmodule, <repo>)``).
+
     **Commands:**
 
     ```bash
@@ -948,15 +1112,29 @@ class GitSubmodule:
 
     **Returns:**
 
-    ```python
-    list[GitSubmoduleStatus]
-    ```
+    `list[`[`GitSubmoduleStatus`][reemote.modules.git.git.GitSubmoduleStatus]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``git submodule status`` prints one row per
+          submodule as a leading state character, the recorded SHA, the path and -- for
+          an initialized submodule -- a ``git describe`` detail in parentheses; the rows fold
+          into a list of [`GitSubmoduleStatus`][reemote.modules.git.git.GitSubmoduleStatus] dicts, for example::
+        [{"path": "vendor/lib", "sha": "1a2b...", "state": "synced", "describe":
+          "heads/main"}]
+        The leading character maps through ``_SUBMODULE_STATES``: a space is ``synced`` (initialized,
+          at the recorded commit), ``-`` is ``uninitialized``, ``+`` is ``modified`` (checked out
+          elsewhere) and ``U`` is ``conflicted``; any other character reads as ``unknown``. A
+          missing repository directory short-circuits the ``! test -d`` guard to no output,
+          which reads as ``[]``, as does a repository with no submodules -- so an
+          operation can run ``submodule update`` only when a row is out of sync. The repo path is
+          ``shlex``-quoted, like every sibling fact.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote-original fact (there is no counterpart). ``git submodule
@@ -979,7 +1157,9 @@ class GitSubmodule:
 
     @classmethod
     def command(cls, repo: str) -> str:
-        """Shell printing the submodule status rows, guarded on the directory."""
+        """Shell printing the submodule status rows, guarded on the directory.
+
+        """
         quoted = shlex.quote(repo)
         return f"! test -d {quoted} || (cd {quoted} && git submodule status)"
 
@@ -987,12 +1167,10 @@ class GitSubmodule:
     def parse(cls, output: Iterable[str]) -> list[GitSubmoduleStatus]:
         """Parse ``git submodule status`` rows into the submodule list.
 
-        Each row is ``<state><sha> <path>[(<describe>)]``: the first
-        character is the state prefix, the token after it up to the first
-        space the SHA, and the remainder the path plus an optional trailing
-        parenthesized describe (split on the *last* `` (``, so a path
-        containing one is kept whole). Blank rows are skipped; empty output
-        reads as ``[]``.
+        Each row is ``<state><sha> <path>[(<describe>)]``: the first character is the state prefix, the token after it
+          up to the first space the SHA, and the remainder the path plus an optional
+          trailing parenthesized describe (split on the *last* ``(``, so a path containing
+          one is kept whole). Blank rows are skipped; empty output reads as ``[]``.
         """
         submodules: list[GitSubmoduleStatus] = []
         for line in output:
@@ -1029,9 +1207,26 @@ class GitSubmodule:
 
 
 class GitTagInfo(TypedDict):
-    """
+    """``GitTagInfo`` response fields.
+
+    Returned by [`GitTag`][reemote.modules.git.git.GitTag].
+
     Attributes:
-        name: The tag name, for example ``v1.0.0``.
+        name (str): The tag name, for example ``v1.0.0``.
+
+    Note: Implementation details
+        One tag [`GitTag`][reemote.modules.git.git.GitTag] reports. Named with the Info suffix because the bare [`GitTag`][reemote.modules.git.git.GitTag]
+          slot is the fact class (the ApkPackageInfo precedent).
+
+        A TypedDict rather than a class instance, like ``AptSource``: entries are ordinary
+          dicts, so equality against a literal dict works and ``json.dumps`` serializes them
+          directly.
+
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     # One tag ``GitTag`` reports. Named with the Info suffix because the
@@ -1045,7 +1240,9 @@ class GitTagInfo(TypedDict):
 
 
 class GitTag:
-    """The repository's tags, as ``GitTagInfo`` entries in ``git tag`` order.
+    """The repository's tags, as [`GitTagInfo`][reemote.modules.git.git.GitTagInfo] entries in ``git tag`` order.
+
+    Pass ``repo`` to ``process`` (``ctx.facts.get(GitTag, <repo>)``).
 
     **Commands:**
 
@@ -1055,15 +1252,23 @@ class GitTag:
 
     **Returns:**
 
-    ```python
-    list[GitTagInfo]
-    ```
+    `list[`[`GitTagInfo`][reemote.modules.git.git.GitTagInfo]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [`git.GitTag`][reemote.modules.git.git.GitTag]: ``git tag`` lists one tag per line, sorted by name, and each line becomes
+          one [`GitTagInfo`][reemote.modules.git.git.GitTagInfo] entry, in listing order, for example::
+        [{"name": "v1.0.0"}, {"name": "v1.0.1"}]
+        The entry list is a deliberate shape deviation from the bare name list (the
+          TypedDict-entry guideline). A missing repository directory short-circuits the
+          ``! test -d <repo> ||`` guard to no output, which reads as ``[]``. The repo path is
+          ``shlex``-quoted.
+
+        Transport uses ``run_shell`` transport.
     """
 
     # ``git.GitTag``: ``git tag`` lists one tag per line,
@@ -1081,7 +1286,9 @@ class GitTag:
 
     @classmethod
     def command(cls, repo: str) -> str:
-        """Shell listing the repo's tags, guarded on the directory."""
+        """Shell listing the repo's tags, guarded on the directory.
+
+        """
         quoted = shlex.quote(repo)
         return f"! test -d {quoted} || (cd {quoted} && git tag)"
 
@@ -1089,9 +1296,8 @@ class GitTag:
     def parse(cls, output: Iterable[str]) -> list[GitTagInfo]:
         """Parse ``git tag`` output into the tag entry list.
 
-        Every line becomes one ``{"name": line}`` entry, in listing order
-        (the output lines are returned unchanged); empty output reads
-        as ``[]``.
+        Every line becomes one ``{"name": line}`` entry, in listing order (the output lines are
+          returned unchanged); empty output reads as ``[]``.
         """
         return [{"name": line} for line in output]
 
@@ -1111,6 +1317,8 @@ class GitTag:
 class GitTrackingBranch:
     """The upstream tracking branch of the checked-out branch, or None.
 
+    Pass ``repo`` to ``process`` (``ctx.facts.get(GitTrackingBranch, <repo>)``).
+
     **Commands:**
 
     ```bash
@@ -1119,15 +1327,26 @@ class GitTrackingBranch:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str`` | None
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        [`git.GitTrackingBranch`][reemote.modules.git.git.GitTrackingBranch]: ``git status --branch --porcelain`` heads its output with ``## <branch>...<upstream>`` (plus an optional ``[ahead N, behind M]``
+          detail) and the token after the ``...`` separator is the upstream, for
+          example::
+        "origin/master"
+        A branch without an upstream (``## branch1``) carries no separator and reads as
+          ``None`` -- the fixture -- as does a missing repository directory (the ``! test -d``
+          guard short-circuits to no output). Only the first output line is searched,
+          and the ``\\\\S+`` token stops at the first space, so the trailing status detail
+          never reaches the match. The repo path is ``shlex``-quoted.
+
+        Transport uses ``run_shell`` transport. ``parse`` works by matching rows with ``_TRACKING_RE``,
+          returning ``None`` when input is empty or unmatched.
     """
 
     # ``git.GitTrackingBranch``: ``git status --branch
@@ -1147,7 +1366,9 @@ class GitTrackingBranch:
 
     @classmethod
     def command(cls, repo: str) -> str:
-        """Shell printing the porcelain branch header, guarded on the dir."""
+        """Shell printing the porcelain branch header, guarded on the dir.
+
+        """
         quoted = shlex.quote(repo)
         return f"! test -d {quoted} || (cd {quoted} && git status --branch --porcelain)"
 
@@ -1155,9 +1376,8 @@ class GitTrackingBranch:
     def parse(cls, output: Iterable[str]) -> str | None:
         """Parse the porcelain branch header into the upstream, or None.
 
-        Only the first line is searched for the ``...<upstream>`` token
-        (the ``re.search`` form); a line without the separator -- or no
-        output at all -- reads as ``None``.
+        Only the first line is searched for the ``...<upstream>`` token (the ``re.search`` form); a line
+          without the separator -- or no output at all -- reads as ``None``.
         """
         for line in output:
             match = _TRACKING_RE.search(line)
@@ -1181,20 +1401,29 @@ class GitTrackingBranch:
 
 
 class _DirectoryExists:
-    """Whether a directory exists at the path (git-local ``files.Directory``).
+    """Whether a directory exists at the path (git-local [`files.Directory`][reemote.modules.files.files.Directory]).
 
-    A private, in-namespace stand-in for ``files.Directory``: ``git.worktree``
-    must learn whether the worktree directory (and the source repository's
-    ``.git``) exist, but the zero-cross-module-import invariant forbids
-    reaching into the ``files`` namespace for its ``Directory`` fact -- the
-    ``apt.sources_file`` pattern of an in-namespace fact instead of a
-    cross-module import. Only the boolean existence matters here, not
-    ``Directory``'s full metadata dict, so this reads the *same*
-    ``directory_stats`` seam and answers ``True`` only for a real directory:
-    a path that exists but is not a directory (``False`` in the seam), or is
-    absent (no key), reads ``False``. On the real transport it runs
-    ``test -d``, whose non-zero exit on a missing or non-directory path maps
-    to ``False`` exactly like the seam.
+    A private, in-namespace stand-in for [`files.Directory`][reemote.modules.files.files.Directory]: [`git.worktree`][reemote.modules.git.git.worktree] must learn whether the
+      worktree directory (and the source repository's ``.git``) exist, but the
+      zero-cross-module-import invariant forbids reaching into the ``files`` namespace for
+      its ``Directory`` fact -- the [`apt.sources_file`][reemote.modules.apt.apt.sources_file] pattern of an in-namespace fact instead of a
+      cross-module import. Only the boolean existence matters here, not ``Directory``'s full
+      metadata dict, so this reads the *same* ``directory_stats`` seam and answers ``True`` only for
+      a real directory: a path that exists but is not a directory (``False`` in the seam),
+      or is absent (no key), reads ``False``. On the real transport it runs ``test -d``,
+      whose non-zero exit on a missing or non-directory path maps to ``False`` exactly
+      like the seam.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_DirectoryExists, <path>)``).
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     @classmethod
@@ -1214,13 +1443,18 @@ class _DirectoryExists:
 class GitWorktreeAddCommand(Command):
     """``cd <repo> && git worktree add ...``: register a new working tree.
 
-    The create mutation ``git.worktree`` yields. Mirrors the argument
-    order exactly: ``-b <new_branch>`` (or ``--detach`` when no new branch)
-    comes first, then ``--force``, then the worktree path, then the optional
-    ``commitish``. Every user-supplied operand is ``shlex``-quoted, a
-    deliberate deviation from raw string interpolation --
-    plain paths quote to themselves, so command parity holds for normal
-    values while a path carrying shell metacharacters is read literally.
+    The create mutation [`git.worktree`][reemote.modules.git.git.worktree] yields. Mirrors the argument order exactly: ``-b <new_branch>``
+      (or ``--detach`` when no new branch) comes first, then ``--force``, then the worktree path,
+      then the optional ``commitish``. Every user-supplied operand is ``shlex``-quoted, a
+      deliberate deviation from raw string interpolation -- plain paths quote to
+      themselves, so normal values render unchanged while a path carrying shell
+      metacharacters is read literally.
+
+    Yielded by [`worktree`][reemote.modules.git.git.worktree] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``repo``, ``worktree``, ``new_branch``, ``detached``, ``force``, ``commitish``.
     """
 
     repo: str
@@ -1248,10 +1482,13 @@ class GitWorktreeAddCommand(Command):
 class GitWorktreeRemoveCommand(Command):
     """``cd <worktree> && git worktree remove .``: unregister a working tree.
 
-    The removal mutation ``git.worktree`` yields for ``present=False``.
-    The baseline changes into the worktree (``cd``) and removes ``.`` (itself), so
-    the command needs no separate repo argument; ``force`` appends ``--force``
-    to drop an unclean tree.
+    The removal mutation [`git.worktree`][reemote.modules.git.git.worktree] yields for ``present=False``.
+
+    Yielded by [`worktree`][reemote.modules.git.git.worktree] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``worktree``, ``force``.
     """
 
     worktree: str
@@ -1276,14 +1513,16 @@ class GitWorktreeRemoveCommand(Command):
 class GitPullCommand(Command):
     """``cd <worktree> && git pull``: update an existing working tree.
 
-    The pull mutation ``git.worktree`` yields for an existing tree linked to
-    a tracking branch (or given an explicit ``from_remote_branch``).
-    ``rebase`` inserts ``--rebase``; ``from_remote_branch`` -- a
-    ``(remote, branch)`` tuple -- appends the two operands, exactly as
-    the baseline does. A pull driven by the tree's own tracking branch renders a
-    bare ``git pull`` (the remote/branch are *not* appended), matching
-    the baseline, which only names them for the explicit ``from_remote_branch``
-    form.
+    The pull mutation [`git.worktree`][reemote.modules.git.git.worktree] yields for an existing tree linked to a tracking branch
+      (or given an explicit ``from_remote_branch``). ``rebase`` inserts ``--rebase``; ``from_remote_branch`` -- a ``(remote, branch)``
+      tuple. A pull driven by the tree's own tracking branch renders a bare ``git pull`` (the
+      remote/branch are *not* appended).
+
+    Yielded by [`worktree`][reemote.modules.git.git.worktree] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``worktree``, ``rebase``, ``from_remote_branch``.
     """
 
     worktree: str
@@ -1320,40 +1559,42 @@ async def worktree(
     Args:
         ctx (OpContext): Execution context for the operation.
         worktree (str): The working-tree directory to manage.
-        repo (str | None, optional): The main repository directory the
-            worktree is added from (required when creating; unused when
-            removing). Defaults to None.
-        detached (bool, optional): Create the working tree with a detached
-            ``HEAD``. Defaults to False.
-        new_branch (str | None, optional): A local branch created together
-            with the worktree. Defaults to None.
-        commitish (str | None, optional): The commit/branch/tag the worktree
-            is created from. Defaults to None.
-        pull (bool, optional): Pull changes for an existing worktree linked
-            to a remote branch. Defaults to True.
-        rebase (bool, optional): When pulling, use ``--rebase``. Defaults to
-            False.
-        from_remote_branch (tuple[str, str] | None, optional): A
-            ``(remote, branch)`` 2-tuple naming the remote branch to pull
-            from. Defaults to None.
-        present (bool, optional): Whether the working tree should exist.
-            Defaults to True.
-        assume_repo_exists (bool, optional): Skip the ``repo/.git`` validity
-            check. Defaults to False.
-        force (bool, optional): Pass ``--force`` when adding or removing the
-            worktree. Defaults to False.
+        repo (str | None, optional): The main repository directory the worktree is
+            added from (required when creating; unused when removing). Defaults to None.
+        detached (bool, optional): Create the working tree with a detached ``HEAD``.
+            Defaults to False.
+        new_branch (str | None, optional): A local branch created together with the
+            worktree. Defaults to None.
+        commitish (str | None, optional): The commit/branch/tag the worktree is
+            created from. Defaults to None.
+        pull (bool, optional): Pull changes for an existing worktree linked to a
+            remote branch. Defaults to True.
+        rebase (bool, optional): When pulling, use ``--rebase``. Defaults to False.
+        from_remote_branch (tuple[str, str] | None, optional): A ``(remote, branch)`` 2-tuple
+            naming the remote branch to pull from. Defaults to None.
+        present (bool, optional): Whether the working tree should exist. Defaults to
+            True.
+        assume_repo_exists (bool, optional): Skip the ``repo/.git`` validity check.
+            Defaults to False.
+        force (bool, optional): Pass ``--force`` when adding or removing the worktree.
+            Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated worktree add/remove and pull commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated worktree add/remove and pull commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, ValueError
-    ```
+    Descriptor types yielded on changes: ``GitWorktreeAddCommand``, ``GitWorktreeRemoveCommand``, ``GitPullCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, git
 
@@ -1406,6 +1647,14 @@ async def worktree(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_DirectoryExists``, [`GitTrackingBranch`][reemote.modules.git.git.GitTrackingBranch], [`GitLocalCommit`][reemote.modules.git.git.GitLocalCommit], [`GitRemoteBranchCommit`][reemote.modules.git.git.GitRemoteBranchCommit].
+        Descriptors are constructed in code order (``GitWorktreeAddCommand`` then ``GitWorktreeRemoveCommand`` then ``GitPullCommand``)
+          and their ``shell()``/``transfer()`` methods render command lines when the driver
+          materializes the plan, so value validation inside ``shell()`` fires at render
+          time. Requests elevate command execution with ``sudo``/``su``/``doas`` while
+          transfers stay unprivileged.
     """
 
     # ``git.worktree``. The operation branches on the
@@ -1530,17 +1779,18 @@ async def worktree(
 class GitConfigCommand(Command):
     """``git config [--add] <key> <value>``: set or add a config item.
 
-    The mutation ``git.config`` yields. Mirrors the argument shape:
-    the scope selector comes first -- ``git config --global`` (or
-    ``--system``) for a repo-less login-user config, or
-    ``cd <repo> && git config --local`` for a repository -- then ``--add``
-    for a multi-valued key, then the key and the value. Every user-supplied
-    operand is ``shlex``-quoted, a deliberate deviation from the baseline, which
-    quotes the key alone but wraps the value in a *literal*
-    ``"<value>"`` double-quoted string. reemote quotes both through
-    ``shlex``, so a value carrying shell metacharacters is read literally
-    rather than double-quote-expanded; plain values quote to themselves, so
-    command parity holds for ordinary keys and values.
+    The mutation [`git.config`][reemote.modules.git.git.config] yields. Mirrors the argument shape: the scope selector comes
+      first -- ``git config --global`` (or ``--system``) for a repo-less login-user config, or ``cd <repo> && git config --local`` for a
+      repository -- then ``--add`` for a multi-valued key, then the key and the value.
+      reemote quotes both through ``shlex``, so a value carrying shell metacharacters is
+      read literally rather than double-quote-expanded; plain values quote to
+      themselves, so ordinary keys and values render unchanged.
+
+    Yielded by [`config`][reemote.modules.git.git.config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``key``, ``value``, ``multi_value``, ``repo``, ``system``.
     """
 
     key: str
@@ -1583,25 +1833,27 @@ async def config(
         ctx (OpContext): Execution context for the operation.
         key (str): The config key to ensure.
         value (str): The value this key should have.
-        multi_value (bool, optional): Add the value (``--add``) rather than
-            set it, for keys that carry several values. Defaults to False.
-        repo (str | None, optional): Edit this repository's ``--local``
-            config; defaults to the login user's ``--global`` config when
-            unset. Defaults to None.
-        system (bool, optional): With no ``repo``, work at ``--system`` level
-            instead of ``--global``. Defaults to False.
+        multi_value (bool, optional): Add the value (``--add``) rather than set it,
+            for keys that carry several values. Defaults to False.
+        repo (str | None, optional): Edit this repository's ``--local`` config; defaults
+            to the login user's ``--global`` config when unset. Defaults to None.
+        system (bool, optional): With no ``repo``, work at ``--system`` level instead of
+            ``--global``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The config-set command, when the value differs.
+    **Commands yielded:**
 
-    **Raises:**
+    The config-set command, when the value differs.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``GitConfigCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, git
 
@@ -1645,6 +1897,13 @@ async def config(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`GitConfig`][reemote.modules.git.git.GitConfig], ``_DirectoryExists``.
+        Descriptors are constructed in code order (``GitConfigCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``git.config``. Idempotence follows the baseline: a
@@ -1716,20 +1975,16 @@ async def config(
 class GitCloneCommand(Command):
     """``git clone <src> [--depth N] [--branch B] <dest>``: clone a fresh repo.
 
-    The create mutation ``git.repo`` yields when ``dest`` is not yet a
-    repository. The baseline clones *inside* an already-created ``dest`` (its
-    ``files.directory`` step makes the directory first, then it runs
-    ``cd dest && git clone <src> ... .``); reemote deliberately drops that
-    ensure-directory step -- there is no ``files.directory`` operation to
-    reach and namespaces never reuse each other's operations -- so this
-    descriptor names ``dest`` itself instead of ``.``: ``git clone`` creates
-    the target path when it does not already exist, which is exactly what
-    the ``mkdir`` step was working around. Mirrors the argument
-    order (``--depth`` before ``--branch`` before the destination). Every
-    user-supplied operand is ``shlex``-quoted, a deliberate deviation from
-    raw string interpolation -- plain URLs and paths quote
-    to themselves, so command parity holds for normal values while one
-    carrying shell metacharacters is read literally.
+    The create mutation [`git.repo`][reemote.modules.git.git.repo] yields when ``dest`` is not yet a repository. Mirrors
+      the argument order (``--depth`` before ``--branch`` before the destination). Every
+      user-supplied operand is ``shlex``-quoted, a deliberate deviation from raw string
+      interpolation -- plain URLs and paths quote to themselves, so normal values render unchanged while one carrying shell metacharacters is read literally.
+
+    Yielded by [`repo`][reemote.modules.git.git.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``src``, ``dest``, ``branch``, ``depth``.
     """
 
     src: str
@@ -1751,14 +2006,17 @@ class GitCloneCommand(Command):
 class GitRemoteSetUrlCommand(Command):
     """``cd <dest> && git remote set-url origin <url>``: re-point a clone.
 
-    The reconciliation mutation ``git.repo`` yields when an existing
-    repository's ``origin`` fetch URL -- read through ``GitConfig``'s
-    ``remote.origin.url`` key, the GH #1763 check -- is present but
-    differs from the requested ``src``, so a later fetch/checkout/pull
-    operates against the new source instead of silently continuing to track
-    the old one. Only the ``origin`` remote is ever re-pointed, matching
-    the baseline, and the URL is ``shlex``-quoted, a deliberate deviation from
-    raw string interpolation.
+    The reconciliation mutation [`git.repo`][reemote.modules.git.git.repo] yields when an existing repository's ``origin``
+      fetch URL -- read through [`GitConfig`][reemote.modules.git.git.GitConfig]'s ``remote.origin.url`` key, the GH #1763 check -- is present
+      but differs from the requested ``src``, so a later fetch/checkout/pull operates
+      against the new source instead of silently continuing to track the old one. Only
+      the ``origin`` remote is ever re-pointed.
+
+    Yielded by [`repo`][reemote.modules.git.git.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``, ``url``.
     """
 
     dest: str
@@ -1783,11 +2041,16 @@ class GitRemoteSetUrlCommand(Command):
 class GitFetchCommand(Command):
     """``cd <dest> && git fetch [--depth N] [--tags] [--force]``: fetch refs.
 
-    The fetch mutation ``git.repo`` yields before a branch checkout, so the
-    target branch or tag is present locally before ``GitCheckoutCommand``
-    tries to check it out. Mirrors the argument order (``--depth``
-    first, then ``--tags`` when ``fetch_tags`` is set, then ``--force`` when
-    ``force`` is set).
+    The fetch mutation [`git.repo`][reemote.modules.git.git.repo] yields before a branch checkout, so the target branch
+      or tag is present locally before ``GitCheckoutCommand`` tries to check it out. Mirrors the
+      argument order (``--depth`` first, then ``--tags`` when ``fetch_tags`` is set, then ``--force`` when
+      ``force`` is set).
+
+    Yielded by [`repo`][reemote.modules.git.git.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``, ``depth``, ``tags``, ``force``.
     """
 
     dest: str
@@ -1810,13 +2073,17 @@ class GitFetchCommand(Command):
 class GitCheckoutCommand(Command):
     """``cd <dest> && git checkout <branch> [--force]``: switch the HEAD.
 
-    The checkout mutation ``git.repo`` yields, either after a
-    ``GitFetchCommand`` when the requested ``branch`` differs from the
-    repository's current one, or on its own when ``branch`` names a tag
-    (the ``is_tag`` path, which checks the tag out detached).
-    ``force`` appends ``--force``, mirroring the ``force`` flag list.
-    The branch is ``shlex``-quoted, a deliberate deviation from
-    raw string interpolation.
+    The checkout mutation [`git.repo`][reemote.modules.git.git.repo] yields, either after a ``GitFetchCommand`` when the requested
+      ``branch`` differs from the repository's current one, or on its own when ``branch``
+      names a tag (the ``is_tag`` path, which checks the tag out detached). ``force`` appends
+      ``--force``, mirroring the ``force`` flag list. The branch is ``shlex``-quoted, a
+      deliberate deviation from raw string interpolation.
+
+    Yielded by [`repo`][reemote.modules.git.git.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``, ``branch``, ``force``.
     """
 
     dest: str
@@ -1841,19 +2108,22 @@ class GitCheckoutCommand(Command):
 class GitRepoPullCommand(Command):
     """``cd <dest> && git pull [--depth N] [--rebase] [--force]``: update a clone.
 
-    The pull mutation ``git.repo`` yields for an existing repository whose
-    local branch tip does not already match the remote tip (the
-    ``skip_pull`` short-circuit). Mirrors the argument order
-    (``--depth`` first, then ``--rebase``, then ``--force``). Unlike the
-    ``GitPullCommand`` ``git.worktree`` yields, a repository pull never names
-    a remote or branch: git resolves the checked-out branch's own upstream,
-    exactly as ``git.repo`` does.
+    The pull mutation [`git.repo`][reemote.modules.git.git.repo] yields for an existing repository whose local branch tip
+      does not already match the remote tip (the ``skip_pull`` short-circuit). Mirrors the
+      argument order (``--depth`` first, then ``--rebase``, then ``--force``). Unlike the ``GitPullCommand``
+      [`git.worktree`][reemote.modules.git.git.worktree] yields, a repository pull never names a remote or branch: git resolves the
+      checked-out branch's own upstream, exactly as [`git.repo`][reemote.modules.git.git.repo] does.
 
-    The ``branch`` field is *not* rendered into the shell. It carries the
-    effective branch the operation compared (``branch or current_branch``)
-    so the ``SimulatedHost`` seam knows which ``git_local_commits`` row to
-    fast-forward to the ``git_remote_commits`` tip, letting a repeat
-    ``git.repo`` read local == remote and short-circuit as a no-op.
+    The ``branch`` field is *not* rendered into the shell. It carries the effective
+      branch the operation compared (``branch or current_branch``) so the ``SimulatedHost`` seam knows which ``git_local_commits``
+      row to fast-forward to the ``git_remote_commits`` tip, letting a repeat [`git.repo`][reemote.modules.git.git.repo] read local ==
+      remote and short-circuit as a no-op.
+
+    Yielded by [`repo`][reemote.modules.git.git.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``, ``branch``, ``depth``, ``rebase``, ``force``.
     """
 
     dest: str
@@ -1877,13 +2147,17 @@ class GitRepoPullCommand(Command):
 class GitSubmoduleUpdateCommand(Command):
     """``cd <dest> && git submodule update --init [--recursive]``: sync submodules.
 
-    The submodule mutation ``git.repo`` yields whenever ``update_submodules``
-    is set, independent of whether a clone/fetch/checkout/pull also ran --
-    exactly as the baseline appends it after every other command. ``recursive``
-    appends ``--recursive``, mirroring ``recursive_submodules``. The command
-    is stateless from the simulation's point of view (no git fact here reads
-    submodule state), so ``recursive_submodules`` only ever matters when
-    ``update_submodules`` is also set, just as in the baseline.
+    The submodule mutation [`git.repo`][reemote.modules.git.git.repo] yields whenever ``update_submodules`` is set, independent of
+      whether a clone/fetch/checkout/pull also ran. ``recursive`` appends ``--recursive``, mirroring
+      ``recursive_submodules``. The command is stateless from the simulation's point of view (no git fact
+      here reads submodule state), so ``recursive_submodules`` only ever matters when ``update_submodules`` is also
+      set, just.
+
+    Yielded by [`repo`][reemote.modules.git.git.repo] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``dest``, ``recursive``.
     """
 
     dest: str
@@ -1925,45 +2199,47 @@ async def repo(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (str): The git source URL to clone from or keep ``origin``
-            pointed at.
+        src (str): The git source URL to clone from or keep ``origin`` pointed at.
         dest (str): The directory to clone into / update.
-        branch (str | None, optional): The branch or tag to check out.
-            Defaults to None.
-        pull (bool, optional): Pull changes for an existing repository.
-            Defaults to True.
-        rebase (bool, optional): When pulling, use ``--rebase``. Defaults to
+        branch (str | None, optional): The branch or tag to check out. Defaults to
+            None.
+        pull (bool, optional): Pull changes for an existing repository. Defaults to
+            True.
+        rebase (bool, optional): When pulling, use ``--rebase``. Defaults to False.
+        update_submodules (bool, optional): Run ``git submodule update --init`` afterwards. Defaults to
             False.
-        update_submodules (bool, optional): Run ``git submodule update
-            --init`` afterwards. Defaults to False.
-        recursive_submodules (bool, optional): Add ``--recursive`` to that
-            submodule update. Defaults to False.
-        depth (int | None, optional): Truncate clone, fetch and pull history
-            to N commits (``--depth N`` on each). Defaults to None.
-        fetch_tags (bool, optional): Fetch all tags (``--tags``) before a
-            branch checkout. Defaults to False.
-        force (bool, optional): Pass ``--force`` to fetch, checkout and pull.
+        recursive_submodules (bool, optional): Add ``--recursive`` to that submodule update.
             Defaults to False.
-        clone (bool, optional): Clone when ``dest`` is not a repository. When
-            False, a missing repository raises ``OperationError`` instead.
-            Defaults to True.
-        update (bool, optional): Reconcile ``origin``, fetch and pull. When
-            False, existing repositories are only checked out locally; the
-            requested branch or tag must already be available. An explicitly
-            requested submodule update still runs. Defaults to True.
+        depth (int | None, optional): Truncate clone, fetch and pull history to N
+            commits (``--depth N`` on each). Defaults to None.
+        fetch_tags (bool, optional): Fetch all tags (``--tags``) before a branch
+            checkout. Defaults to False.
+        force (bool, optional): Pass ``--force`` to fetch, checkout and pull. Defaults
+            to False.
+        clone (bool, optional): Clone when ``dest`` is not a repository. When False,
+            a missing repository raises ``OperationError`` instead. Defaults to True.
+        update (bool, optional): Reconcile ``origin``, fetch and pull. When False,
+            existing repositories are only checked out locally; the requested branch or
+            tag must already be available. An explicitly requested submodule update
+            still runs. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated clone, remote-update, fetch, checkout, pull and
-            submodule-update commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated clone, remote-update, fetch, checkout, pull and submodule-update
+      commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError
-    ```
+    Descriptor types yielded on changes: ``GitCloneCommand``, ``GitSubmoduleUpdateCommand``, ``GitCheckoutCommand``, ``GitRemoteSetUrlCommand``, ``GitFetchCommand``,
+      ``GitRepoPullCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import op, git
 
@@ -2030,6 +2306,15 @@ async def repo(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_DirectoryExists``, [`GitBranch`][reemote.modules.git.git.GitBranch], [`GitTag`][reemote.modules.git.git.GitTag], [`GitConfig`][reemote.modules.git.git.GitConfig],
+          [`GitLocalCommit`][reemote.modules.git.git.GitLocalCommit], [`GitRemoteBranchCommit`][reemote.modules.git.git.GitRemoteBranchCommit].
+        Descriptors are constructed in code order (``GitCloneCommand`` then ``GitSubmoduleUpdateCommand`` then ``GitCheckoutCommand``
+          then ``GitRemoteSetUrlCommand`` then ``GitFetchCommand`` then ``GitRepoPullCommand``) and their ``shell()``/``transfer()`` methods
+          render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # ``git.repo``. The operation branches on whether

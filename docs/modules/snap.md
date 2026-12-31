@@ -11,12 +11,12 @@ compose package-manager and [`systemd`](systemd.md) operations for those tasks.
       show_root_heading: false
       members:
         - SnapOptions
-        - SnapOptionsSetCommand
         - SnapPackage
         - SnapPackageInfo
         - SnapPackages
         - options
         - package
+
 
 
 

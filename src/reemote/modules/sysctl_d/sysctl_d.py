@@ -25,7 +25,11 @@ from ...trace import load_fact
 
 
 def _parse_conf(text: str) -> dict[str, str]:
-    """Parse assignments, keeping stripped strings and the last duplicate."""
+    """Parse assignments, keeping stripped strings and the last duplicate.
+
+    Args:
+        text (str): The ``text`` parameter.
+    """
     settings: dict[str, str] = {}
     for raw_line in text.splitlines():
         # Inline comments are part of sysctl values on Linux; only whole-line
@@ -41,14 +45,24 @@ def _parse_conf(text: str) -> dict[str, str]:
 
 
 def _format_conf(settings: dict[str, str]) -> str:
-    """Render deterministic whole-file content with a final newline."""
+    """Render deterministic whole-file content with a final newline.
+
+    Args:
+        settings (dict[str, str]): The ``settings`` parameter.
+    """
     lines = ["# Managed by reemote"]
     lines.extend(f"{key} = {settings[key]}" for key in sorted(settings))
     return "\n".join(lines) + "\n"
 
 
 def _edit_conf(content: str | None, key: str, value: str | None) -> str | None:
-    """Replace the first active key, drop duplicates, or remove the key."""
+    """Replace the first active key, drop duplicates, or remove the key.
+
+    Args:
+        content (str | None): The ``content`` parameter.
+        key (str): The ``key`` parameter.
+        value (str | None): The ``value`` parameter.
+    """
     if content is None and value is None:
         return None
     pattern = re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*=")
@@ -72,29 +86,56 @@ def _edit_conf(content: str | None, key: str, value: str | None) -> str | None:
 
 
 def _validate_key(key: str) -> None:
-    """Reject newlines and separators that could inject extra assignments."""
+    """Reject newlines and separators that could inject extra assignments.
+
+    Args:
+        key (str): The ``key`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if not key or key != key.strip() or any(c.isspace() or c == "=" for c in key):
         raise ValueError("sysctl key must be non-empty and contain no whitespace or '='")
 
 
 def _validate_value(value: str | int) -> None:
+    """Run the ``sysctl_d._validate_value`` helper.
+
+    Args:
+        value (str | int): The ``value`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if "\r" in str(value) or "\n" in str(value):
         raise ValueError("sysctl value must be a single line")
 
 
 def _string_value(value: Any) -> str:
+    """Run the ``sysctl_d._string_value`` helper.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     return " ".join(str(item) for item in value) if isinstance(value, list) else str(value)
 
 
 class _UnreadableDropIn:
-    """Sentinel for a drop-in the current privilege tier cannot read."""
+    """Sentinel for a drop-in the current privilege tier cannot read.
+
+    """
 
 
 _UNREADABLE = _UnreadableDropIn()
 
 
 async def _path_hidden_from_login(host: Host, path: str) -> bool:
-    """Whether an absent file may be hidden by a non-traversable parent."""
+    """Whether an absent file may be hidden by a non-traversable parent.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        path (str): The ``path`` parameter.
+    """
     visible = getattr(host, "login_path_visible", None)
     if visible is not None:
         return not visible(path)
@@ -121,7 +162,13 @@ async def _path_hidden_from_login(host: Host, path: str) -> bool:
 async def _read_drop_in(
     host: Host, path: str, *, privileged: bool
 ) -> str | None | _UnreadableDropIn:
-    """Read one tier, preserving absent, empty and unreadable as distinct."""
+    """Read one tier, preserving absent, empty and unreadable as distinct.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        path (str): The ``path`` parameter.
+        privileged (bool): The ``privileged`` parameter.
+    """
     remote_files = getattr(host, "remote_files", None)
     if remote_files is not None:
         if not privileged:
@@ -158,6 +205,8 @@ async def _read_drop_in(
 class SysctlDropInFiles:
     """The sorted ``*.conf`` drop-in paths in one sysctl.d directory.
 
+    Pass ``path`` to ``process`` (``ctx.facts.get(SysctlDropInFiles, <path>)``).
+
     **Commands:**
 
     ```bash
@@ -166,18 +215,20 @@ class SysctlDropInFiles:
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The unmatched glob fails ``test -f`` and contributes no row; only regular files
+          (including symlinks to regular files) directly inside the directory are
+          listed. Shell glob order is lexical under LC_ALL=C. The simulation projects
+          the shared remote_files store and sorts explicitly.
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl_d/sysctl_d_drop_in_files.py``.
+        Transport uses ``run_shell`` transport. ``parse`` works by sorting results.
     """
 
     # A reemote original implementing the proposed ``SysctlDropInFiles`` fact.
@@ -218,6 +269,8 @@ class SysctlDropInFiles:
 class SysctlDropInConfig:
     """One drop-in's parsed ``key -> value`` settings, or ``{}`` when absent.
 
+    Pass ``file_path`` to ``process`` (``ctx.facts.get(SysctlDropInConfig, <file_path>)``).
+
     **Commands:**
 
     ```bash
@@ -226,18 +279,19 @@ class SysctlDropInConfig:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PermissionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Whole-line comments and blank rows are ignored; values retain inline '#' and
+          ';' characters because sysctl treats them as value text. The final assignment
+          wins. A missing file reads as {}. The two-tier raw read retries
+          unreadable files elevated and raises PermissionError when neither tier can
+          read them, rather than treating failure as empty content.
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl_d/sysctl_d_drop_in_config.py``.
+        Transport uses fact composition over sibling reads.
     """
 
     # A reemote original implementing the proposed ``SysctlDropInConfig`` fact.
@@ -272,18 +326,19 @@ class SysctlEffective:
 
     **Returns:**
 
-    ```python
-    dict[str, str]
-    ```
+    `dict[str, ```str```]`
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Unlike sysctl.Sysctl, values remain strings: this fact is the textual
+          counterpart of SysctlDropInConfig, making config/runtime comparisons direct.
+          Rows without '=' are ignored; stderr and unknown-key failures are swallowed by
+          the guard. The shared sysctls simulation seam is projected to strings (lists
+          join with spaces).
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl_d/sysctl_d_effective.py``.
+        Transport uses ``run_shell`` transport.
     """
 
     # A reemote original implementing the proposed ``SysctlEffective`` fact.
@@ -321,7 +376,18 @@ class SysctlEffective:
 
 
 class _SysctlDropInContent:
-    """Private raw-content read backing the key-preserving setting edit."""
+    """Private raw-content read backing the key-preserving setting edit.
+
+    Pass ``path`` to ``process`` (``ctx.facts.get(_SysctlDropInContent, <path>)``).
+
+    **Returns:**
+
+    ``str`` | None
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PermissionError: When PermissionError conditions are encountered.
+    """
 
     MARKER = "#reemote-sysctl-d-content"
     UNREADABLE = "#reemote-sysctl-d-unreadable"
@@ -351,15 +417,21 @@ class _SysctlDropInContent:
 class _BusyboxSysctl:
     """Whether ``sysctl`` is the BusyBox applet rather than procps (system reload).
 
-    One shell line answers the question the whole-system reload actually needs --
-    does the ``sysctl`` on ``PATH`` resolve to the busybox binary -- by resolving
-    both names to their final targets and comparing them: on Alpine ``/sbin/sysctl``
-    is a symlink into the busybox binary, while Ubuntu and Enterprise Linux ship
-    the procps (or procps-ng) ``/usr/sbin/sysctl`` even where a ``busybox`` binary
-    is installed for other applets, so comparing paths rather than looking for
-    ``busybox`` is what keeps an Ubuntu host from being read as BusyBox. The
-    applet rejects ``--system`` with ``unrecognized option``, which is the only
-    reason the reload has two renderings at all.
+    One shell line answers the question the whole-system reload actually needs -- does
+      the ``sysctl`` on ``PATH`` resolve to the busybox binary -- by resolving both names to
+      their final targets and comparing them: on Alpine ``/sbin/sysctl`` is a symlink into the
+      busybox binary, while Ubuntu and Enterprise Linux ship the procps (or procps-ng)
+      ``/usr/sbin/sysctl`` even where a ``busybox`` binary is installed for other applets, so comparing
+      paths rather than looking for ``busybox`` is what keeps an Ubuntu host from being read
+      as BusyBox. The applet rejects ``--system`` with ``unrecognized option``, which is the only reason the
+      reload has two renderings at all.
+
+    **Returns:**
+
+    ``bool``
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
     """
 
     # The probe extends ``PATH`` with the sbin directories before looking the
@@ -382,9 +454,9 @@ class _BusyboxSysctl:
     def parse(cls, output: Iterable[str]) -> bool:
         """Parse the probe output into the applet answer.
 
-        A ``busybox`` line means ``sysctl`` landed on the busybox binary; any
-        other output -- empty above all, which is what a host without either
-        name prints -- is a procps layout, so the reload keeps ``--system``.
+        A ``busybox`` line means ``sysctl`` landed on the busybox binary; any other output --
+          empty above all, which is what a host without either name prints -- is a procps
+          layout, so the reload keeps ``--system``.
         """
         for line in output:
             if line.strip() == "busybox":
@@ -404,13 +476,23 @@ class _BusyboxSysctl:
 
 
 def _spool_path(dest: str) -> str:
+    """Run the ``sysctl_d._spool_path`` helper.
+
+    Args:
+        dest (str): The ``dest`` parameter.
+    """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-sysctl-d-{digest}/sysctl.conf"
 
 
 @dataclass(frozen=True)
 class SysctlDFileUploadCommand(TransferCommand):
-    """Spool whole-file content to a deterministic path under ``/tmp``."""
+    """Spool whole-file content to a deterministic path under ``/tmp``.
+
+    Yielded by ``_write`` when a change is planned.
+
+    Dataclass fields: ``content``, ``dest``.
+    """
 
     content: str
     dest: str
@@ -426,7 +508,14 @@ class SysctlDFileUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class SysctlDFileInstallCommand(Command):
-    """Install spooled content, set its mode and remove the spool directory."""
+    """Install spooled content, set its mode and remove the spool directory.
+
+    Yielded by ``_write`` when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``spool``, ``dest``, ``mode``, ``dir_path``.
+    """
 
     spool: str
     dest: str
@@ -449,7 +538,14 @@ class SysctlDFileInstallCommand(Command):
 
 @dataclass(frozen=True)
 class SysctlDFileRemoveCommand(Command):
-    """Remove one managed drop-in file."""
+    """Remove one managed drop-in file.
+
+    Yielded by [`file`][reemote.modules.sysctl_d.sysctl_d.file] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``.
+    """
 
     path: str
 
@@ -490,10 +586,16 @@ _BUSYBOX_SYSTEM_RELOAD = (
 class SysctlDReloadCommand(Command):
     """Apply one drop-in or the complete sysctl.d configuration.
 
-    A scoped reload is the same command on every family; the whole-system form
-    depends on which ``sysctl`` the host has. ``busybox=False`` (procps) runs
-    ``sysctl --system``; ``busybox=True`` walks the identical precedence with the
-    applet's ``sysctl -p``, which is the only option it understands.
+    A scoped reload is the same command on every family; the whole-system form depends
+      on which ``sysctl`` the host has. ``busybox=False`` (procps) runs ``sysctl --system``; ``busybox=True`` walks the
+      identical precedence with the applet's ``sysctl -p``, which is the only option it
+      understands.
+
+    Yielded by [`file`][reemote.modules.sysctl_d.sysctl_d.file] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``path``, ``busybox``.
     """
 
     path: str | None = None
@@ -510,9 +612,13 @@ class SysctlDReloadCommand(Command):
 async def _system_reload(ctx: OpContext, busybox: bool | None) -> SysctlDReloadCommand:
     """Build this host's whole-system reload descriptor.
 
-    An explicit ``busybox`` argument from the caller always wins; ``None`` probes
-    once through ``_BusyboxSysctl``. Operations reach this only on a branch that
-    actually reloads the system, so a converged host never pays for the probe.
+    An explicit ``busybox`` argument from the caller always wins; ``None`` probes once
+      through ``_BusyboxSysctl``. Operations reach this only on a branch that actually reloads the
+      system, so a converged host never pays for the probe.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        busybox (bool | None): The ``busybox`` parameter.
     """
     if busybox is None:
         busybox = await ctx.facts.get(_BusyboxSysctl)
@@ -520,7 +626,19 @@ async def _system_reload(ctx: OpContext, busybox: bool | None) -> SysctlDReloadC
 
 
 async def _write(ctx: OpContext, path: str, content: str, mode: str, dir_path: str):
-    """Yield the shared spool/install pair for a whole-file replacement."""
+    """Yield the shared spool/install pair for a whole-file replacement.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        path (str): The ``path`` parameter.
+        content (str): The ``content`` parameter.
+        mode (str): The ``mode`` parameter.
+        dir_path (str): The ``dir_path`` parameter.
+
+    **Commands yielded:**
+
+    Descriptor types yielded on changes: ``SysctlDFileUploadCommand``, ``SysctlDFileInstallCommand``.
+    """
     spool = _spool_path(path)
     yield SysctlDFileUploadCommand(content=content, dest=spool)
     yield SysctlDFileInstallCommand(spool=spool, dest=path, mode=mode, dir_path=dir_path)
@@ -542,33 +660,47 @@ async def file(
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): Absolute path of the drop-in file.
-        settings (tuple[tuple[str, str | int], ...]): Key/value assignments;
-            a tuple is required because operation arguments must be hashable.
-            Defaults to ().
+        settings (tuple[tuple[str, str | int], ...], optional): Key/value
+            assignments; a tuple is required because operation arguments must be
+            hashable. Defaults to ().
         present (bool, optional): Whether the file should exist. Defaults to True.
-        apply (bool, optional): Apply changed configuration: ``sysctl -p`` for
-            writes, or the whole-system reload for removals. Defaults to True.
-        mode (str, optional): Permission mode used when writing the file.
-            Defaults to "0644".
-        dir_path (str): Drop-in directory to create when installing.
-            Defaults to "/etc/sysctl.d".
+        apply (bool, optional): Apply changed configuration: ``sysctl -p`` for writes, or
+            the whole-system reload for removals. Defaults to True.
+        mode (str, optional): Permission mode used when writing the file. Defaults
+            to '0644'.
+        dir_path (str, optional): Drop-in directory to create when installing.
+            Defaults to '/etc/sysctl.d'.
         busybox (bool | None, optional): Force the BusyBox rendering of the
-            whole-system reload that follows a removal; ``None`` (the default)
-            probes once whether ``sysctl`` is the BusyBox applet. Writes ignore
-            it, since they reload only the managed file. Defaults to None.
+            whole-system reload that follows a removal; ``None`` (the default) probes
+            once whether ``sysctl`` is the BusyBox applet. Writes ignore it, since they
+            reload only the managed file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated spool, install, removal and reload commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PermissionError, PrivilegeError, ValueError
+    ```bash
+    sysctl -p
+    sysctl --system
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl_d/sysctl_d_file.py``.
+    Generated spool, install, removal and reload commands.
+
+    Descriptor types yielded on changes: ``SysctlDFileRemoveCommand``, ``SysctlDReloadCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SysctlDropInConfig`][reemote.modules.sysctl_d.sysctl_d.SysctlDropInConfig], [`SysctlDropInFiles`][reemote.modules.sysctl_d.sysctl_d.SysctlDropInFiles].
+        Early-return gates skip yielding when ``not present`` or ``current == desired and await ctx.facts.get(SysctlDropInFiles, str(PurePosixPath(path).parent))`` or ``not existing`` holds,
+          leaving ``ctx.changed`` unset for that branch.
+        Descriptors are constructed in code order (``SysctlDFileRemoveCommand`` then ``SysctlDReloadCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Proposed ``sysctl_d.file`` adapted to reemote: settings are tuple-of-pairs
@@ -625,24 +757,36 @@ async def setting(
         ctx (OpContext): Execution context for the operation.
         file (str): Path of the drop-in file to edit.
         key (str): Kernel parameter name.
-        value (str | int): Desired assignment value. Defaults to "".
-        present (bool, optional): Whether the assignment should exist.
-            Defaults to True.
-        apply (bool, optional): Apply the file after a changed edit.
-            Defaults to True.
+        value (str | int, optional): Desired assignment value. Defaults to ''.
+        present (bool, optional): Whether the assignment should exist. Defaults to
+            True.
+        apply (bool, optional): Apply the file after a changed edit. Defaults to
+            True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated spool, install and reload commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PermissionError, PrivilegeError, ValueError
+    ```bash
+    sysctl --system
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl_d/sysctl_d_setting.py``.
+    Generated spool, install and reload commands.
+
+    Descriptor types yielded on changes: ``SysctlDReloadCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from ``_SysctlDropInContent``.
+        Early-return gates skip yielding when ``desired == current`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``SysctlDReloadCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Proposed ``sysctl_d.setting``: preserve unrelated lines and comments,
@@ -680,27 +824,34 @@ async def reload(
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        file (str | None, optional): Drop-in to apply; ``None`` applies all
-            standard configuration, through ``sysctl --system`` on a procps host
-            and through a ``sysctl -p`` walk of the same precedence where
-            ``sysctl`` is the BusyBox applet. Defaults to None.
+        file (str | None, optional): Drop-in to apply; ``None`` applies all standard
+            configuration, through ``sysctl --system`` on a procps host and through a ``sysctl -p`` walk
+            of the same precedence where ``sysctl`` is the BusyBox applet. Defaults to
+            None.
         busybox (bool | None, optional): Force the BusyBox rendering of the
-            whole-system reload; ``None`` (the default) probes once whether
-            ``sysctl`` is the BusyBox applet. A scoped ``file`` reload needs no
-            probe. Defaults to None.
+            whole-system reload; ``None`` (the default) probes once whether ``sysctl`` is
+            the BusyBox applet. A scoped ``file`` reload needs no probe. Defaults to
+            None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The reload command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    None
+    ```bash
+    sysctl --system
+    sysctl -p
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl_d/sysctl_d_reload.py``.
+    The reload command, always (the operation is stateless).
+
+    Descriptor types yielded on changes: ``SysctlDReloadCommand``.
+
+    Note: Implementation details
+        ``ctx.reason`` explains no-op or change decisions (for example ``will reload the system sysctl configuration``), and ``ctx.changed``
+          tracks whether descriptors are yielded.
+        Descriptors are constructed in code order (``SysctlDReloadCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Proposed ``sysctl_d.reload``: intentionally stateless and always yielded.
@@ -729,26 +880,32 @@ async def prune(
     Args:
         ctx (OpContext): Execution context for the operation.
         keep (tuple[str, ...]): Absolute drop-in paths to retain.
-        path (str): Directory whose drop-ins are pruned. Defaults to "/etc/sysctl.d".
+        path (str, optional): Directory whose drop-ins are pruned. Defaults to
+            '/etc/sysctl.d'.
         apply (bool, optional): Run the whole-system reload after a removal.
             Defaults to True.
-        busybox (bool | None, optional): Force the BusyBox rendering of that
-            reload; ``None`` (the default) probes once whether ``sysctl`` is the
-            BusyBox applet. A prune that removes nothing needs no probe.
-            Defaults to None.
+        busybox (bool | None, optional): Force the BusyBox rendering of that reload;
+            ``None`` (the default) probes once whether ``sysctl`` is the BusyBox applet. A
+            prune that removes nothing needs no probe. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated removal and optional system reload commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated removal and optional system reload commands.
 
-    ```python
-    HostConnectionError
-    ```
+    Descriptor types yielded on changes: ``SysctlDFileRemoveCommand``.
 
-    Examples:
-        Examples can be found in ``examples/modules/sysctl_d/sysctl_d_prune.py``.
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`SysctlDropInFiles`][reemote.modules.sysctl_d.sysctl_d.SysctlDropInFiles].
+        Descriptors are constructed in code order (``SysctlDFileRemoveCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # Proposed ``sysctl_d.prune``: keep contains absolute paths (matching the

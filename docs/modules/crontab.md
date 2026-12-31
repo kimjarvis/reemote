@@ -103,12 +103,12 @@ guarded: `PrivilegeError`.
     options:
       show_root_heading: false
       members:
+        - CronFile
+        - CronFileEntries
+        - CronFileEntry
+        - CronFiles
         - Crontab
         - CrontabEntries
         - CrontabEntry
-        - CronFile
-        - CronFileEntries
-        - CronFiles
-        - CronFileEntry
-        - crontab
         - cron_file
+        - crontab

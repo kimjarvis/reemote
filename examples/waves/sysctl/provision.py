@@ -3,8 +3,7 @@
 
 """Provision or deprovision the sysctl module through the ``sysctl.provision`` wave.
 
-This is the wave-based provisioning boundary for the ``sysctl`` module
-examples. The directory ships no ``provision_sysctl.py`` helper because
+This is the wave-based provisioning boundary for the ``sysctl`` module.
 ``sysctl`` needs no supporting software: Ubuntu and RedHat ship it in the
 baseline ``procps``/``procps-ng`` package and Alpine's BusyBox carries its own
 ``sysctl`` applet. Both directions are explicit no-ops that contact no host.
@@ -35,7 +34,7 @@ from reemote import (
 )
 from reemote.provision import sysctl
 
-# Families the sysctl examples cover; sysctl is a universal Linux interface, so
+# Families the sysctl wave covers; sysctl is a universal Linux interface, so
 # an inventory entry of any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
@@ -60,7 +59,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the sysctl examples for their inventory path."""
+    """Build the parser for the wave's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",

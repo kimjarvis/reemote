@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: EPL-2.0
 
 # The ``fail2ban`` module: jail and ban inspection plus targeted runtime changes.
-# This is a reemote original based on the supplied pyinfra proposal; pyinfra has
-# no dedicated fail2ban namespace to port. Configuration files and service state
-# remain the responsibility of the files and systemd namespaces.
+# Configuration files and service state remain the responsibility of the files and
+# systemd namespaces.
 
 import re
 import shlex
@@ -19,16 +18,25 @@ from ...hosts import CommandNotFoundError, Host
 
 
 class Fail2banJailStatusInfo(TypedDict):
-    """
+    """``Fail2banJailStatusInfo`` response fields.
+
+    Returned by [`Fail2banJailStatus`][reemote.modules.fail2ban.fail2ban.Fail2banJailStatus].
 
     Attributes:
-        currently_failed: Number of failures currently recorded by the filter;
+        currently_failed (int): Number of failures currently recorded by the filter;
             zero when the field is absent.
-        total_failed: Total failures recorded by the filter; zero when absent.
-        currently_banned: Number of currently banned IP addresses; zero when
+        total_failed (int): Total failures recorded by the filter; zero when absent.
+        currently_banned (int): Number of currently banned IP addresses; zero when
             absent.
-        total_banned: Total bans recorded by the actions; zero when absent.
-        banned_ips: Currently banned IP addresses in the order reported.
+        total_banned (int): Total bans recorded by the actions; zero when absent.
+        banned_ips (list[str]): Currently banned IP addresses in the order reported.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
     currently_failed: int
@@ -39,13 +47,17 @@ class Fail2banJailStatusInfo(TypedDict):
 
 
 class _Fail2banFact:
-    """Shared seam-first CLI transport with matching request elevation."""
+    """Shared seam-first CLI transport with matching request elevation.
+
+    """
 
     SEAM: str
 
     @classmethod
     def command(cls, jail: str | None = None) -> str:
-        """Build a shell command, quoting a jail name when one is supplied."""
+        """Build a shell command, quoting a jail name when one is supplied.
+
+        """
         raise NotImplementedError
 
     @classmethod
@@ -74,7 +86,9 @@ class _Fail2banFact:
 
     @classmethod
     def empty(cls) -> Any:
-        """Return the fact's default value for an unknown simulated jail."""
+        """Return the fact's default value for an unknown simulated jail.
+
+        """
         raise NotImplementedError
 
 
@@ -83,6 +97,8 @@ class _Fail2banFact:
 
 class Fail2banJails(_Fail2banFact):
     """The active fail2ban jail names.
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
 
     **Commands:**
 
@@ -93,15 +109,23 @@ class Fail2banJails(_Fail2banFact):
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Parses the ``Jail list:`` row while tolerating fail2ban's ``|-``/````-
+          tree prefixes. Empty or missing listings read as [].
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``fail2ban_jails`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state,
+          returning ``[]`` when input is empty or unmatched.
     """
 
     # Parses the proposal's ``Jail list:`` row while tolerating fail2ban's
@@ -120,7 +144,9 @@ class Fail2banJails(_Fail2banFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Extract the comma-separated active jail names from ``status``."""
+        """Extract the comma-separated active jail names from ``status``.
+
+        """
         for line in output:
             match = re.search(r"Jail list:\s*(.*)$", line)
             if match:
@@ -137,6 +163,10 @@ class Fail2banJails(_Fail2banFact):
 class Fail2banBannedIps(_Fail2banFact):
     """The IP addresses currently banned in a fail2ban jail.
 
+    Pass ``jail`` to ``process`` (``ctx.facts.get(Fail2banBannedIps, <jail>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -146,15 +176,22 @@ class Fail2banBannedIps(_Fail2banFact):
 
     **Returns:**
 
-    ```python
-    list[str]
-    ```
+    `list[```str```]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The CLI prints a space-separated list. Split all output lines so wrapped or
+          empty output remains harmless; jail names are quoted as one argument.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``fail2ban_banned_ips`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state.
     """
 
     # The CLI prints a space-separated list. Split all output lines so wrapped
@@ -171,7 +208,9 @@ class Fail2banBannedIps(_Fail2banFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
-        """Extract whitespace-separated IP addresses from ``get ... banip``."""
+        """Extract whitespace-separated IP addresses from ``get ... banip``.
+
+        """
         return [ip for line in output for ip in line.split() if ip]
 
     @classmethod
@@ -189,6 +228,10 @@ class Fail2banBannedIps(_Fail2banFact):
 class Fail2banJailStatus(_Fail2banFact):
     """The status counters and banned IP addresses of a fail2ban jail.
 
+    Pass ``jail`` to ``process`` (``ctx.facts.get(Fail2banJailStatus, <jail>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
     **Commands:**
 
     ```bash
@@ -198,15 +241,23 @@ class Fail2banJailStatus(_Fail2banFact):
 
     **Returns:**
 
-    ```python
-    Fail2banJailStatusInfo
-    ```
+    [`Fail2banJailStatusInfo`][reemote.modules.fail2ban.fail2ban.Fail2banJailStatusInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Field labels are searched within each tree-prefixed row rather than by column,
+          matching both fail2ban's basic and verbose status renderings. Counters default
+          to zero and the banned list defaults to empty.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``fail2ban_jail_status`` state store, deep-copying simulated values before returning. ``parse``
+          works by returning ``deepcopy`` results so callers never mutate simulated state.
     """
 
     # Field labels are searched within each tree-prefixed row rather than by
@@ -236,7 +287,9 @@ class Fail2banJailStatus(_Fail2banFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> Fail2banJailStatusInfo:
-        """Parse ``status <jail>`` counters and the banned IP list."""
+        """Parse ``status <jail>`` counters and the banned IP list.
+
+        """
         data = cls.empty()
         for line in output:
             for label, key in cls._COUNTERS.items():
@@ -267,7 +320,14 @@ class Fail2banJailStatus(_Fail2banFact):
 
 @dataclass(frozen=True)
 class Fail2banSetCommand(Command):
-    """Ban or unban one IP address in a jail with ``fail2ban-client set``."""
+    """Ban or unban one IP address in a jail with ``fail2ban-client set``.
+
+    Yielded by [`ensure_ip_banned`][reemote.modules.fail2ban.fail2ban.ensure_ip_banned] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``jail``, ``action``, ``ip``.
+    """
 
     jail: str
     action: Literal["banip", "unbanip"]
@@ -287,7 +347,14 @@ class Fail2banSetCommand(Command):
 
 @dataclass(frozen=True)
 class Fail2banReloadCommand(Command):
-    """Reload all fail2ban jails, or one named jail."""
+    """Reload all fail2ban jails, or one named jail.
+
+    Yielded by [`reload_config`][reemote.modules.fail2ban.fail2ban.reload_config] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``jail``.
+    """
 
     jail: str | None = None
 
@@ -312,15 +379,29 @@ async def ensure_ip_banned(
         ip (str): IP address to ban.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One ``fail2ban-client set ... banip`` command when the address
-            is not already banned.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    fail2ban-client set ... banip
     ```
+
+    One ``fail2ban-client set ... banip`` command when the address is not already banned.
+
+    Descriptor types yielded on changes: ``Fail2banSetCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Fail2banBannedIps`][reemote.modules.fail2ban.fail2ban.Fail2banBannedIps].
+        Early-return gates skip yielding when ``ip in banned_ips`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``Fail2banSetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``fail2ban.ensure_ip_banned`` parity: compare the current banned
@@ -352,15 +433,29 @@ async def ensure_ip_unbanned(
         ip (str): IP address to unban.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: One ``fail2ban-client set ... unbanip`` command when the
-            address is currently banned.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```bash
+    fail2ban-client set ... unbanip
     ```
+
+    One ``fail2ban-client set ... unbanip`` command when the address is currently banned.
+
+    Descriptor types yielded on changes: ``Fail2banSetCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`Fail2banBannedIps`][reemote.modules.fail2ban.fail2ban.Fail2banBannedIps].
+        Early-return gates skip yielding when ``ip not in banned_ips`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``Fail2banSetCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``fail2ban.ensure_ip_unbanned`` parity: yield only when the fact
@@ -390,14 +485,17 @@ async def reload_config(
             Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The reload command, always (the operation is stateless).
+    **Commands yielded:**
 
-    **Raises:**
+    The reload command, always (the operation is stateless).
 
-    ```python
-    None
-    ```
+    Descriptor types yielded on changes: ``Fail2banReloadCommand``.
+
+    Note: Implementation details
+        Descriptors are constructed in code order (``Fail2banReloadCommand``) and their ``shell()``/``transfer()``
+          methods render command lines when the driver materializes the plan, so value
+          validation inside ``shell()`` fires at render time. Requests elevate command
+          execution with ``sudo``/``su``/``doas`` while transfers stay unprivileged.
     """
 
     # pyinfra ``fail2ban.reload_config`` parity: always yield because reload has

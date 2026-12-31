@@ -20,8 +20,8 @@ operations. It targets `apt`/`apt-get` only; compose [`dnf`](dnf.md) or
         - AptKeys
         - AptPackageInfo
         - AptPackagePolicy
-        - AptPackageUpgrade
         - AptPackages
+        - AptPackageUpgrade
         - AptPolicy
         - AptPolicyVersion
         - AptSimulationDict

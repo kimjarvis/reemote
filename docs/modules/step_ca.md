@@ -25,8 +25,8 @@ systemd — verify hardware KMS/YubiKey integration or service management and
 test thoroughly before relying on the community packages in production. Run
 `step version` and `step-ca version` to verify both binaries (on Alpine,
 `apk info -e step-cli step-certificates` also reports package state). The
-[module examples page](../examples/modules/step_ca.md) carries the full
-commands and the digest-pinned demo provisioning helper.
+curated live scenarios under `tests/fixtures/live/step_ca/` exercise the
+module's facts and operations across Ubuntu, RedHat and Alpine.
 
 ## Safety and idempotence
 
@@ -34,9 +34,9 @@ CA initialization runs only when `ca.json` is absent and never replaces an
 initialized CA. It sets `STEPPATH` from the configuration path, rechecks the
 guard in the privileged shell, and gives generated files to the service account.
 Password values are not accepted as arguments and password files are not created
-by these operations; provision them through a secret manager (the examples
-stage a throwaway demo password file with `files.install` and remove it with
-their disposable CA tree). JWK creation
+by these operations; provision them through a secret manager (the curated live
+scenarios stage a throwaway demo password file with `files.install` and remove
+it with their disposable CA tree). JWK creation
 requires an existing password file to prevent interactive prompting. Inline SCEP
 challenge secrets are rejected because they would appear in plans and logs.
 Binary installation requires SHA-256 digests for both upstream archives. The
@@ -47,18 +47,19 @@ generated systemd unit runs as the dedicated unprivileged account and can use
     options:
       show_root_heading: false
       members:
-        - StepCaVersion
-        - StepCliVersion
-        - StepCaInitialized
-        - StepCaConfig
         - StepCaCertInfo
         - StepCaCertMetadata
-        - ensure_user
-        - install_binaries
-        - ensure_directories
-        - initialize_ca
+        - StepCaConfig
+        - StepCaInitialized
+        - StepCaVersion
+        - StepCliVersion
         - configure_service
+        - ensure_directories
         - ensure_provisioner
+        - ensure_user
+        - initialize_ca
+        - install_binaries
+
 
 <!---
 
@@ -127,19 +128,13 @@ directory — the same rule the unit's `step_ca_bin` follows.
 
 ## Examples
 
-The scripts under [`examples/modules/step_ca/`](../examples/modules/step_ca.md)
-gather every fact and exercise every operation. They read the inventory file
-named by `--inventory` (for example `inventory.json`), assume the standalone
-`provision_step_ca.py --inventory inventory.json --present True` prerequisite
-has provisioned the binaries, only import utility functions from that helper,
-print a dry-run plan before applying, use sudo on Ubuntu and RedHat or
-passwordless doas on Alpine according to the host family, and take `--check` to
-stop after the plan. Operation examples restore their own host changes after a
-real apply; the examples stage a throwaway demo password file through
-`files.install` and remove it with the disposable CA tree, while a real
-deployment provisions the CA password from a secret manager. Initialization
-creates real CA key material and the binary installer requires real release
-digests: target dedicated hosts only. Ubuntu and RedHat run the hardened
-systemd unit; OpenRC Alpine hosts are skipped by `is_systemd_host`.
+The module's facts and operations are exercised by the curated live scenarios
+under `tests/fixtures/live/step_ca/`, which cover installed, absent, custom-path
+and root-only permission cases plus default, custom and named-account operation
+forms across Ubuntu, RedHat and Alpine (sudo on the first two, doas on Alpine).
+Every scenario restores its host with setup/teardown around a disposable tree.
+Initialization creates real CA key material and the binary installer requires
+real release digests: target dedicated hosts only. Ubuntu and RedHat run the
+hardened systemd unit; OpenRC Alpine hosts use the `doas` initialize path.
 
 -->

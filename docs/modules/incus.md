@@ -25,17 +25,16 @@ command. Missing instances with `running=False` are created directly with
 ::: reemote.modules.incus.incus
     options:
       show_root_heading: false
-      show_root_toc_entry: false
       members:
-        - IncusInstances
         - IncusInstance
-        - IncusStoragePools
-        - IncusStoragePool
-        - IncusNetworks
+        - IncusInstances
         - IncusNetwork
-        - IncusProfiles
+        - IncusNetworks
         - IncusProfile
-        - ensure_storage_pool
+        - IncusProfiles
+        - IncusStoragePool
+        - IncusStoragePools
+        - ensure_instance
         - ensure_network
         - ensure_profile
-        - ensure_instance
+        - ensure_storage_pool

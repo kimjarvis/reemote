@@ -1,13 +1,12 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Incus instance, storage pool, network and profile management.
-
-Facts read the target host's Incus state through JSON-producing CLI commands.
-Operations compare those facts with the requested state and yield one typed
-command descriptor per required mutation. Collection arguments are tuples so
-``op()`` requests remain hashable.
-"""
+# Incus instance, storage pool, network and profile management.
+#
+# Facts read the target host's Incus state through JSON-producing CLI commands.
+# Operations compare those facts with the requested state and yield one typed command
+# descriptor per required mutation. Collection arguments are tuples so ``op()``
+# requests remain hashable.
 
 import json
 import shlex
@@ -22,16 +21,23 @@ from ...hosts import CommandNotFoundError, Host
 
 
 def _project_flag(project: str | None) -> str:
-    """Render the inherited project flag when a project was requested."""
+    """Render the inherited project flag when a project was requested.
+
+    Args:
+        project (str | None): The ``project`` parameter.
+    """
     return f" --project {shlex.quote(project)}" if project else ""
 
 
 def _parse_named_json(output: Iterable[str]) -> dict[str, dict[str, Any]]:
     """Parse an Incus JSON array into a name-keyed mapping.
 
-    Incus list commands return one JSON array. Empty, malformed or
-    non-array output reads as an empty mapping, and entries without a string
-    name are ignored so fact parsing remains pure and total.
+    Incus list commands return one JSON array. Empty, malformed or non-array output
+      reads as an empty mapping, and entries without a string name are ignored so fact
+      parsing remains pure and total.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
     """
     try:
         data = json.loads("".join(output))
@@ -47,7 +53,15 @@ def _parse_named_json(output: Iterable[str]) -> dict[str, dict[str, Any]]:
 
 
 def _config_pairs(config: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
-    """Validate and normalize config pairs using the proposal's dict semantics."""
+    """Validate and normalize config pairs using mapping semantics.
+
+    Args:
+        config (tuple[tuple[str, str], ...]): The ``config`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     pairs: dict[str, str] = {}
     for entry in config:
         if isinstance(entry, (str, bytes)):
@@ -69,7 +83,16 @@ def _config_pairs(config: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str],
 def _device_pairs(
     devices: tuple[tuple[str, tuple[tuple[str, str], ...]], ...],
 ) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
-    """Validate devices and require the positional Incus device type."""
+    """Validate devices and require the positional Incus device type.
+
+    Args:
+        devices (tuple[tuple[str, tuple[tuple[str, str], ...]], ...]): The ``devices``
+            parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        TypeError: When an argument has an unsupported type.
+    """
     result: dict[str, tuple[tuple[str, str], ...]] = {}
     for entry in devices:
         if isinstance(entry, (str, bytes)):
@@ -91,7 +114,11 @@ def _device_pairs(
 
 
 def _render_pairs(pairs: tuple[tuple[str, str], ...]) -> list[str]:
-    """Render config pairs as shell-quoted ``key=value`` arguments."""
+    """Render config pairs as shell-quoted ``key=value`` arguments.
+
+    Args:
+        pairs (tuple[tuple[str, str], ...]): The ``pairs`` parameter.
+    """
     return [shlex.quote(f"{key}={value}") for key, value in pairs]
 
 
@@ -99,77 +126,95 @@ def _render_pairs(pairs: tuple[tuple[str, str], ...]) -> list[str]:
 
 
 class IncusInstance(TypedDict, total=False):
-    """
+    """``IncusInstance`` response fields.
+
     Attributes:
-        name: The instance name.
-        description: The instance description, empty when unset.
-        status: The runtime status, such as ``Running`` or ``Stopped``.
-        type: The instance type (``container`` or ``virtual-machine``).
-        architecture: The instance architecture, e.g. ``x86_64``.
-        location: The cluster member hosting the instance, or ``none``.
-        created_at: The creation timestamp (RFC 3339).
-        last_used_at: The last-start timestamp (RFC 3339).
-        profiles: The profile names applied to the instance, in order.
-        config: The instance's own configuration keys.
-        devices: The instance's own devices keyed by device name.
-        expanded_config: The configuration with profile inheritance applied.
-        expanded_devices: The devices with profile inheritance applied.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class IncusStoragePool(TypedDict, total=False):
-    """
+    """``IncusStoragePool`` response fields.
+
     Attributes:
-        name: The storage pool name.
-        driver: The storage driver, such as ``dir`` or ``zfs``.
-        status: The pool status, such as ``Created`` or ``Errored``.
-        state: The pool state, such as ``Ready``.
-        config: The pool configuration keys.
-        locations: The cluster members the pool exists on.
-        used_by: Resource URLs currently using the pool.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class IncusNetwork(TypedDict, total=False):
-    """
+    """``IncusNetwork`` response fields.
+
     Attributes:
-        name: The network name.
-        type: The network type, such as ``bridge`` or ``macvlan``.
-        managed: Whether Incus manages the network.
-        status: The network status, such as ``Created`` or ``Errored``.
-        state: The network state, such as ``Ready``.
-        config: The network configuration keys.
-        locations: The cluster members the network exists on.
-        used_by: Resource URLs currently using the network.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class IncusProfile(TypedDict, total=False):
-    """
+    """``IncusProfile`` response fields.
+
     Attributes:
-        name: The profile name.
-        description: The profile description, empty when unset.
-        config: The profile configuration keys.
-        devices: The profile devices keyed by device name, each with a
-            ``type`` key plus its properties.
-        used_by: The instance URLs applying the profile.
+
+    Note: Implementation details
+        A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
+          serialize directly with ``json.dumps`` when their field values do. ``process`` of the
+          generating fact builds these keys in ``parse`` (or assembles them after reading
+          host output); missing counters and lists default to zero or empty collections
+          rather than raising.
     """
 
 
 class _IncusJsonFact:
-    """Shared seam-first transport for Incus JSON list facts."""
+    """Shared seam-first transport for Incus JSON list facts.
+
+    Pass ``project`` to ``process`` (``ctx.facts.get(_IncusJsonFact, <project>)``).
+
+    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+
+    **Returns:**
+
+    ``dict[str, dict[str, Any]]``
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When privilege escalation fails (for example passwordless
+            sudo/doas is unavailable).
+    """
 
     SEAM: str
     COMMAND_PREFIX: str
 
     @classmethod
     def command(cls, project: str | None = None) -> str:
-        """Render the project-scoped JSON listing command."""
+        """Render the project-scoped JSON listing command.
+
+        """
         return f"{cls.COMMAND_PREFIX}{_project_flag(project)} --format json"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, Any]]:
-        """Parse one Incus JSON listing. Pure and testable."""
+        """Parse one Incus JSON listing. Pure and testable.
+
+        """
         return _parse_named_json(output)
 
     @classmethod
@@ -216,15 +261,19 @@ class IncusInstances(_IncusJsonFact):
 
     **Returns:**
 
-    ```python
-    dict[str, IncusInstance]
-    ```
+    `dict[str, `[`IncusInstance`][reemote.modules.incus.incus.IncusInstance]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        There is no ``requires_command`` gate: a missing binary raises ``CommandNotFoundError``. The complete JSON records
+          survive under their instance names.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``incus_instances`` state store, deep-copying simulated values before returning.
     """
 
     # The proposal's FactBase-style ``requires_command`` gate is deliberately
@@ -235,7 +284,9 @@ class IncusInstances(_IncusJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, IncusInstance]:
-        """Parse the instance listing into a name-keyed mapping."""
+        """Parse the instance listing into a name-keyed mapping.
+
+        """
         return cast(dict[str, IncusInstance], super().parse(output))
 
 
@@ -250,15 +301,19 @@ class IncusStoragePools(_IncusJsonFact):
 
     **Returns:**
 
-    ```python
-    dict[str, IncusStoragePool]
-    ```
+    `dict[str, `[`IncusStoragePool`][reemote.modules.incus.incus.IncusStoragePool]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        ``--project`` is inherited by ``incus storage list``; each complete pool record survives under its
+          name.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``incus_storage_pools`` state store, deep-copying simulated values before returning.
     """
 
     # ``--project`` is inherited by ``incus storage list``; each complete pool
@@ -268,7 +323,9 @@ class IncusStoragePools(_IncusJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, IncusStoragePool]:
-        """Parse the storage pool listing into a name-keyed mapping."""
+        """Parse the storage pool listing into a name-keyed mapping.
+
+        """
         return cast(dict[str, IncusStoragePool], super().parse(output))
 
 
@@ -283,15 +340,18 @@ class IncusNetworks(_IncusJsonFact):
 
     **Returns:**
 
-    ```python
-    dict[str, IncusNetwork]
-    ```
+    `dict[str, `[`IncusNetwork`][reemote.modules.incus.incus.IncusNetwork]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Both managed and unmanaged network records survive under their names.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``incus_networks`` state store, deep-copying simulated values before returning.
     """
 
     # Both managed and unmanaged network records survive under their names.
@@ -300,7 +360,9 @@ class IncusNetworks(_IncusJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, IncusNetwork]:
-        """Parse the network listing into a name-keyed mapping."""
+        """Parse the network listing into a name-keyed mapping.
+
+        """
         return cast(dict[str, IncusNetwork], super().parse(output))
 
 
@@ -315,15 +377,19 @@ class IncusProfiles(_IncusJsonFact):
 
     **Returns:**
 
-    ```python
-    dict[str, IncusProfile]
-    ```
+    `dict[str, `[`IncusProfile`][reemote.modules.incus.incus.IncusProfile]`]`
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The profile listing already includes each profile's config and devices, so
+          ensure_profile needs no second per-profile read.
+
+        Transport uses fact composition over sibling reads. On ``SimulatedHost`` it reads the
+          ``incus_profiles`` state store, deep-copying simulated values before returning.
     """
 
     # The profile listing already includes each profile's config and devices,
@@ -333,7 +399,9 @@ class IncusProfiles(_IncusJsonFact):
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, IncusProfile]:
-        """Parse the profile listing into a name-keyed mapping."""
+        """Parse the profile listing into a name-keyed mapping.
+
+        """
         return cast(dict[str, IncusProfile], super().parse(output))
 
 
@@ -342,7 +410,14 @@ class IncusProfiles(_IncusJsonFact):
 
 @dataclass(frozen=True)
 class IncusStorageCreateCommand(Command):
-    """``incus storage create [--project ...] <pool> <driver> [key=value ...]``."""
+    """``incus storage create [--project ...] <pool> <driver> [key=value ...]``.
+
+    Yielded by [`ensure_storage_pool`][reemote.modules.incus.incus.ensure_storage_pool] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``pool_name``, ``driver``, ``config``, ``project``.
+    """
 
     pool_name: str
     driver: str
@@ -358,7 +433,14 @@ class IncusStorageCreateCommand(Command):
 
 @dataclass(frozen=True)
 class IncusNetworkCreateCommand(Command):
-    """``incus network create [--project ...] <name> --type=<type> [key=value ...]``."""
+    """``incus network create [--project ...] <name> --type=<type> [key=value ...]``.
+
+    Yielded by [`ensure_network`][reemote.modules.incus.incus.ensure_network] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``network_name``, ``network_type``, ``config``, ``project``.
+    """
 
     network_name: str
     network_type: str = "bridge"
@@ -379,7 +461,14 @@ class IncusNetworkCreateCommand(Command):
 
 @dataclass(frozen=True)
 class IncusProfileCreateCommand(Command):
-    """``incus profile create [--project ...] <profile>``."""
+    """``incus profile create [--project ...] <profile>``.
+
+    Yielded by [`ensure_profile`][reemote.modules.incus.incus.ensure_profile] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``profile_name``, ``project``.
+    """
 
     profile_name: str
     project: str | None = None
@@ -393,7 +482,14 @@ class IncusProfileCreateCommand(Command):
 
 @dataclass(frozen=True)
 class IncusProfileDeviceAddCommand(Command):
-    """``incus profile device add ... <profile> <device> <type> [key=value ...]``."""
+    """``incus profile device add ... <profile> <device> <type> [key=value ...]``.
+
+    Yielded by [`ensure_profile`][reemote.modules.incus.incus.ensure_profile] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``profile_name``, ``device_name``, ``device_type``, ``config``, ``project``.
+    """
 
     profile_name: str
     device_name: str
@@ -416,7 +512,14 @@ class IncusProfileDeviceAddCommand(Command):
 
 @dataclass(frozen=True)
 class IncusProfileDeviceSetCommand(Command):
-    """``incus profile device set ... <profile> <device> <key>=<value>``."""
+    """``incus profile device set ... <profile> <device> <key>=<value>``.
+
+    Yielded by [`ensure_profile`][reemote.modules.incus.incus.ensure_profile] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``profile_name``, ``device_name``, ``key``, ``value``, ``project``.
+    """
 
     profile_name: str
     device_name: str
@@ -434,7 +537,14 @@ class IncusProfileDeviceSetCommand(Command):
 
 @dataclass(frozen=True)
 class IncusSetCommand(Command):
-    """``incus <resource> set ... <target> <key>=<value>``."""
+    """``incus <resource> set ... <target> <key>=<value>``.
+
+    Yielded by [`ensure_storage_pool`][reemote.modules.incus.incus.ensure_storage_pool] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``resource``, ``target``, ``key``, ``value``, ``project``.
+    """
 
     resource: Literal["storage", "network", "profile", "config"]
     target: str
@@ -451,7 +561,14 @@ class IncusSetCommand(Command):
 
 @dataclass(frozen=True)
 class IncusLaunchCommand(Command):
-    """``incus launch [--project ...] <image> <name> [--vm] [-p ...] [-c ...]``."""
+    """``incus launch [--project ...] <image> <name> [--vm] [-p ...] [-c ...]``.
+
+    Yielded by [`ensure_instance`][reemote.modules.incus.incus.ensure_instance] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``image``, ``instance_name``, ``profiles``, ``config``, ``vm``, ``project``.
+    """
 
     image: str
     instance_name: str
@@ -474,7 +591,14 @@ class IncusLaunchCommand(Command):
 
 @dataclass(frozen=True)
 class IncusInitCommand(Command):
-    """``incus init [--project ...] <image> <name> [--vm] [-p ...] [-c ...]``."""
+    """``incus init [--project ...] <image> <name> [--vm] [-p ...] [-c ...]``.
+
+    Yielded by [`ensure_instance`][reemote.modules.incus.incus.ensure_instance] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``image``, ``instance_name``, ``profiles``, ``config``, ``vm``, ``project``.
+    """
 
     image: str
     instance_name: str
@@ -497,7 +621,14 @@ class IncusInitCommand(Command):
 
 @dataclass(frozen=True)
 class IncusStateCommand(Command):
-    """``incus start|stop [--project ...] <instance>``."""
+    """``incus start|stop [--project ...] <instance>``.
+
+    Yielded by [`ensure_instance`][reemote.modules.incus.incus.ensure_instance] when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``instance_name``, ``action``, ``project``.
+    """
 
     instance_name: str
     action: Literal["start", "stop"]
@@ -524,22 +655,26 @@ async def ensure_storage_pool(
         ctx (OpContext): Execution context for the operation.
         pool_name (str): The storage pool name to manage.
         driver (str): The storage driver used when creating the pool.
-        config (tuple[tuple[str, str], ...], optional): Configuration pairs
-            to create or reconcile. ``source`` is creation-only and must match
-            on an existing pool. Defaults to ().
+        config (tuple[tuple[str, str], ...], optional): Configuration pairs to
+            create or reconcile. ``source`` is creation-only and must match on an existing
+            pool. Defaults to ().
         project (str | None, optional): Incus project to manage. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated Incus storage pool commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated Incus storage pool commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IncusStorageCreateCommand``, ``IncusSetCommand``.
+
+    Raises:
+        OperationError: When the requested state cannot be applied to the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import incus, op
 
@@ -552,6 +687,16 @@ async def ensure_storage_pool(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`IncusStoragePools`][reemote.modules.incus.incus.IncusStoragePools].
+        Early-return gates skip yielding when ``current is None`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``IncusStorageCreateCommand`` then ``IncusSetCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # The proposal's dict/list arguments are represented as hashable tuples.
@@ -623,23 +768,26 @@ async def ensure_network(
     Args:
         ctx (OpContext): Execution context for the operation.
         network_name (str): The network name to manage.
-        network_type (str, optional): The network type used at creation.
-            Defaults to "bridge".
-        config (tuple[tuple[str, str], ...], optional): Configuration pairs
-            to create or reconcile. Defaults to ().
+        network_type (str, optional): The network type used at creation. Defaults to
+            'bridge'.
+        config (tuple[tuple[str, str], ...], optional): Configuration pairs to
+            create or reconcile. Defaults to ().
         project (str | None, optional): Incus project to manage. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated Incus network commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated Incus network commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IncusNetworkCreateCommand``, ``IncusSetCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import incus, op
 
@@ -651,6 +799,16 @@ async def ensure_network(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`IncusNetworks`][reemote.modules.incus.incus.IncusNetworks].
+        Early-return gates skip yielding when ``current is None`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``IncusNetworkCreateCommand`` then ``IncusSetCommand``) and their
+          ``shell()``/``transfer()`` methods render command lines when the driver materializes the
+          plan, so value validation inside ``shell()`` fires at render time. Requests
+          elevate command execution with ``sudo``/``su``/``doas`` while transfers stay
+          unprivileged.
     """
 
     # Missing networks are created with their type and config; existing
@@ -709,24 +867,26 @@ async def ensure_profile(
     Args:
         ctx (OpContext): Execution context for the operation.
         profile_name (str): The profile name to manage.
-        config (tuple[tuple[str, str], ...], optional): Configuration pairs
-            to create or reconcile. Defaults to ().
+        config (tuple[tuple[str, str], ...], optional): Configuration pairs to
+            create or reconcile. Defaults to ().
         devices (tuple[tuple[str, tuple[tuple[str, str], ...]], ...], optional):
-            Devices as ``(name, properties)`` pairs; properties must include
-            ``type``. Defaults to ().
+            Devices as ``(name, properties)`` pairs; properties must include ``type``. Defaults to ().
         project (str | None, optional): Incus project to manage. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated Incus profile commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated Incus profile commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IncusProfileCreateCommand``, ``IncusSetCommand``, ``IncusProfileDeviceAddCommand``, ``IncusProfileDeviceSetCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import incus, op
 
@@ -739,6 +899,14 @@ async def ensure_profile(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`IncusProfiles`][reemote.modules.incus.incus.IncusProfiles].
+        Descriptors are constructed in code order (``IncusProfileCreateCommand`` then ``IncusSetCommand`` then ``IncusProfileDeviceAddCommand``
+          then ``IncusProfileDeviceSetCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # A missing profile is created before its config and devices are applied.
@@ -847,27 +1015,30 @@ async def ensure_instance(
         ctx (OpContext): Execution context for the operation.
         instance_name (str): The instance name to manage.
         image (str): The image reference used when creating the instance.
-        profiles (tuple[str, ...], optional): Profiles applied at creation.
-            Defaults to ().
-        config (tuple[tuple[str, str], ...], optional): Configuration pairs
-            to create or reconcile. Defaults to ().
+        profiles (tuple[str, ...], optional): Profiles applied at creation. Defaults
+            to ().
+        config (tuple[tuple[str, str], ...], optional): Configuration pairs to
+            create or reconcile. Defaults to ().
         vm (bool, optional): Create a virtual machine instead of a container.
             Defaults to False.
-        running (bool, optional): Whether the instance should be running.
-            Defaults to True.
+        running (bool, optional): Whether the instance should be running. Defaults
+            to True.
         project (str | None, optional): Incus project to manage. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated Incus instance commands.
+    **Commands yielded:**
 
-    **Raises:**
+    Generated Incus instance commands.
 
-    ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
-    ```
+    Descriptor types yielded on changes: ``IncusSetCommand``, ``IncusStateCommand``, ``IncusLaunchCommand``, ``IncusInitCommand``.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
 
     Examples:
+
         ```python
         from reemote import incus, op
 
@@ -881,6 +1052,16 @@ async def ensure_instance(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads host state through ``ctx.facts.get`` from [`IncusInstances`][reemote.modules.incus.incus.IncusInstances].
+        Early-return gates skip yielding when ``current is None`` holds, leaving ``ctx.changed`` unset for
+          that branch.
+        Descriptors are constructed in code order (``IncusSetCommand`` then ``IncusStateCommand`` then ``IncusLaunchCommand``
+          then ``IncusInitCommand``) and their ``shell()``/``transfer()`` methods render command lines when the
+          driver materializes the plan, so value validation inside ``shell()`` fires at
+          render time. Requests elevate command execution with ``sudo``/``su``/``doas``
+          while transfers stay unprivileged.
     """
 
     # Missing instances are created without starting when running=False;

@@ -3,10 +3,8 @@
 
 """Provision or deprovision the systemd_journald module through the ``systemd_journald.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/systemd_journald/provision_systemd_journald.py``. It accepts
-the same ``--inventory`` and ``--present`` parameters and prints the same
-user-facing messages, but resolves the wave's ``present`` role variable and
+This standalone CLI accepts ``--inventory`` and ``--present`` parameters and
+prints user-facing messages while it resolves the wave's ``present`` role variable and
 delegates the per-host work to :func:`reemote.provision.systemd_journald.provision`
 through :func:`reemote.run_waves`. Both directions are explicit no-ops because
 Ubuntu and RedHat ship systemd-journald in their baseline ``systemd`` package,

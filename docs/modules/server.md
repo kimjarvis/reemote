@@ -49,6 +49,7 @@ back as an error `Result` (exit 127), never an exception. See the
         - AuthorizedKeys
         - AuthorizedKeysFile
         - Date
+        - EndpointReady
         - Env
         - EtcHosts
         - FipsEnabled
@@ -91,6 +92,11 @@ back as an error `Result` (exit 127), never an exception. See the
         - fstab
         - group
         - hostname
+        - is_active
+        - is_down
+        - is_inactive
+        - is_listening
+        - is_reachable
         - kill
         - locale
         - modprobe
@@ -103,6 +109,7 @@ back as an error `Result` (exit 127), never an exception. See the
         - wait
         - wait_service
         - wait_url
+
 
 
 <!---

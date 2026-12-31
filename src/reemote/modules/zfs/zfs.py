@@ -4,13 +4,12 @@
 # ZFS pools, datasets and the datasets grouped by type, plus operations for
 # managing filesystems, snapshots, volumes, clones and their properties.
 #
-# The five facts mirror pyinfra's ``zfs`` namespace. All property values stay
-# raw strings, the property source column is ignored, and mappings are sorted
-# by object name. Facts are phase-unaware and only read; operations compare
-# those facts and yield frozen command descriptors. Each property-table read
-# is two-tier: the login user first, then an elevated re-read through the
-# host's own escalation tool when OpenZFS refuses the unprivileged read
-# (``zpool get``/``zfs get`` require root on some hosts).
+# All property values stay raw strings, the property source column is ignored, and
+# mappings are sorted by object name. Facts are phase-unaware and only read; operations
+# compare those facts and yield frozen command descriptors. Each property-table read is
+# two-tier: the login user first, then an elevated re-read through the host's own
+# escalation tool when OpenZFS refuses the unprivileged read (``zpool get``/``zfs get``
+# require root on some hosts).
 
 import re
 import warnings
@@ -51,15 +50,22 @@ _ZFS_DENIAL_MARKERS = (
 async def _read_zfs_props(host: Host, command: str) -> str:
     """Run one ZFS property-table command, re-reading elevated on a denial.
 
-    Two-tier read: the login user first through ``run_shell_result`` so stderr
-    and the exit status stay visible. Exit 127 stays ``CommandNotFoundError``
-    (a missing binary must never parse as empty state) and any other non-zero
-    exit that is not a denial raises ``CommandError`` instead of masquerading
-    as an empty table. A denial re-reads through ``run_shell_privileged_auto``
-    -- the host's own escalation tool from the inventory's privilege data, never
-    a literal sudo -- so a sudo-less target does not abort. A host with nothing
-    to elevate with is unobservable rather than refused: the login tier's own
-    output stands.
+    Two-tier read: the login user first through ``run_shell_result`` so stderr and the exit status
+      stay visible. Exit 127 stays ``CommandNotFoundError`` (a missing binary must never parse as empty
+      state) and any other non-zero exit that is not a denial raises ``CommandError`` instead of
+      masquerading as an empty table. A denial re-reads through ``run_shell_privileged_auto`` -- the host's
+      own escalation tool from the inventory's privilege data, never a literal sudo --
+      so a sudo-less target does not abort. A host with nothing to elevate with is
+      unobservable rather than refused: the login tier's own output stands.
+
+    Args:
+        host (Host): The ``host`` parameter.
+        command (str): The ``command`` parameter.
+
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        CommandError: When a yielded command exits with a non-zero status.
     """
     result = await host.run_shell_result(command, tolerated_exit=True)
     if result.exit_status == 127:
@@ -83,10 +89,11 @@ async def _read_zfs_props(host: Host, command: str) -> str:
 def _process_zfs_props_table(output: Iterable[str]) -> dict[str, dict[str, str]]:
     """Parse tab-separated ``name property value source`` rows.
 
-    Blank and malformed rows are ignored rather than raising as pyinfra's
-    strict four-column unpack does. The source column is deliberately not
-    part of the returned mapping; a later row for the same object/property
-    replaces the earlier value, matching pyinfra.
+    The source column is deliberately not part of the returned mapping; a later row
+      for the same object/property replaces the earlier value.
+
+    Args:
+        output (Iterable[str]): The ``output`` parameter.
     """
     datasets: dict[str, dict[str, str]] = {}
     for raw_line in output:
@@ -114,15 +121,19 @@ class ZfsPools:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, str]]
-    ```
+    ``dict[str, dict[str, str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Empty output reads as ``{}``, its ``default``. A root-only host (Ubuntu's zpool
+          refuses non-root reads) re-reads the table elevated through the host's own
+          escalation tool.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors pyinfra's ``zfs.ZfsPools``: every pool/property row becomes one
@@ -137,7 +148,9 @@ class ZfsPools:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, str]]:
-        """Parse ``zpool get -H all`` rows into a sorted property mapping."""
+        """Parse ``zpool get -H all`` rows into a sorted property mapping.
+
+        """
         return _process_zfs_props_table(output)
 
     @classmethod
@@ -162,15 +175,18 @@ class ZfsDatasets:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, str]]
-    ```
+    ``dict[str, dict[str, str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        Empty output reads as ``{}``. A root-only host (Ubuntu's zfs refuses non-root
+          reads) re-reads the table elevated through the host's own escalation tool.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # Mirrors pyinfra's ``zfs.ZfsDatasets`` and supplies the data for its three
@@ -187,7 +203,9 @@ class ZfsDatasets:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, dict[str, str]]:
-        """Parse ``zfs get -H all`` rows into a sorted property mapping."""
+        """Parse ``zfs get -H all`` rows into a sorted property mapping.
+
+        """
         return _process_zfs_props_table(output)
 
     @classmethod
@@ -204,7 +222,12 @@ class ZfsDatasets:
 def _dataset_type_mapping(
     datasets: dict[str, dict[str, str]], dataset_type: str
 ) -> dict[str, dict[str, str]]:
-    """Copy the datasets whose ``type`` property equals ``dataset_type``."""
+    """Copy the datasets whose ``type`` property equals ``dataset_type``.
+
+    Args:
+        datasets (dict[str, dict[str, str]]): The ``datasets`` parameter.
+        dataset_type (str): The ``dataset_type`` parameter.
+    """
     return {
         name: dict(props)
         for name, props in sorted(datasets.items())
@@ -223,15 +246,18 @@ class ZfsFilesystems:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, str]]
-    ```
+    ``dict[str, dict[str, str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        In reemote a short fact composes its sibling, so this issues exactly one shell
+          and has no seam of its own; simulated projections share ``zfs_datasets``.
+
+        Transport uses fact composition over sibling reads.
     """
 
     # pyinfra's ``ShortFactBase`` projection over ``ZfsDatasets``. In reemote a
@@ -254,15 +280,17 @@ class ZfsSnapshots:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, str]]
-    ```
+    ``dict[str, dict[str, str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The shared dataset seam keeps this projection consistent with [`ZfsDatasets`][reemote.modules.zfs.zfs.ZfsDatasets].
+
+        Transport uses fact composition over sibling reads.
     """
 
     # pyinfra's ``ShortFactBase`` projection over ``ZfsDatasets``. The shared
@@ -284,15 +312,17 @@ class ZfsVolumes:
 
     **Returns:**
 
-    ```python
-    dict[str, dict[str, str]]
-    ```
+    ``dict[str, dict[str, str]]``
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
-    ```
+    Note: Implementation details
+        The shared dataset seam keeps this projection consistent with [`ZfsDatasets`][reemote.modules.zfs.zfs.ZfsDatasets].
+
+        Transport uses fact composition over sibling reads.
     """
 
     # pyinfra's ``ShortFactBase`` projection over ``ZfsDatasets``. The shared
@@ -338,14 +368,23 @@ _CREATE_ONLY_MISMATCH_MODES = frozenset({"fail", "warn", "ignore"})
 
 
 def _normalize_property_value(value: Any) -> str:
-    """Render property values using ZFS's canonical boolean spelling."""
+    """Render property values using ZFS's canonical boolean spelling.
+
+    Args:
+        value (Any): The ``value`` parameter.
+    """
     if isinstance(value, bool):
         return "on" if value else "off"
     return str(value)
 
 
 def _normalize_size_value(prop: str, value: str | None) -> str | None:
-    """Normalize human-readable size properties to byte-count strings."""
+    """Normalize human-readable size properties to byte-count strings.
+
+    Args:
+        prop (str): The ``prop`` parameter.
+        value (str | None): The ``value`` parameter.
+    """
     if value is None or prop not in _SIZE_PROPERTIES:
         return value
     match = _SIZE_RE.fullmatch(value)
@@ -357,17 +396,40 @@ def _normalize_size_value(prop: str, value: str | None) -> str | None:
 
 
 def _property_values_equal(prop: str, current: str | None, requested: str) -> bool:
-    """Compare a property using size normalization where ZFS supports it."""
+    """Compare a property using size normalization where ZFS supports it.
+
+    Args:
+        prop (str): The ``prop`` parameter.
+        current (str | None): The ``current`` parameter.
+        requested (str): The ``requested`` parameter.
+    """
     return _normalize_size_value(prop, current) == _normalize_size_value(prop, requested)
 
 
 def _validate_create_only_mismatch(mode: str) -> None:
+    """Run the ``zfs._validate_create_only_mismatch`` helper.
+
+    Args:
+        mode (str): The ``mode`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if mode not in _CREATE_ONLY_MISMATCH_MODES:
         choices = ", ".join(sorted(_CREATE_ONLY_MISMATCH_MODES))
         raise ValueError(f"create_only_mismatch must be one of: {choices}")
 
 
 def _validate_clone_options(sparse: bool | None, volume_size: str | None) -> None:
+    """Run the ``zfs._validate_clone_options`` helper.
+
+    Args:
+        sparse (bool | None): The ``sparse`` parameter.
+        volume_size (str | None): The ``volume_size`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if sparse or volume_size:
         raise ValueError("cannot specify sparse or volume_size when cloning")
 
@@ -375,7 +437,17 @@ def _validate_clone_options(sparse: bool | None, volume_size: str | None) -> Non
 def _handle_create_only_mismatch(
     mode: str, prop: str, current: str | None, requested: str
 ) -> None:
-    """Apply Ansible's fail/warn/ignore policy for immutable properties."""
+    """Apply Ansible's fail/warn/ignore policy for immutable properties.
+
+    Args:
+        mode (str): The ``mode`` parameter.
+        prop (str): The ``prop`` parameter.
+        current (str | None): The ``current`` parameter.
+        requested (str): The ``requested`` parameter.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+    """
     if mode == "ignore":
         return
     message = (
@@ -391,9 +463,15 @@ def _handle_create_only_mismatch(
 class ZfsDatasetCommand(Command):
     """Create, clone, update or destroy a ZFS dataset.
 
-    Every argument is shell-quoted individually. Creation keeps pyinfra's token
-    order: properties, ``-p``, ``-s``, ``-V``, then the dataset name. Clones place
-    the origin before the destination, and dependent destruction renders ``-R``.
+    Every argument is shell-quoted individually. Clones place the origin before the
+      destination, and dependent destruction renders ``-R``.
+
+    Yielded by ``_dataset_commands`` when a change is planned.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``action``, ``dataset_name``, ``properties``, ``recursive``, ``sparse``, ``volume_size``, ``origin``,
+      ``destroy_dependents``.
     """
 
     action: str
@@ -438,7 +516,12 @@ class ZfsDatasetCommand(Command):
 
 @dataclass(frozen=True)
 class ZfsSnapshotCommand(Command):
-    """Create a snapshot with ``zfs snap`` in pyinfra's argument order."""
+    """Command descriptor for ``_dataset_commands``.
+
+    Behavior: ``shell()`` renders the shell command string passed to the host.
+
+    Dataclass fields: ``snapshot_name``, ``properties``, ``recursive``.
+    """
 
     snapshot_name: str
     properties: tuple[tuple[str, str], ...] = ()
@@ -458,7 +541,16 @@ def _merge_properties(
     properties: Mapping[str, str] | tuple[tuple[str, str], ...] | None,
     extra_props: Mapping[str, Any],
 ) -> tuple[tuple[str, str], ...]:
-    """Merge pyinfra's mapping and shorthand, retaining insertion order."""
+    """Run the ``zfs._merge_properties`` helper.
+
+    Args:
+        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None): The
+            ``properties`` parameter.
+        extra_props (Mapping[str, Any]): The ``extra_props`` parameter.
+
+    Raises:
+        TypeError: When an argument has an unsupported type.
+    """
     if properties is not None and not isinstance(properties, (Mapping, tuple)):
         raise TypeError("properties must be a mapping or tuple of (key, value) pairs")
     merged = dict(properties or {})
@@ -483,6 +575,35 @@ async def _dataset_commands(
     create_only_mismatch: str = "fail",
     destroy_dependents: bool = False,
 ) -> AsyncGenerator[Command]:
+    """Run the ``zfs._dataset_commands`` operation.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        dataset_name (str): The ``dataset_name`` parameter.
+        present (bool): The ``present`` parameter.
+        recursive (bool): The ``recursive`` parameter.
+        sparse (bool | None): The ``sparse`` parameter.
+        volume_size (str | None): The ``volume_size`` parameter.
+        properties (tuple[tuple[str, str], ...]): The ``properties`` parameter.
+        snapshot (bool, optional): The ``snapshot`` parameter. Defaults to False.
+        destroy_recursive (bool | None, optional): The ``destroy_recursive`` parameter. Defaults
+            to None.
+        origin (str | None, optional): The ``origin`` parameter. Defaults to None.
+        create_only_mismatch (str, optional): The ``create_only_mismatch`` parameter. Defaults to
+            'fail'.
+        destroy_dependents (bool, optional): The ``destroy_dependents`` parameter. Defaults to
+            False.
+
+    **Commands yielded:**
+
+    Descriptor types yielded on changes: ``ZfsSnapshotCommand``, ``ZfsDatasetCommand``.
+
+    Raises:
+        ValueError: When an argument value or host response fails validation.
+        HostConnectionError: When the SSH connection to the host fails.
+        CommandNotFoundError: When a required command is not found on the host (exit
+            status 127).
+    """
     _validate_create_only_mismatch(create_only_mismatch)
     if origin and "@" in dataset_name:
         raise ValueError("cannot specify origin when operating on a snapshot")
@@ -590,32 +711,38 @@ async def dataset(
     Args:
         ctx (OpContext): Execution context for the operation.
         dataset_name (str): Name of the dataset, snapshot or volume to manage.
-        present (bool, optional): Whether the dataset should exist. Defaults to True.
+        present (bool, optional): Whether the dataset should exist. Defaults to
+            True.
         recursive (bool, optional): Create parent datasets or destroy children.
             Defaults to False.
         sparse (bool | None, optional): Create a sparse volume. Defaults to None.
-        volume_size (str | int | None, optional): Size passed to ``zfs create -V``.
-            Defaults to None.
-        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional):
-            ZFS properties to set. Use tuple pairs through ``op()`` so requests
-            remain hashable. Defaults to None.
+        volume_size (str | int | None, optional): Size passed to ``zfs create -V``. Defaults
+            to None.
+        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional): ZFS properties to set.
+            Use tuple pairs through ``op()`` so
+            requests remain hashable. Defaults to None.
         origin (str | None, optional): Snapshot to clone when the dataset is absent.
             Defaults to None.
         create_only_mismatch (str, optional): Policy for differing create-only
-            properties on an existing dataset: ``fail``, ``warn`` or ``ignore``.
-            Defaults to "fail".
-        destroy_dependents (bool, optional): Destroy dependent clones as well as
-            the dataset with ``zfs destroy -R``. Defaults to False.
-        **kwargs: Additional ZFS properties, merged over ``properties``.
+            properties on an existing dataset: ``fail``, ``warn`` or ``ignore``. Defaults to
+            'fail'.
+        destroy_dependents (bool, optional): Destroy dependent clones as well as the
+            dataset with ``zfs destroy -R``. Defaults to False.
+        **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ZFS dataset commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    zfs create -V
+    zfs destroy -R
     ```
+
+    Generated ZFS dataset commands.
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``zfs.dataset`` parity plus Ansible's clone and property policies.
@@ -658,26 +785,31 @@ async def snapshot(
     Args:
         ctx (OpContext): Execution context for the operation.
         snapshot_name (str): Snapshot name, including the ``@`` separator.
-        present (bool, optional): Whether the snapshot should exist. Defaults to True.
+        present (bool, optional): Whether the snapshot should exist. Defaults to
+            True.
         recursive (bool, optional): Snapshot child datasets. Defaults to False.
-        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional):
-            ZFS properties to set. Use tuple pairs through ``op()`` so requests
-            remain hashable. Defaults to None.
+        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional): ZFS properties to set.
+            Use tuple pairs through ``op()`` so
+            requests remain hashable. Defaults to None.
         create_only_mismatch (str, optional): Policy for differing create-only
-            properties on an existing snapshot: ``fail``, ``warn`` or ``ignore``.
-            Defaults to "fail".
-        destroy_dependents (bool, optional): Destroy dependent clones as well as
-            the snapshot with ``zfs destroy -R``. Defaults to False.
-        **kwargs: Additional ZFS properties, merged over ``properties``.
+            properties on an existing snapshot: ``fail``, ``warn`` or ``ignore``. Defaults to
+            'fail'.
+        destroy_dependents (bool, optional): Destroy dependent clones as well as the
+            snapshot with ``zfs destroy -R``. Defaults to False.
+        **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ZFS snapshot commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    zfs destroy -R
     ```
+
+    Generated ZFS snapshot commands.
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``zfs.snapshot`` parity: a missing snapshot uses ``zfs snap``;
@@ -725,24 +857,29 @@ async def volume(
         present (bool, optional): Whether the volume should exist. Defaults to True.
         recursive (bool, optional): Create parent datasets or destroy children.
             Defaults to False.
-        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional):
-            ZFS properties to set. Use tuple pairs through ``op()`` so requests
-            remain hashable. Defaults to None.
+        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional): ZFS properties to set.
+            Use tuple pairs through ``op()`` so
+            requests remain hashable. Defaults to None.
         create_only_mismatch (str, optional): Policy for differing create-only
-            properties on an existing volume: ``fail``, ``warn`` or ``ignore``.
-            Defaults to "fail".
-        destroy_dependents (bool, optional): Destroy dependent clones as well as
-            the volume with ``zfs destroy -R``. Defaults to False.
-        **kwargs: Additional ZFS properties, merged over ``properties``.
+            properties on an existing volume: ``fail``, ``warn`` or ``ignore``. Defaults to
+            'fail'.
+        destroy_dependents (bool, optional): Destroy dependent clones as well as the
+            volume with ``zfs destroy -R``. Defaults to False.
+        **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ZFS volume commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    zfs create -V
+    zfs destroy -R
     ```
+
+    Generated ZFS volume commands.
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``zfs.volume`` parity: ``dataset`` with ``volume_size=size``. Size is
@@ -779,29 +916,34 @@ async def filesystem(
     Args:
         ctx (OpContext): Execution context for the operation.
         fs_name (str): Name of the filesystem to manage.
-        present (bool, optional): Whether the filesystem should exist. Defaults to True.
+        present (bool, optional): Whether the filesystem should exist. Defaults to
+            True.
         recursive (bool, optional): Create parent datasets or destroy children.
             Defaults to False.
-        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional):
-            ZFS properties to set. Use tuple pairs through ``op()`` so requests
-            remain hashable. Defaults to None.
+        properties (Mapping[str, str] | tuple[tuple[str, str], ...] | None, optional): ZFS properties to set.
+            Use tuple pairs through ``op()`` so
+            requests remain hashable. Defaults to None.
         origin (str | None, optional): Snapshot to clone when the filesystem is
             absent. Defaults to None.
         create_only_mismatch (str, optional): Policy for differing create-only
-            properties on an existing filesystem: ``fail``, ``warn`` or ``ignore``.
-            Defaults to "fail".
-        destroy_dependents (bool, optional): Destroy dependent clones as well as
-            the filesystem with ``zfs destroy -R``. Defaults to False.
-        **kwargs: Additional ZFS properties, merged over ``properties``.
+            properties on an existing filesystem: ``fail``, ``warn`` or ``ignore``. Defaults
+            to 'fail'.
+        destroy_dependents (bool, optional): Destroy dependent clones as well as the
+            filesystem with ``zfs destroy -R``. Defaults to False.
+        **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated ZFS filesystem commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```bash
+    zfs destroy -R
     ```
+
+    Generated ZFS filesystem commands.
+
+    Note: Implementation details
+        Command descriptors are yielded lazily by the async generator as the plan is
+        built; ``shell()`` and ``transfer()`` render command lines and payloads when descriptors
+        are materialized, and ``ctx.changed`` records whether work was requested.
     """
 
     # pyinfra ``zfs.filesystem`` parity plus Ansible's clone and property policies:
