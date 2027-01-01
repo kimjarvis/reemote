@@ -9,35 +9,21 @@ compose package-manager and [`systemd`](systemd.md) operations for those tasks.
     options:
       show_root_heading: false
       members:
-        - LxdContainer
         - LxdContainers
-        - LxdImage
-        - LxdImageAlias
         - LxdImageAliases
         - LxdImages
-        - LxdInstance
         - LxdInstanceConfig
         - LxdInstances
         - LxdInstanceSnapshots
         - LxdInstanceState
-        - LxdInstanceStateData
-        - LxdNetwork
         - LxdNetworks
-        - LxdOperation
         - LxdOperations
-        - LxdProfile
         - LxdProfiles
-        - LxdProject
         - LxdProjectConfig
         - LxdProjects
         - LxdServerInfo
-        - LxdServerInfoData
         - LxdServerResources
-        - LxdServerResourcesData
-        - LxdSnapshot
-        - LxdStoragePool
         - LxdStoragePools
-        - LxdStorageVolume
         - LxdStorageVolumes
         - container
         - image

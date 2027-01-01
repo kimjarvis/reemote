@@ -14,35 +14,20 @@ not install the server or manage its service; compose package-manager and
     options:
       show_root_heading: false
       members:
-        - PostgresqlConnection
         - PostgresqlConnections
-        - PostgresqlDatabase
         - PostgresqlDatabases
-        - PostgresqlDefaultPrivilege
         - PostgresqlDefaultPrivileges
-        - PostgresqlExtension
         - PostgresqlExtensions
-        - PostgresqlIndex
         - PostgresqlIndexes
-        - PostgresqlPrivilege
         - PostgresqlPrivileges
-        - PostgresqlPublication
         - PostgresqlPublications
         - PostgresqlReplication
-        - PostgresqlReplicationClient
-        - PostgresqlRole
-        - PostgresqlRoleMembership
         - PostgresqlRoleMemberships
         - PostgresqlRoles
-        - PostgresqlSchema
         - PostgresqlSchemas
-        - PostgresqlSetting
         - PostgresqlSettings
-        - PostgresqlSubscription
         - PostgresqlSubscriptions
-        - PostgresqlTable
         - PostgresqlTables
-        - PostgresqlTablespace
         - PostgresqlTablespaces
         - database
         - dump

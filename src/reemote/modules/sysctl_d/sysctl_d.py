@@ -205,7 +205,11 @@ async def _read_drop_in(
 class SysctlDropInFiles:
     """The sorted ``*.conf`` drop-in paths in one sysctl.d directory.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(SysctlDropInFiles, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Directory whose `*.conf` drop-in files are listed; defaults to `/etc/sysctl.d`. | `'/etc/sysctl.d'` |
 
     **Commands:**
 
@@ -215,7 +219,7 @@ class SysctlDropInFiles:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -269,7 +273,11 @@ class SysctlDropInFiles:
 class SysctlDropInConfig:
     """One drop-in's parsed ``key -> value`` settings, or ``{}`` when absent.
 
-    Pass ``file_path`` to ``process`` (``ctx.facts.get(SysctlDropInConfig, <file_path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `file_path` | `str` | Path of the drop-in file whose `key = value` settings are parsed. | <em>required</em> |
 
     **Commands:**
 
@@ -279,7 +287,7 @@ class SysctlDropInConfig:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -326,7 +334,7 @@ class SysctlEffective:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -378,7 +386,11 @@ class SysctlEffective:
 class _SysctlDropInContent:
     """Private raw-content read backing the key-preserving setting edit.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_SysctlDropInContent, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the drop-in file whose raw text is read. | <em>required</em> |
 
     **Returns:**
 

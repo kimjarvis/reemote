@@ -399,7 +399,7 @@ class NftablesRuleset(_NftablesFact):
 
     **Returns:**
 
-    `dict[str, ```Any```]`
+    ``dict[str, Any]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -423,7 +423,11 @@ class NftablesRuleset(_NftablesFact):
 class NftablesTables(_NftablesFact):
     """Active nftables tables keyed by ``(family, name)``.
 
-    Pass ``family`` to ``process`` (``ctx.facts.get(NftablesTables, <family>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `family` | <code>str &#124; None</code> | Optional address family (`ip`, `ip6`, `inet`, `arp`, `bridge` or `netdev`) to filter the results to; `None` includes every family. | `None` |
 
     **Commands:**
 
@@ -463,8 +467,12 @@ class NftablesTables(_NftablesFact):
 class NftablesChains(_NftablesFact):
     """Active chains keyed by ``(family, table, name)``.
 
-    Pass ``family`` (``str | None``), default ``None`` and ``table`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `family` | <code>str &#124; None</code> | Optional address family (`ip`, `ip6`, `inet`, `arp`, `bridge` or `netdev`) to filter the results to; `None` includes every family. | `None` |
+    | `table` | <code>str &#124; None</code> | Optional table name to filter the results to; `None` includes every table. | `None` |
 
     **Commands:**
 
@@ -504,8 +512,12 @@ class NftablesChains(_NftablesFact):
 class NftablesSets(_NftablesFact):
     """Named sets and maps keyed by ``(family, table, name)``.
 
-    Pass ``family`` (``str | None``), default ``None`` and ``table`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `family` | <code>str &#124; None</code> | Optional address family (`ip`, `ip6`, `inet`, `arp`, `bridge` or `netdev`) to filter the results to; `None` includes every family. | `None` |
+    | `table` | <code>str &#124; None</code> | Optional table name to filter the results to; `None` includes every table. | `None` |
 
     **Commands:**
 
@@ -551,8 +563,13 @@ class NftablesSets(_NftablesFact):
 class NftablesRules(_NftablesFact):
     """Rules with their handles, expressions and counters.
 
-    Pass ``family`` (``str | None``), default ``None``, ``table`` (``str | None``), default ``None`` and
-      ``chain`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `family` | <code>str &#124; None</code> | Optional address family (`ip`, `ip6`, `inet`, `arp`, `bridge` or `netdev`) to filter the results to; `None` includes every family. | `None` |
+    | `table` | <code>str &#124; None</code> | Optional table name to filter the results to; `None` includes every table. | `None` |
+    | `chain` | <code>str &#124; None</code> | Optional chain name to filter the rules to; `None` includes every chain. | `None` |
 
     **Commands:**
 

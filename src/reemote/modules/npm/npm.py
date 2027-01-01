@@ -320,11 +320,16 @@ class NpmPackageInfo(TypedDict):
 
 
 class NpmPackages:
-    """The installed npm packages, as [`NpmPackageInfo`][reemote.modules.npm.npm.NpmPackageInfo] entries.
+    """The installed npm packages, as ``NpmPackageInfo`` entries.
 
-    Pass ``directory`` (``str | None``), default ``None``, ``prefix`` (``str | None``), default ``None``,
-      ``executable`` (``str | None``), default ``None`` and ``registry`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `directory` | <code>str &#124; None</code> | Optional project directory whose local npm tree is queried (`cd <directory> && ...`); `None` queries the global tree. | `None` |
+    | `prefix` | <code>str &#124; None</code> | Optional npm global prefix passed as an `NPM_CONFIG_PREFIX=` environment variable; ignored for a project directory. | `None` |
+    | `executable` | <code>str &#124; None</code> | Optional npm executable name or path; `None` runs `npm` from `PATH`. | `None` |
+    | `registry` | <code>str &#124; None</code> | Optional registry URL passed as `--registry`. | `None` |
 
     **Commands:**
 
@@ -335,7 +340,12 @@ class NpmPackages:
 
     **Returns:**
 
-    `list[`[`NpmPackageInfo`][reemote.modules.npm.npm.NpmPackageInfo]`]`
+    ``list[NpmPackageInfo]``
+
+    ::: reemote.modules.npm.npm.NpmPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -501,9 +511,14 @@ class NpmOutdatedInfo(TypedDict):
 class NpmOutdated:
     """Installed npm packages with pending updates, from ``npm outdated``.
 
-    Pass ``directory`` (``str | None``), default ``None``, ``prefix`` (``str | None``), default ``None``,
-      ``executable`` (``str | None``), default ``None`` and ``registry`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `directory` | <code>str &#124; None</code> | Optional project directory whose local npm tree is queried (`cd <directory> && ...`); `None` queries the global tree. | `None` |
+    | `prefix` | <code>str &#124; None</code> | Optional npm global prefix passed as an `NPM_CONFIG_PREFIX=` environment variable; ignored for a project directory. | `None` |
+    | `executable` | <code>str &#124; None</code> | Optional npm executable name or path; `None` runs `npm` from `PATH`. | `None` |
+    | `registry` | <code>str &#124; None</code> | Optional registry URL passed as `--registry`. | `None` |
 
     **Commands:**
 
@@ -514,7 +529,12 @@ class NpmOutdated:
 
     **Returns:**
 
-    `list[`[`NpmOutdatedInfo`][reemote.modules.npm.npm.NpmOutdatedInfo]`]`
+    ``list[NpmOutdatedInfo]``
+
+    ::: reemote.modules.npm.npm.NpmOutdatedInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

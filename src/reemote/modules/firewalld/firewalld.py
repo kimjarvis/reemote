@@ -629,7 +629,10 @@ class FirewalldStatus:
 
     **Returns:**
 
-    [`FirewalldStatusInfo`][reemote.modules.firewalld.firewalld.FirewalldStatusInfo]
+    ::: reemote.modules.firewalld.firewalld.FirewalldStatusInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -947,7 +950,11 @@ def _zone_record(active: bool, fields: dict[str, list[str]]) -> FirewalldZone:
 class FirewalldZones:
     """Every firewalld zone and its complete configuration.
 
-    Pass ``permanent`` to ``process`` (``ctx.facts.get(FirewalldZones, <permanent>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `permanent` | `bool` | Read or query the permanent configuration (`--permanent`) instead of the runtime configuration. | `False` |
 
     **Commands:**
 
@@ -957,7 +964,12 @@ class FirewalldZones:
 
     **Returns:**
 
-    `dict[str, `[`FirewalldZone`][reemote.modules.firewalld.firewalld.FirewalldZone]`]`
+    ``dict[str, FirewalldZone]``
+
+    ::: reemote.modules.firewalld.firewalld.FirewalldZone
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1190,7 +1202,12 @@ class FirewalldServices:
 
     **Returns:**
 
-    `dict[str, `[`FirewalldService`][reemote.modules.firewalld.firewalld.FirewalldService]`]`
+    ``dict[str, FirewalldService]``
+
+    ::: reemote.modules.firewalld.firewalld.FirewalldService
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1301,17 +1318,26 @@ class FirewalldServices:
 class _FirewalldServiceDefinition:
     """One permanent firewalld service definition (private probe).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `service` | `str` | Name of the firewalld service definition to read. | <em>required</em> |
+
     Backs the ``service`` operation's idempotence; not part of the public fact surface.
       The table fact stays available for audits, but reading it costs one ``firewall-cmd``
       round-trip per definition -- a modern daemon ships 200+ of them, so the loop runs
       to ~50s per read on a four-core host and an operation that only needs to know
       about *its* service should not pay for all the others.
 
-    Pass ``service`` to ``process`` (``ctx.facts.get(_FirewalldServiceDefinition, <service>)``).
-
     **Returns:**
 
-    [`FirewalldService`][reemote.modules.firewalld.firewalld.FirewalldService] | None
+    ``FirewalldService`` | None
+
+    ::: reemote.modules.firewalld.firewalld.FirewalldService
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1437,7 +1463,11 @@ class FirewalldIpSet(TypedDict):
 class FirewalldIpSets:
     """Every firewalld ipset container, its options and its member entries.
 
-    Pass ``permanent`` to ``process`` (``ctx.facts.get(FirewalldIpSets, <permanent>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `permanent` | `bool` | Read or query the permanent configuration (`--permanent`) instead of the runtime configuration. | `False` |
 
     **Commands:**
 
@@ -1447,7 +1477,12 @@ class FirewalldIpSets:
 
     **Returns:**
 
-    `dict[str, `[`FirewalldIpSet`][reemote.modules.firewalld.firewalld.FirewalldIpSet]`]`
+    ``dict[str, FirewalldIpSet]``
+
+    ::: reemote.modules.firewalld.firewalld.FirewalldIpSet
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1624,7 +1659,11 @@ class FirewalldPolicy(TypedDict):
 class FirewalldPolicies:
     """Every firewalld policy and its ingress/egress zone pairing.
 
-    Pass ``permanent`` to ``process`` (``ctx.facts.get(FirewalldPolicies, <permanent>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `permanent` | `bool` | Read or query the permanent configuration (`--permanent`) instead of the runtime configuration. | `False` |
 
     **Commands:**
 
@@ -1634,7 +1673,12 @@ class FirewalldPolicies:
 
     **Returns:**
 
-    `dict[str, `[`FirewalldPolicy`][reemote.modules.firewalld.firewalld.FirewalldPolicy]`]`
+    ``dict[str, FirewalldPolicy]``
+
+    ::: reemote.modules.firewalld.firewalld.FirewalldPolicy
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

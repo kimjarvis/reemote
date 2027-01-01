@@ -142,7 +142,13 @@ class WireguardPeerConfig:
 class WireguardInterfaces:
     """The active WireGuard interface names.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -152,7 +158,7 @@ class WireguardInterfaces:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -201,10 +207,15 @@ class WireguardInterfaces:
 class WireguardPublicKey:
     """The local public key for an interface, or None when unavailable.
 
-    Pass ``interface`` (``str``), default ``'wg0'`` and ``key_dir`` (``str``), default ``'/etc/wireguard'`` to
-      ``process``.
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `interface` | `str` | WireGuard interface name, validated as a Linux interface name of at most 15 characters. | `'wg0'` |
+    | `key_dir` | `str` | Directory holding the interface's private key and configuration files. | `'/etc/wireguard'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -276,9 +287,14 @@ class WireguardPublicKey:
 class WireguardPeers:
     """The live peers of an interface, keyed by public key.
 
-    Pass ``interface`` to ``process`` (``ctx.facts.get(WireguardPeers, <interface>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `interface` | `str` | WireGuard interface name, validated as a Linux interface name of at most 15 characters. | `'wg0'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -288,7 +304,12 @@ class WireguardPeers:
 
     **Returns:**
 
-    `dict[str, `[`WireguardPeerInfo`][reemote.modules.wireguard.wireguard.WireguardPeerInfo]`]`
+    ``dict[str, WireguardPeerInfo]``
+
+    ::: reemote.modules.wireguard.wireguard.WireguardPeerInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -383,7 +404,11 @@ class WireguardPeers:
 class WireguardServiceState:
     """The runtime and boot state of ``wg-quick@<interface>.service``.
 
-    Pass ``interface`` to ``process`` (``ctx.facts.get(WireguardServiceState, <interface>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `interface` | `str` | WireGuard interface name, validated as a Linux interface name of at most 15 characters. | `'wg0'` |
 
     **Commands:**
 
@@ -453,13 +478,18 @@ class WireguardServiceState:
 class WireguardConfig:
     """The raw WireGuard interface configuration, or None when absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `interface` | `str` | WireGuard interface name, validated as a Linux interface name of at most 15 characters. | `'wg0'` |
+    | `key_dir` | `str` | Directory holding the interface's private key and configuration files. | `'/etc/wireguard'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     The returned text includes the private key. Treat it as a secret: do not print it,
       serialize it into reports, or write it to an unprotected file.
-
-    Pass ``interface`` (``str``), default ``'wg0'`` and ``key_dir`` (``str``), default ``'/etc/wireguard'`` to
-      ``process``.
-
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
 
     **Commands:**
 
@@ -531,14 +561,19 @@ class WireguardConfig:
 class _WireguardConfigTemplate(WireguardConfig):
     """Read config with the private key masked, checking it against the key file.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `interface` | `str` | WireGuard interface name, validated as a Linux interface name of at most 15 characters. | `'wg0'` |
+    | `key_dir` | `str` | Directory holding the interface's private key and configuration files. | `'/etc/wireguard'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     Only a matching key becomes the template placeholder. Missing or changed keys
       produce a different marker so configuration reconciliation sees drift. The real
       transport performs this comparison on the target, not the controller.
-
-    Pass ``interface`` (``str``), default ``'wg0'`` and ``key_dir`` (``str``), default ``'/etc/wireguard'`` to
-      ``process``.
-
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
 
     **Returns:**
 
@@ -697,13 +732,18 @@ class _WireguardForwarding:
 class _WireguardFileMetadata:
     """Existence, numeric ownership and mode of one managed file.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_WireguardFileMetadata, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the managed file whose existence, ownership and mode are probed. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Returns:**
 
-    `dict[str, ```Any```]`
+    ``dict[str, Any]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -762,13 +802,19 @@ class _WireguardFileMetadata:
 class _WireguardKeyFile:
     """Whether a private key file exists, is valid and has secure metadata.
 
-    Pass ``interface`` (``str``) and ``key_dir`` (``str``) to ``process``.
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `interface` | `str` | WireGuard interface name, validated as a Linux interface name of at most 15 characters. | <em>required</em> |
+    | `key_dir` | `str` | Directory holding the interface's private key and configuration files. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | <em>required</em> |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | <em>required</em> |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | <em>required</em> |
 
     **Returns:**
 
-    `dict[str, ```Any```]`
+    ``dict[str, Any]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -830,9 +876,14 @@ class _WireguardKeyFile:
 class _WireguardPeerConfigChecksum:
     """Checksum recorded after successfully applying hostname-bearing peers.
 
-    Pass ``interface`` to ``process`` (``ctx.facts.get(_WireguardPeerConfigChecksum, <interface>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `interface` | `str` | WireGuard interface name, validated as a Linux interface name of at most 15 characters. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | <em>required</em> |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | <em>required</em> |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | <em>required</em> |
 
     **Returns:**
 

@@ -192,7 +192,11 @@ def _protected_exists_command(path: str) -> str:
 class StepCaInitialized:
     """Whether the CA configuration exists; initialization is never repeated.
 
-    Pass ``config_path`` to ``process`` (``ctx.facts.get(StepCaInitialized, <config_path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `config_path` | `str` | Path of the CA configuration file checked for existence; defaults to `/etc/step-ca/config/ca.json`. | `'/etc/step-ca/config/ca.json'` |
 
     **Commands:**
 
@@ -234,7 +238,11 @@ class StepCaInitialized:
 class StepCaConfig:
     """Parsed ``ca.json``, or ``None`` when the CA is not initialized.
 
-    Pass ``config_path`` to ``process`` (``ctx.facts.get(StepCaConfig, <config_path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `config_path` | `str` | Path of the CA `ca.json` file to parse; defaults to `/etc/step-ca/config/ca.json`. | `'/etc/step-ca/config/ca.json'` |
 
     **Commands:**
 
@@ -324,7 +332,11 @@ def _certificate_name(distinguished_name: Any, structured: Any) -> str:
 class StepCaCertInfo:
     """Inspect a local CA certificate through ``step certificate inspect``.
 
-    Pass ``cert_path`` to ``process`` (``ctx.facts.get(StepCaCertInfo, <cert_path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `cert_path` | `str` | Path of the CA certificate inspected with `step certificate inspect`; defaults to `/etc/step-ca/certs/root_ca.crt`. | `'/etc/step-ca/certs/root_ca.crt'` |
 
     **Commands:**
 
@@ -334,7 +346,12 @@ class StepCaCertInfo:
 
     **Returns:**
 
-    [`StepCaCertMetadata`][reemote.modules.step_ca.step_ca.StepCaCertMetadata] | None
+    ``StepCaCertMetadata`` | None
+
+    ::: reemote.modules.step_ca.step_ca.StepCaCertMetadata
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -386,7 +403,11 @@ class StepCaCertInfo:
 class _StepGroup:
     """Read the ``_StepGroup`` host fact.
 
-    Pass ``group`` to ``process`` (``ctx.facts.get(_StepGroup, <group>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `group` | `str` | Group name queried with `getent group`. | <em>required</em> |
 
     **Returns:**
 
@@ -408,7 +429,11 @@ class _StepGroup:
 class _StepUser:
     """Read the ``_StepUser`` host fact.
 
-    Pass ``user`` to ``process`` (``ctx.facts.get(_StepUser, <user>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user` | `str` | User name queried with `getent passwd`, returning its login shell. | <em>required</em> |
 
     **Returns:**
 
@@ -432,7 +457,11 @@ class _StepUser:
 class _StepDirectory:
     """Read the ``_StepDirectory`` host fact.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_StepDirectory, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Directory path whose owner, group and mode are probed. | <em>required</em> |
 
     **Returns:**
 
@@ -461,7 +490,11 @@ class _StepDirectory:
 class _StepFileStats:
     """Read the ``_StepFileStats`` host fact.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_StepFileStats, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | File path whose owner, group and mode are probed. | <em>required</em> |
 
     **Returns:**
 
@@ -514,7 +547,11 @@ async def _protected_stats(host: Host, path: str) -> tuple[str, str, str] | None
 class _StepUnit:
     """Read the ``_StepUnit`` host fact.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_StepUnit, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the unit file whose raw text is read. | <em>required</em> |
 
     **Returns:**
 
@@ -539,7 +576,11 @@ class _StepUnit:
 class _StepService:
     """Read the ``_StepService`` host fact.
 
-    Pass ``service`` to ``process`` (``ctx.facts.get(_StepService, <service>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `service` | `str` | Service name checked with `systemctl is-active` and `systemctl is-enabled`. | <em>required</em> |
 
     **Returns:**
 

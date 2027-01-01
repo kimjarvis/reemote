@@ -105,7 +105,13 @@ def _spool_path(kind: str, identity: str) -> str:
 class _CrowdSecFact:
     """Shared seam-first, identity-aware transport for CrowdSec facts.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Returns:**
 
@@ -164,7 +170,13 @@ class _CrowdSecFact:
 class CrowdSecVersion(_CrowdSecFact):
     """The installed CrowdSec engine version, or None when unavailable.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -226,6 +238,14 @@ class CrowdSecVersion(_CrowdSecFact):
 class CrowdSecDecisions(_CrowdSecFact):
     """Active decisions flattened from CrowdSec's alerts JSON response.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     **Commands:**
 
     ```bash
@@ -271,6 +291,14 @@ class CrowdSecDecisions(_CrowdSecFact):
 class CrowdSecCollections(_CrowdSecFact):
     """Installed Hub collections keyed by collection name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     **Commands:**
 
     ```bash
@@ -301,6 +329,14 @@ class CrowdSecCollections(_CrowdSecFact):
 
 class CrowdSecBouncers(_CrowdSecFact):
     """Registered remediation components keyed by bouncer name.
+
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -333,6 +369,14 @@ class CrowdSecBouncers(_CrowdSecFact):
 class CrowdSecMachines(_CrowdSecFact):
     """Machines enrolled with the Local API, keyed by machine ID.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     **Commands:**
 
     ```bash
@@ -363,6 +407,14 @@ class CrowdSecMachines(_CrowdSecFact):
 
 class CrowdSecHubStatus(_CrowdSecFact):
     """Installed Hub items grouped by type, with local status and version.
+
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -399,9 +451,14 @@ class CrowdSecHubStatus(_CrowdSecFact):
 class CrowdSecAcquisConfigFile(_CrowdSecFact):
     """Raw acquisition configuration text, distinguishing absent from empty.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(CrowdSecAcquisConfigFile, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the acquisition configuration file to read. | `'/etc/crowdsec/acquis.yaml'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 

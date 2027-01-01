@@ -379,12 +379,17 @@ def _seam_hidden(host: Host, path: str | None) -> bool:
 class AuthorizedKeys:
     """The SSH public keys listed in a user's ``~/.ssh/authorized_keys`` file.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user` | `str` | User whose `authorized_keys` file is read; the default path expands `~user` in the shell. | <em>required</em> |
+    | `path` | <code>str &#124; None</code> | Optional explicit key-file path; `None` reads `~user/.ssh/authorized_keys`. | `None` |
+
     A key file the login user cannot see -- because a directory above it denies
       traversal -- is re-probed elevated with the host's own escalation tool, so a
       hidden file is never reported as a file with no keys; the run-as user and any
       password come from the inventory ``privilege`` data, never from a fact or an operation.
-
-    Pass ``user`` (``str``) and ``path`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -394,7 +399,7 @@ class AuthorizedKeys:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -555,6 +560,12 @@ class AuthorizedKeys:
 class AuthorizedKeysFile:
     """The current content of one remote file, or None when absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file whose raw content is read. | <em>required</em> |
+
     The namespace's path-generic raw-content fact: read by [`server.user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] for the key file,
       by [`server.etc_hosts`][reemote.modules.server.server.etc_hosts] for the hosts file it rewrites, by [`server.locale`][reemote.modules.server.server.locale] for ``/etc/locale.gen`` and by [`server.security_limit`][reemote.modules.server.server.security_limit]
       for ``/etc/security/limits.conf``.
@@ -564,8 +575,6 @@ class AuthorizedKeysFile:
       never reported as an absent one, nor as the empty file an operation would rewrite
       from scratch; the run-as user and any password come from the inventory ``privilege``
       data, never from an operation.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(AuthorizedKeysFile, <path>)``).
 
     **Commands:**
 
@@ -820,7 +829,11 @@ def _check_env_name(name: str) -> None:
 class Env:
     """The value of a given environment variable on the server (e.g. ``PATH``).
 
-    Pass ``name`` to ``process`` (``ctx.facts.get(Env, <name>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `name` | `str` | Name of the environment variable to read; validated as a shell identifier so `$name` expands. | <em>required</em> |
 
     **Commands:**
 
@@ -903,7 +916,11 @@ class Env:
 class EtcHosts:
     """``/etc/hosts`` parsed as a mapping of IP address to hostnames.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(EtcHosts, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the hosts file to parse; defaults to `/etc/hosts`. | `'/etc/hosts'` |
 
     **Commands:**
 
@@ -1161,7 +1178,7 @@ class FstabEntry(TypedDict):
             spelling.
 
     Note: Implementation details
-        The single record [`Fstab`][reemote.modules.server.server.Fstab] returns for one entry, the [`PortInfo`][reemote.modules.server.server.PortInfo]/ ``AptSource`` shape:
+        The single record [`Fstab`][reemote.modules.server.server.Fstab] returns for one entry, the ``PortInfo``/ ``AptSource`` shape:
           ``options`` is a tuple so the record stays hashable and value-equal across the two
           deploy phases, and the numeric columns are ``None`` rather than a crash when
           the file spells them oddly.
@@ -1189,7 +1206,11 @@ class FstabEntry(TypedDict):
 class Fstab:
     """``/etc/fstab`` parsed as a mapping of mount point to fstab entry.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(Fstab, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the fstab file to parse; defaults to `/etc/fstab`. | `'/etc/fstab'` |
 
     **Commands:**
 
@@ -1199,14 +1220,19 @@ class Fstab:
 
     **Returns:**
 
-    `dict[str, `[`FstabEntry`][reemote.modules.server.server.FstabEntry]`]`
+    ``dict[str, FstabEntry]``
+
+    ::: reemote.modules.server.server.FstabEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
         Gives Ansible's ``mount`` module its persistent half:
-          each active line of the file at ``path`` (``/etc/fstab`` by default) becomes a [`FstabEntry`][reemote.modules.server.server.FstabEntry]
+          each active line of the file at ``path`` (``/etc/fstab`` by default) becomes a ``FstabEntry``
           keyed by its mount point, for example::
         { "/": {"device": "/dev/mapper/root", "mountpoint": "/", "fs_type": "ext4",
           "options": ("errors=remount-ro",), "dump": 0, "passno": 1}, "/swapfile":
@@ -1266,7 +1292,7 @@ class Fstab:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FstabEntry]:
-        """Parse fstab rows into the mount point -> [`FstabEntry`][reemote.modules.server.server.FstabEntry] mapping.
+        """Parse fstab rows into the mount point -> ``FstabEntry`` mapping.
 
         Comments and blank lines are dropped, lines with fewer than six columns are
           skipped, tabs and spaces separate fields alike, and a non-numeric ``dump``/``passno``
@@ -1327,7 +1353,7 @@ class GroupEntry(TypedDict):
             not a member named by the empty string).
 
     Note: Implementation details
-        The single record [`GroupDetails`][reemote.modules.server.server.GroupDetails] returns for one group, the [`FstabEntry`][reemote.modules.server.server.FstabEntry]/[`PortInfo`][reemote.modules.server.server.PortInfo] shape:
+        The single record [`GroupDetails`][reemote.modules.server.server.GroupDetails] returns for one group, the ``FstabEntry``/``PortInfo`` shape:
           ``members`` is a tuple so the record stays hashable and value-equal across the two
           deploy phases, and a non-numeric gid reads as ``None`` rather than crashing the
           parse.
@@ -1358,7 +1384,12 @@ class GroupDetails:
 
     **Returns:**
 
-    `dict[str, `[`GroupEntry`][reemote.modules.server.server.GroupEntry]`]`
+    ``dict[str, GroupEntry]``
+
+    ::: reemote.modules.server.server.GroupEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1366,7 +1397,7 @@ class GroupDetails:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
-        Gives Ansible's ``group`` module its reconciliation half. Each colon-bearing line of ``/etc/group`` becomes a [`GroupEntry`][reemote.modules.server.server.GroupEntry] keyed by its group
+        Gives Ansible's ``group`` module its reconciliation half. Each colon-bearing line of ``/etc/group`` becomes a ``GroupEntry`` keyed by its group
           name, for example::
         { "developers": {"gid": 10000, "members": ("alice", "bob")}, "nogroup":
           {"gid": 65534, "members": ()}, }
@@ -1415,7 +1446,7 @@ class GroupDetails:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, GroupEntry]:
-        """Parse ``/etc/group`` rows into the name -> [`GroupEntry`][reemote.modules.server.server.GroupEntry] mapping.
+        """Parse ``/etc/group`` rows into the name -> ``GroupEntry`` mapping.
 
         Lines without a colon are dropped, the second (password) column is skipped, a
           non-numeric third column reads as ``None``, and the comma-separated fourth column
@@ -1468,7 +1499,7 @@ class Groups:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1597,7 +1628,11 @@ class HasGui:
 class Home:
     """A user's home directory (e.g. ``/home/reemote``), or None.
 
-    Pass ``user`` to ``process`` (``ctx.facts.get(Home, <user>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user` | `str` | User whose home directory is resolved through `~user`; an empty string expands the login user's home. | `''` |
 
     **Commands:**
 
@@ -2251,7 +2286,7 @@ class LinuxDistribution:
 
     **Returns:**
 
-    `dict[str, ```Any```]`
+    ``dict[str, Any]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -2538,7 +2573,7 @@ class LinuxGui:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -2655,7 +2690,7 @@ class Locales:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -2716,7 +2751,7 @@ class LsbRelease:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -2984,7 +3019,12 @@ def _check_port(port: int, protocol: str) -> None:
 class Port:
     """Whether a port has a listening socket, and what owns it.
 
-    Pass ``port`` (``int``) and ``protocol`` (``str``), default ``'tcp'`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `port` | `int` | TCP or UDP port number to check for a listening socket. | <em>required</em> |
+    | `protocol` | `str` | Transport protocol (`tcp` or `udp`) checked in the port validation and passed to the socket-listing tool. | `'tcp'` |
 
     **Commands:**
 
@@ -2994,7 +3034,10 @@ class Port:
 
     **Returns:**
 
-    [`PortInfo`][reemote.modules.server.server.PortInfo]
+    ::: reemote.modules.server.server.PortInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -3057,7 +3100,7 @@ class Port:
 
     @classmethod
     def parse(cls, output: Iterable[str], tool: str) -> PortInfo:
-        """Parse the tool's rows into the [`PortInfo`][reemote.modules.server.server.PortInfo] record. Pure.
+        """Parse the tool's rows into the ``PortInfo`` record. Pure.
 
         Dispatches on the tool name exactly like ``command``. Blank lines are never rows, and
           the ``ss``/``netstat`` shells have already filtered by port, so empty output reads as
@@ -3188,7 +3231,11 @@ class HttpEndpointInfo(TypedDict):
 class HttpEndpoint:
     """The HTTP status code and body of a URL, read on the host with ``curl``.
 
-    Pass ``url`` to ``process`` (``ctx.facts.get(HttpEndpoint, <url>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `url` | `str` | URL fetched on the host with `curl`; validated and shell-quoted. | <em>required</em> |
 
     **Commands:**
 
@@ -3198,7 +3245,10 @@ class HttpEndpoint:
 
     **Returns:**
 
-    [`HttpEndpointInfo`][reemote.modules.server.server.HttpEndpointInfo]
+    ::: reemote.modules.server.server.HttpEndpointInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -3356,7 +3406,12 @@ class TcpEndpointInfo(TypedDict):
 class TcpEndpoint:
     """Whether a TCP connect from the host to ``address:port`` succeeds.
 
-    Pass ``address`` (``str``) and ``port`` (``int``) to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `address` | `str` | Hostname or IP address to connect to; validated and shell-quoted. | <em>required</em> |
+    | `port` | `int` | TCP port number to probe, checked in the valid port range. | <em>required</em> |
 
     **Commands:**
 
@@ -3367,7 +3422,10 @@ class TcpEndpoint:
 
     **Returns:**
 
-    [`TcpEndpointInfo`][reemote.modules.server.server.TcpEndpointInfo]
+    ::: reemote.modules.server.server.TcpEndpointInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -3526,7 +3584,11 @@ def _check_pid(pid: int | None) -> None:
 class Processes:
     """The running processes, as a dict of PID -> info dict.
 
-    Pass ``pid`` to ``process`` (``ctx.facts.get(Processes, <pid>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `pid` | <code>int &#124; None</code> | Optional PID to restrict the listing to a single process; `None` lists every process. | `None` |
 
     **Commands:**
 
@@ -3753,9 +3815,13 @@ class PythonVersionInfo(TypedDict):
 
 
 class PythonVersion:
-    """The version of a Python interpreter, as a [`PythonVersionInfo`][reemote.modules.server.server.PythonVersionInfo] entry.
+    """The version of a Python interpreter, as a ``PythonVersionInfo`` entry.
 
-    Pass ``command`` to ``process`` (``ctx.facts.get(PythonVersion, <command>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `command` | `str` | Python interpreter to run the version probe; defaults to `python3`. | `'python3'` |
 
     **Commands:**
 
@@ -3765,7 +3831,10 @@ class PythonVersion:
 
     **Returns:**
 
-    [`PythonVersionInfo`][reemote.modules.server.server.PythonVersionInfo]
+    ::: reemote.modules.server.server.PythonVersionInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -3834,7 +3903,7 @@ class PythonVersion:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> PythonVersionInfo:
-        """Parse the printed ``major.minor.micro`` into a [`PythonVersionInfo`][reemote.modules.server.server.PythonVersionInfo].
+        """Parse the printed ``major.minor.micro`` into a ``PythonVersionInfo``.
 
         The first non-blank line is split on ``.`` into three ints. Empty output, a
           non-dotted line, a wrong number of parts or a non-integer part raises ``ValueError`` --
@@ -3892,6 +3961,13 @@ _UNREADABLE_KEY_PAIR = _UnreadableKeyPair()
 class SshKeyPair:
     """The fingerprint of a user's SSH key pair, or None when it is absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user` | `str` | User whose SSH key pair is read; the default path expands `~user` in the shell. | <em>required</em> |
+    | `path` | <code>str &#124; None</code> | Optional explicit public-key path; `None` reads `~user/.ssh/id_rsa.pub`. | `None` |
+
     Reads the public half of the pair with ``ssh-keygen -lf`` and reports its ``SHA256:...``
       fingerprint. A key the login user cannot see -- because a directory above it
       denies traversal, as under Ubuntu's ``0750`` ``useradd -m`` home -- or cannot read is
@@ -3899,8 +3975,6 @@ class SshKeyPair:
       key-pair idempotence instead of planning a regeneration over the key that is
       really there; the run-as user and any password come from the inventory ``privilege``
       data, never from a fact or operation.
-
-    Pass ``user`` (``str``) and ``path`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -4458,7 +4532,11 @@ class Users:
 class Which:
     """The path of a given command according to ``command -v``, or None.
 
-    Pass ``command`` to ``process`` (``ctx.facts.get(Which, <command>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `command` | `str` | Command name looked up with `command -v`; shell-quoted so metacharacters stay literal. | <em>required</em> |
 
     **Commands:**
 
@@ -4898,6 +4976,12 @@ async def group(
 class _HomeDirectory:
     """Whether a path is a directory, with its owner pair (server-local probe).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Home directory path whose owner and group are described. | <em>required</em> |
+
     A private, in-namespace stand-in for [`files.Directory`][reemote.modules.files.files.Directory]: [`server.user`][reemote.modules.server.server.user] must learn whether a home
       directory exists and who owns it, but the zero-cross-module-import invariant
       forbids reaching into the ``files`` namespace for its fact -- the ``git._DirectoryExists`` pattern of
@@ -4907,8 +4991,6 @@ class _HomeDirectory:
       and an absent key (a missing path) answer ``False`` and ``None`` exactly like
       ``Directory``. On the real transport a ``test -d`` guard short-circuits a missing path to
       no output, and the GNU ``stat`` behind it prints only the owner fields.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(_HomeDirectory, <path>)``).
 
     **Returns:**
 
@@ -4971,11 +5053,15 @@ class _HomeDirectory:
 class _HomeIsLink:
     """Whether a path is a symlink (server-local [`files.Link`][reemote.modules.files.files.Link] stand-in).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path tested for being a symbolic link. | <em>required</em> |
+
     The boolean answer reads the *same* ``link_stats`` seam [`files.Link`][reemote.modules.files.files.Link] uses (a dict row means a
       symlink is there), and on the real transport runs ``test -L``, whose non-zero exit on
       anything else maps to ``False`` exactly like the seam.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(_HomeIsLink, <path>)``).
 
     **Returns:**
 
@@ -5720,6 +5806,13 @@ _AUTHORIZED_KEYS_MODE = 600
 class _KeysPathStat:
     """Existence, ownership and mode of one ``user_authorized_keys`` path.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path whose existence, owner and mode are probed. | <em>required</em> |
+    | `directory` | `bool` | Whether the path is probed as a directory (`test -d`) instead of a regular file (`test -f`). | `True` |
+
     A private, in-namespace stand-in for [`files.File`][reemote.modules.files.files.File]/[`files.Directory`][reemote.modules.files.files.Directory]: [`server.user_authorized_keys`][reemote.modules.server.server.user_authorized_keys] must know whether
       the ``.ssh`` directory and the ``authorized_keys`` file already carry the requested owner and
       mode, but the zero-cross-module-import invariant forbids reaching into the ``files``
@@ -5739,8 +5832,6 @@ class _KeysPathStat:
       the host's own escalation tool, so a ``.ssh`` directory that exists but cannot be
       seen is not chmod'd and chown'd again on every pass; the run-as user and any
       password come from the inventory ``privilege`` data, never from a fact or an operation.
-
-    Pass ``path`` (``str``) and ``directory`` (``bool``), default ``True`` to ``process``.
 
     **Returns:**
 

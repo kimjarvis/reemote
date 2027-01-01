@@ -222,7 +222,12 @@ class LxdContainers:
 
     **Returns:**
 
-    `list[`[`LxdContainer`][reemote.modules.lxd.lxd.LxdContainer]`]`
+    ``list[LxdContainer]``
+
+    ::: reemote.modules.lxd.lxd.LxdContainer
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -296,8 +301,12 @@ class LxdImage(TypedDict, total=False):
 class LxdImages:
     """The images cached in the local (or a remote) image store.
 
-    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -307,7 +316,12 @@ class LxdImages:
 
     **Returns:**
 
-    `list[`[`LxdImage`][reemote.modules.lxd.lxd.LxdImage]`]`
+    ``list[LxdImage]``
+
+    ::: reemote.modules.lxd.lxd.LxdImage
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -386,8 +400,12 @@ class LxdImageAlias(TypedDict, total=False):
 class LxdImageAliases:
     """The image aliases and the fingerprints they point at.
 
-    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -397,7 +415,12 @@ class LxdImageAliases:
 
     **Returns:**
 
-    `list[`[`LxdImageAlias`][reemote.modules.lxd.lxd.LxdImageAlias]`]`
+    ``list[LxdImageAlias]``
+
+    ::: reemote.modules.lxd.lxd.LxdImageAlias
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -467,8 +490,12 @@ class LxdInstance(TypedDict, total=False):
 class LxdInstances:
     """All LXD instances (containers and VMs) with full metadata.
 
-    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -478,7 +505,12 @@ class LxdInstances:
 
     **Returns:**
 
-    `list[`[`LxdInstance`][reemote.modules.lxd.lxd.LxdInstance]`]`
+    ``list[LxdInstance]``
+
+    ::: reemote.modules.lxd.lxd.LxdInstance
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -538,8 +570,13 @@ class LxdInstances:
 class LxdInstanceConfig:
     """One instance's configuration, with profile inheritance expanded.
 
-    Pass ``instance`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
-      default ``'default'`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `instance` | `str` | Name of the LXD instance to query. | <em>required</em> |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -549,7 +586,12 @@ class LxdInstanceConfig:
 
     **Returns:**
 
-    [`LxdInstance`][reemote.modules.lxd.lxd.LxdInstance] | None
+    ``LxdInstance`` | None
+
+    ::: reemote.modules.lxd.lxd.LxdInstance
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -636,8 +678,13 @@ class LxdInstanceStateData(TypedDict, total=False):
 class LxdInstanceState:
     """One instance's runtime state: status, PID, memory and network.
 
-    Pass ``instance`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
-      default ``'default'`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `instance` | `str` | Name of the LXD instance to query. | <em>required</em> |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -647,7 +694,12 @@ class LxdInstanceState:
 
     **Returns:**
 
-    [`LxdInstanceStateData`][reemote.modules.lxd.lxd.LxdInstanceStateData] | None
+    ``LxdInstanceStateData`` | None
+
+    ::: reemote.modules.lxd.lxd.LxdInstanceStateData
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -731,8 +783,13 @@ class LxdSnapshot(TypedDict, total=False):
 class LxdInstanceSnapshots:
     """The snapshots of one LXD instance.
 
-    Pass ``instance`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
-      default ``'default'`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `instance` | `str` | Name of the LXD instance to query. | <em>required</em> |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -742,7 +799,12 @@ class LxdInstanceSnapshots:
 
     **Returns:**
 
-    `list[`[`LxdSnapshot`][reemote.modules.lxd.lxd.LxdSnapshot]`]`
+    ``list[LxdSnapshot]``
+
+    ::: reemote.modules.lxd.lxd.LxdSnapshot
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -823,8 +885,12 @@ class LxdNetwork(TypedDict, total=False):
 class LxdNetworks:
     """The networks LXD knows about, managed and unmanaged.
 
-    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -834,7 +900,12 @@ class LxdNetworks:
 
     **Returns:**
 
-    `list[`[`LxdNetwork`][reemote.modules.lxd.lxd.LxdNetwork]`]`
+    ``list[LxdNetwork]``
+
+    ::: reemote.modules.lxd.lxd.LxdNetwork
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -906,7 +977,11 @@ class LxdOperation(TypedDict, total=False):
 class LxdOperations:
     """The background operations currently registered on the daemon.
 
-    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdOperations, <remote>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
 
     **Commands:**
 
@@ -916,7 +991,12 @@ class LxdOperations:
 
     **Returns:**
 
-    `list[`[`LxdOperation`][reemote.modules.lxd.lxd.LxdOperation]`]`
+    ``list[LxdOperation]``
+
+    ::: reemote.modules.lxd.lxd.LxdOperation
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -993,8 +1073,12 @@ class LxdProfile(TypedDict, total=False):
 class LxdProfiles:
     """The configuration profiles with their config and devices.
 
-    Pass ``remote`` (``str``), default ``''`` and ``project`` (``str``), default ``'default'`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -1004,7 +1088,12 @@ class LxdProfiles:
 
     **Returns:**
 
-    `list[`[`LxdProfile`][reemote.modules.lxd.lxd.LxdProfile]`]`
+    ``list[LxdProfile]``
+
+    ::: reemote.modules.lxd.lxd.LxdProfile
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1075,7 +1164,11 @@ class LxdProject(TypedDict, total=False):
 class LxdProjects:
     """The projects defined on the LXD server.
 
-    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdProjects, <remote>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
 
     **Commands:**
 
@@ -1085,7 +1178,12 @@ class LxdProjects:
 
     **Returns:**
 
-    `list[`[`LxdProject`][reemote.modules.lxd.lxd.LxdProject]`]`
+    ``list[LxdProject]``
+
+    ::: reemote.modules.lxd.lxd.LxdProject
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1139,7 +1237,12 @@ class LxdProjects:
 class LxdProjectConfig:
     """One project's configuration document.
 
-    Pass ``project`` (``str``) and ``remote`` (``str``), default ``''`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | <em>required</em> |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
 
     **Commands:**
 
@@ -1149,7 +1252,12 @@ class LxdProjectConfig:
 
     **Returns:**
 
-    [`LxdProject`][reemote.modules.lxd.lxd.LxdProject] | None
+    ``LxdProject`` | None
+
+    ::: reemote.modules.lxd.lxd.LxdProject
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1226,7 +1334,11 @@ class LxdServerInfoData(TypedDict, total=False):
 class LxdServerInfo:
     """The LXD daemon's metadata, environment and API extensions.
 
-    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdServerInfo, <remote>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
 
     **Commands:**
 
@@ -1236,7 +1348,10 @@ class LxdServerInfo:
 
     **Returns:**
 
-    [`LxdServerInfoData`][reemote.modules.lxd.lxd.LxdServerInfoData]
+    ::: reemote.modules.lxd.lxd.LxdServerInfoData
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1312,7 +1427,11 @@ class LxdServerResourcesData(TypedDict, total=False):
 class LxdServerResources:
     """The hardware resources of the LXD host: CPU, memory, GPU, disks.
 
-    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdServerResources, <remote>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
 
     **Commands:**
 
@@ -1322,7 +1441,10 @@ class LxdServerResources:
 
     **Returns:**
 
-    [`LxdServerResourcesData`][reemote.modules.lxd.lxd.LxdServerResourcesData]
+    ::: reemote.modules.lxd.lxd.LxdServerResourcesData
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1395,7 +1517,11 @@ class LxdStoragePool(TypedDict, total=False):
 class LxdStoragePools:
     """The storage pools configured on the LXD server.
 
-    Pass ``remote`` to ``process`` (``ctx.facts.get(LxdStoragePools, <remote>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
 
     **Commands:**
 
@@ -1405,7 +1531,12 @@ class LxdStoragePools:
 
     **Returns:**
 
-    `list[`[`LxdStoragePool`][reemote.modules.lxd.lxd.LxdStoragePool]`]`
+    ``list[LxdStoragePool]``
+
+    ::: reemote.modules.lxd.lxd.LxdStoragePool
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1478,8 +1609,13 @@ class LxdStorageVolume(TypedDict, total=False):
 class LxdStorageVolumes:
     """The volumes in one storage pool, custom and instance-managed.
 
-    Pass ``pool`` (``str``), ``remote`` (``str``), default ``''`` and ``project`` (``str``),
-      default ``'default'`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `pool` | `str` | Name of the storage pool to list volumes from. | <em>required</em> |
+    | `remote` | `str` | Name of the configured LXC remote to target (`<remote>:` prefix); an empty string addresses the local daemon. | `''` |
+    | `project` | `str` | LXD project to scope the request to (`--project`). | `'default'` |
 
     **Commands:**
 
@@ -1489,7 +1625,12 @@ class LxdStorageVolumes:
 
     **Returns:**
 
-    `list[`[`LxdStorageVolume`][reemote.modules.lxd.lxd.LxdStorageVolume]`]`
+    ``list[LxdStorageVolume]``
+
+    ::: reemote.modules.lxd.lxd.LxdStorageVolume
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.

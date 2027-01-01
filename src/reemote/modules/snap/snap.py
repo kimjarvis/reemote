@@ -105,9 +105,13 @@ class SnapPackageInfo(TypedDict):
 
 
 class SnapPackage:
-    """Detailed information about one installed snap package, as a [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo].
+    """Detailed information about one installed snap package, as a ``SnapPackageInfo``.
 
-    Pass ``package`` to ``process`` (``ctx.facts.get(SnapPackage, <package>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | Name of the snap package inspected with `snap info`. | <em>required</em> |
 
     **Commands:**
 
@@ -117,14 +121,19 @@ class SnapPackage:
 
     **Returns:**
 
-    [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo] | None
+    ``SnapPackageInfo`` | None
+
+    ::: reemote.modules.snap.snap.SnapPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
         ``snap info <package>`` prints a block of labelled rows; the five tracked ones become one
-          [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo] (for example ``{"name": "lxd", "publisher": "Canonical✓", "snap_id": "J60k4JY0HppjwOjW8dZdYc8obXKxujRu", "channel": "4.0/stable", "version": "4.0.9-8e2046b"}``). The regexes are applied to the raw line
+          ``SnapPackageInfo`` (for example ``{"name": "lxd", "publisher": "Canonical✓", "snap_id": "J60k4JY0HppjwOjW8dZdYc8obXKxujRu", "channel": "4.0/stable", "version": "4.0.9-8e2046b"}``). The regexes are applied to the raw line
           (``re.match``), so only the top-level, unindented field rows are read: the indented
           ``channels:`` table, the multi-line ``description: |`` body, the ``commands:``/``services:`` lists and the
           ``refresh-date:``/``store-url:`` rows never match. The ``channel`` is projected from ``tracking:`` down
@@ -210,7 +219,7 @@ class SnapPackage:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> SnapPackageInfo | None:
-        """Parse ``snap info`` field rows into a [`SnapPackageInfo`][reemote.modules.snap.snap.SnapPackageInfo].
+        """Parse ``snap info`` field rows into a ``SnapPackageInfo``.
 
         Each raw line is matched against every tracked regex; a match writes its capture
           group into the corresponding field (the ``channel`` and ``version`` groups are the
@@ -269,7 +278,7 @@ class SnapPackages:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -376,7 +385,11 @@ class SnapPackages:
 class SnapOptions:
     """The configuration of one snap, or snapd's system configuration.
 
-    Pass ``package`` to ``process`` (``ctx.facts.get(SnapOptions, <package>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | Snap whose configuration is read with `snap get -d`; `system` selects snapd's own configuration. | `'system'` |
 
     **Commands:**
 
@@ -386,7 +399,7 @@ class SnapOptions:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.

@@ -244,7 +244,13 @@ class LxcContainer(TypedDict):
 class LxcContainers:
     """All defined classic LXC containers.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -254,7 +260,12 @@ class LxcContainers:
 
     **Returns:**
 
-    `dict[str, `[`LxcContainer`][reemote.modules.lxc.lxc.LxcContainer]`]`
+    ``dict[str, LxcContainer]``
+
+    ::: reemote.modules.lxc.lxc.LxcContainer
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -308,9 +319,14 @@ class LxcContainers:
 class LxcContainerInfo:
     """Detailed runtime and network information about one classic LXC container.
 
-    Pass ``container_name`` to ``process`` (``ctx.facts.get(LxcContainerInfo, <container_name>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `container_name` | `str` | Name of the classic LXC container to query. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -369,7 +385,13 @@ class LxcContainerInfo:
 class LxcTemplates:
     """Locally installed classic LXC creation templates.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -379,7 +401,7 @@ class LxcTemplates:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -415,7 +437,13 @@ class LxcTemplates:
 class LxcConfigPath:
     """The host's configured classic LXC container directory.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -489,9 +517,14 @@ def _config_file_command(container_name: str, lxc_path: str) -> str:
 class LxcConfig:
     """The ``lxc.*`` configuration options of one classic LXC container.
 
-    Pass ``container_name`` to ``process`` (``ctx.facts.get(LxcConfig, <container_name>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `container_name` | `str` | Name of the classic LXC container to query. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -501,7 +534,7 @@ class LxcConfig:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -562,9 +595,15 @@ class LxcConfig:
 class LxcConfigFile:
     """The raw text of one classic LXC container's config file, or ``None``.
 
-    Pass ``container_name`` (``str``) and ``lxc_path`` (``str``), default ``''`` to ``process``.
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `container_name` | `str` | Name of the classic LXC container to query. | <em>required</em> |
+    | `lxc_path` | `str` | Base directory containing the container directories; an empty string uses `/var/lib/lxc`. | `''` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -618,9 +657,14 @@ class LxcConfigFile:
 class LxcSnapshots:
     """The snapshots of one classic LXC container.
 
-    Pass ``container_name`` to ``process`` (``ctx.facts.get(LxcSnapshots, <container_name>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `container_name` | `str` | Name of the classic LXC container to query. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -630,7 +674,7 @@ class LxcSnapshots:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

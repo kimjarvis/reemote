@@ -253,6 +253,9 @@ from .modules.cargo.cargo import (
     CargoPackages,
     CargoRemoveCommand,
 )
+from .modules.core.core import (
+    ShellResponse,
+)
 from .modules.crontab.crontab import (
     CronFile,
     CronFileEntries,
@@ -2046,6 +2049,7 @@ __all__ = [
     "Sha256File",
     "Sha384File",
     "Shell",
+    "ShellResponse",
     "SimulateOperationWillChange",
     "SmbiosInfo",
     "SnapInstallCommand",

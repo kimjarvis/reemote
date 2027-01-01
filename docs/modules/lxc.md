@@ -18,7 +18,6 @@ running container; it does not make reemote itself a connector.
         - LxcConfig
         - LxcConfigFile
         - LxcConfigPath
-        - LxcContainer
         - LxcContainerInfo
         - LxcContainers
         - LxcSnapshots

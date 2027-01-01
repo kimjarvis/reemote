@@ -10,7 +10,6 @@ environments. It does not install the Python interpreter itself; compose
     options:
       show_root_heading: false
       members:
-        - PipPackageInfo
         - PipPackages
         - packages
         - venv

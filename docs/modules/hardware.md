@@ -9,23 +9,16 @@ compose other namespaces to act on what it reports.
     options:
       show_root_heading: false
       members:
-        - BlockDevice
         - BlockDevices
         - CpuInfo
         - Cpus
         - DefaultIpv4Address
-        - DefaultIpv4AddressInfo
-        - DiskStat
         - DiskStats
         - DmiInfo
-        - Ipv4Address
         - Ipv4Addrs
-        - Ipv6Address
         - Ipv6Addrs
         - LsBlk
-        - LsBlkNode
         - Memory
-        - NetworkDevice
         - NetworkDevices
         - SmbiosInfo
         - SwapEnabled

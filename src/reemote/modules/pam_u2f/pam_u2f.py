@@ -246,9 +246,14 @@ _UNREADABLE = _Unreadable()
 class _PamU2fFile:
     """Raw protected-file read, or None when absent (shared private fact).
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_PamU2fFile, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the raw file to read. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Returns:**
 
@@ -340,9 +345,14 @@ def _parse_file(stdout: str) -> str | None:
 class _PamU2fMetadata:
     """Root ownership and mode of a managed file (shared private fact).
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_PamU2fMetadata, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file whose ownership and mode are read. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Returns:**
 
@@ -404,9 +414,14 @@ class _PamU2fMetadata:
 class PamU2fConfig:
     """The active ``name = value`` settings in pam_u2f.conf.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(PamU2fConfig, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the pam_u2f configuration file; defaults to `/etc/security/pam_u2f.conf`. | `'/etc/security/pam_u2f.conf'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -416,7 +431,7 @@ class PamU2fConfig:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -456,9 +471,14 @@ class PamU2fConfig:
 class PamU2fMappings:
     """Centralized U2F credential lines grouped by username.
 
-    Pass ``authfile`` to ``process`` (``ctx.facts.get(PamU2fMappings, <authfile>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `authfile` | `str` | Path of the centralized credential mappings file; defaults to `/etc/u2f_mappings`. | `'/etc/u2f_mappings'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -511,10 +531,15 @@ class PamU2fMappings:
 class PamServiceU2fRule:
     """Whether a PAM service has an active pam_u2f.so rule.
 
-    Pass ``service`` (``str``), default ``'sudo'`` and ``pam_dir`` (``str``), default ``'/etc/pam.d'`` to
-      ``process``.
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `service` | `str` | PAM service name whose file under `pam_dir` is checked (for example `sudo`). | `'sudo'` |
+    | `pam_dir` | `str` | Directory holding the PAM service files. | `'/etc/pam.d'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 

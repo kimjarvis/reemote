@@ -60,7 +60,7 @@ class GpgKeyInfo(TypedDict):
             the key may be omitted when the value is absent.
         uid (str): The user id string (name, comment and email), when a ``uid``
             record attached one; the key may be omitted when the value is absent.
-        subkeys (list['GpgKeyInfo']): The key's subkeys as further [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries
+        subkeys (list['GpgKeyInfo']): The key's subkeys as further ``GpgKeyInfo`` entries
             (only the last ``sub``/``ssb`` record before the next primary key is kept);
             present on primary keys, absent on subkey entries.
 
@@ -119,7 +119,7 @@ def _parse_key_records(
       A record that stops short of the field positions read below -- a listing whose
       output was cut mid-line -- is skipped as well, so a truncated stream still reports
       every key it carried in full instead of raising. Each key keeps its ``id`` and
-      its subkeys stay a list of their own [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries.
+      its subkeys stay a list of their own ``GpgKeyInfo`` entries.
 
     Args:
         output (Iterable[str]): The ``output`` parameter.
@@ -191,7 +191,7 @@ def _parse_key_records(
 def _copy_key_entries(entries: Iterable[GpgKeyInfo]) -> list[GpgKeyInfo]:
     """Copy key entries (and their subkey dicts) for a seam read.
 
-    Callers must never mutate simulated state, so every seam returning [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries
+    Callers must never mutate simulated state, so every seam returning ``GpgKeyInfo`` entries
       duplicates each entry dict and its ``subkeys`` list of dicts.
 
     Args:
@@ -209,7 +209,11 @@ def _copy_key_entries(entries: Iterable[GpgKeyInfo]) -> list[GpgKeyInfo]:
 class GpgKey:
     """The GPG keys held in one key file on the target host.
 
-    Pass ``src`` to ``process`` (``ctx.facts.get(GpgKey, <src>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `src` | `str` | Path of the key file read with `gpg --with-colons`. | <em>required</em> |
 
     **Commands:**
 
@@ -219,7 +223,12 @@ class GpgKey:
 
     **Returns:**
 
-    `list[`[`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo]`]`
+    ``list[GpgKeyInfo]``
+
+    ::: reemote.modules.gpg.gpg.GpgKeyInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -229,7 +238,7 @@ class GpgKey:
 
     Note: Implementation details
         ``gpg --with-colons <src>`` reads a key file (ASCII-armored or binary) without importing it, and
-          the colon records parse into [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries, for example::
+          the colon records parse into ``GpgKeyInfo`` entries, for example::
         [ { "id": "8D81803C0EBFCD88", "validity": "-", "length": 4096, "subkeys": [
           {"id": "7EA0A9C3F273FCD8", "validity": "-", "length": 4096}, ], "uid_hash":
           "", "uid": "Docker Release (CE deb) <docker@docker.com>", }, ]
@@ -329,7 +338,7 @@ class GpgKeyring(TypedDict):
             names it.
         format (str): The file's extension lowercased (``gpg``, ``kbx`` or ``asc``),
             the format label.
-        keys (list[GpgKeyInfo]): The keys the file holds, as [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries in
+        keys (list[GpgKeyInfo]): The keys the file holds, as ``GpgKeyInfo`` entries in
             listing order; a keyring ``gpg`` could not read contributes no entry at all
             rather than an empty list.
 
@@ -360,7 +369,11 @@ class GpgKeyring(TypedDict):
 class GpgKeyrings:
     """The GPG keyring files found under given directories, with their keys.
 
-    Pass ``directories`` to ``process`` (``ctx.facts.get(GpgKeyrings, <directories>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `directories` | <code>str &#124; Sequence[str]</code> | One path or a sequence of non-empty paths searched recursively for `.gpg`/`.kbx` binary keyrings and `.asc` armored keys. | <em>required</em> |
 
     **Commands:**
 
@@ -370,7 +383,12 @@ class GpgKeyrings:
 
     **Returns:**
 
-    `list[`[`GpgKeyring`][reemote.modules.gpg.gpg.GpgKeyring]`]`
+    ``list[GpgKeyring]``
+
+    ::: reemote.modules.gpg.gpg.GpgKeyring
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -379,7 +397,7 @@ class GpgKeyrings:
     Note: Implementation details
         Two ``find`` sweeps list every ``.gpg``/``.kbx`` binary keyring and every ``.asc``
           armored keyring under ``directories``, each is read with ``gpg --with-colons`` behind a ``KEYRING:``
-          marker line, and each readable file becomes one [`GpgKeyring`][reemote.modules.gpg.gpg.GpgKeyring] entry, for example::
+          marker line, and each readable file becomes one ``GpgKeyring`` entry, for example::
         [ { "path": "/etc/apt/keyrings/docker.gpg", "format": "gpg", "keys": [ { "id":
           "8D81803C0EBFCD88", "validity": "-", "length": 4096, "subkeys": [], "uid":
           "Docker Release (CE deb) <docker@docker.com>", }, ], }, ]
@@ -544,7 +562,11 @@ class GpgKeyrings:
 class GpgKeys:
     """The public GPG keys in the executing user's keychain, or one keyring file.
 
-    Pass ``keyring`` to ``process`` (``ctx.facts.get(GpgKeys, <keyring>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `keyring` | <code>str &#124; None</code> | Optional keyring file path read with `--keyring <path> --no-default-keyring`; `None` reads the executing user's default keychain. | `None` |
 
     **Commands:**
 
@@ -554,7 +576,12 @@ class GpgKeys:
 
     **Returns:**
 
-    `list[`[`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo]`]`
+    ``list[GpgKeyInfo]``
+
+    ::: reemote.modules.gpg.gpg.GpgKeyInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -563,7 +590,7 @@ class GpgKeys:
 
     Note: Implementation details
         ``gpg --list-keys --with-colons`` lists the default keychain's public keys, and the colon records parse
-          into [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries, for example::
+          into ``GpgKeyInfo`` entries, for example::
         [ { "id": "3B4FE6ACC0B21F32", "validity": "-", "length": 4096, "subkeys": [],
           "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32", "uid_hash":
           "B7A02867A0C1D32B594B36C00E20C8C57E397748", "uid": "Ubuntu Archive Automatic
@@ -648,7 +675,11 @@ class GpgKeys:
 class GpgSecretKeys:
     """The secret GPG keys in the executing user's keychain, or one keyring file.
 
-    Pass ``keyring`` to ``process`` (``ctx.facts.get(GpgSecretKeys, <keyring>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `keyring` | <code>str &#124; None</code> | Optional keyring file path read with `--keyring <path> --no-default-keyring`; `None` reads the executing user's default keychain. | `None` |
 
     **Commands:**
 
@@ -658,7 +689,12 @@ class GpgSecretKeys:
 
     **Returns:**
 
-    `list[`[`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo]`]`
+    ``list[GpgKeyInfo]``
+
+    ::: reemote.modules.gpg.gpg.GpgKeyInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -668,7 +704,7 @@ class GpgSecretKeys:
     Note: Implementation details
         The secret-key twin of [`GpgKeys`][reemote.modules.gpg.gpg.GpgKeys] -- ``gpg --list-secret-keys --with-colons`` prints ``sec`` primary and ``ssb``
           subkey records instead of ``pub``/``sub``, parsed by the same ``_parse_key_records`` with the
-          record types flipped, into the same [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries, for example::
+          record types flipped, into the same ``GpgKeyInfo`` entries, for example::
         [ { "id": "8D81803C0EBFCD88", "validity": "-", "length": 4096, "subkeys": [
           {"id": "7EA0A9C3F273FCD8", "validity": "-", "length": 4096}, ], "uid_hash":
           "", "uid": "Docker Release (CE deb) <docker@docker.com>", }, ]
@@ -802,7 +838,12 @@ class GpgTrust:
 
     **Returns:**
 
-    `list[`[`GpgKeyTrust`][reemote.modules.gpg.gpg.GpgKeyTrust]`]`
+    ``list[GpgKeyTrust]``
+
+    ::: reemote.modules.gpg.gpg.GpgKeyTrust
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -905,7 +946,7 @@ class GpgKeyMetadata(TypedDict):
             when the key never expires (an empty colon field).
         uids (list[str]): Every user id string attached to the key, in listing
             order; ``[]`` when the listing carried no ``uid`` records.
-        subkeys (list[GpgKeyInfo]): The key's subkeys as [`GpgKeyInfo`][reemote.modules.gpg.gpg.GpgKeyInfo] entries (only the
+        subkeys (list[GpgKeyInfo]): The key's subkeys as ``GpgKeyInfo`` entries (only the
             last ``sub`` record before the next primary key is kept, the shared parser's
             convention).
 
@@ -941,7 +982,11 @@ class GpgKeyMetadata(TypedDict):
 class GpgKeyDetails:
     """One key's full metadata from the executing user's keychain, or None.
 
-    Pass ``keyid`` to ``process`` (``ctx.facts.get(GpgKeyDetails, <keyid>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `keyid` | `str` | Key ID or fingerprint to look up. | <em>required</em> |
 
     **Commands:**
 
@@ -951,7 +996,12 @@ class GpgKeyDetails:
 
     **Returns:**
 
-    [`GpgKeyMetadata`][reemote.modules.gpg.gpg.GpgKeyMetadata] | None
+    ``GpgKeyMetadata`` | None
+
+    ::: reemote.modules.gpg.gpg.GpgKeyMetadata
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1128,7 +1178,12 @@ class GpgVerification(TypedDict):
 class GpgVerify:
     """The outcome of verifying a signature on the target host, read-only.
 
-    Pass ``signature`` (``str``) and ``file`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `signature` | `str` | Path of the signature file on the target host; an empty path raises `ValueError`. | <em>required</em> |
+    | `file` | <code>str &#124; None</code> | Optional path of the signed data file for a detached signature; `None` verifies a self-contained attached or cleartext signature. | `None` |
 
     **Commands:**
 
@@ -1138,7 +1193,10 @@ class GpgVerify:
 
     **Returns:**
 
-    [`GpgVerification`][reemote.modules.gpg.gpg.GpgVerification]
+    ::: reemote.modules.gpg.gpg.GpgVerification
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1304,6 +1362,12 @@ def _key_spool_path(dest: str) -> str:
 class _KeyringFileExists:
     """Whether a keyring file exists (gpg-local [`files.FileExists`][reemote.modules.files.files.FileExists]).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the keyring file whose existence is checked. | <em>required</em> |
+
     A private, in-namespace stand-in for [`files.FileExists`][reemote.modules.files.files.FileExists]: [`gpg.key`][reemote.modules.gpg.gpg.key] must learn whether the
       destination keyring file is already installed (the no-keyid idempotence check) or
       still present (the whole-file removal check), but the zero-cross-module-import
@@ -1311,8 +1375,6 @@ class _KeyringFileExists:
       reads the *same* ``existing_files`` seam [`files.FileExists`][reemote.modules.files.files.FileExists] reads (the store of existing paths) and runs
       the same ``test -e`` probe on the real transport, whose non-zero exit on a missing
       file maps to False, so only ``HostConnectionError`` can escape it.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(_KeyringFileExists, <path>)``).
 
     **Returns:**
 

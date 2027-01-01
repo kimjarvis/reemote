@@ -71,7 +71,11 @@ _SERVICE_LINE_REGEX = re.compile(
 class OpenrcConfigFile:
     """The current content of an OpenRC configuration file, or None when absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(OpenrcConfigFile, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the OpenRC configuration file to read. | <em>required</em> |
 
     **Commands:**
 
@@ -163,7 +167,11 @@ class OpenrcConfigFile:
 class OpenrcEnabled:
     """Whether each OpenRC service is enabled in a runlevel.
 
-    Pass ``runlevel`` to ``process`` (``ctx.facts.get(OpenrcEnabled, <runlevel>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `runlevel` | `str` | Name of the OpenRC runlevel to inspect (for example `default` or `boot`). | `'default'` |
 
     **Commands:**
 
@@ -173,7 +181,7 @@ class OpenrcEnabled:
 
     **Returns:**
 
-    `dict[str, ```bool```]`
+    ``dict[str, bool]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -378,7 +386,11 @@ class OpenrcRunlevels:
 class OpenrcServices:
     """The raw state word of each OpenRC service in a runlevel.
 
-    Pass ``runlevel`` to ``process`` (``ctx.facts.get(OpenrcServices, <runlevel>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `runlevel` | `str` | Name of the OpenRC runlevel to inspect (for example `default` or `boot`). | `'default'` |
 
     **Commands:**
 
@@ -388,7 +400,7 @@ class OpenrcServices:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -484,7 +496,11 @@ class OpenrcServices:
 class OpenrcStatus:
     """Whether each OpenRC service in a runlevel is running.
 
-    Pass ``runlevel`` to ``process`` (``ctx.facts.get(OpenrcStatus, <runlevel>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `runlevel` | `str` | Name of the OpenRC runlevel to inspect (for example `default` or `boot`). | `'default'` |
 
     **Commands:**
 
@@ -494,7 +510,7 @@ class OpenrcStatus:
 
     **Returns:**
 
-    `dict[str, ```bool```]`
+    ``dict[str, bool]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

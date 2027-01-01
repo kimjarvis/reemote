@@ -49,9 +49,7 @@ first when the binary is absent.
       show_root_heading: false
       members:
         - LogrotateConfig
-        - LogrotateRule
         - LogrotateStatus
-        - LogrotateStatusEntry
         - LogrotateVersion
         - rotate
         - rule

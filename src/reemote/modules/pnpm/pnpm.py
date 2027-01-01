@@ -178,11 +178,16 @@ class PnpmPackageInfo(TypedDict):
 
 
 class PnpmPackages:
-    """The installed pnpm packages, as [`PnpmPackageInfo`][reemote.modules.pnpm.pnpm.PnpmPackageInfo] entries.
+    """The installed pnpm packages, as ``PnpmPackageInfo`` entries.
 
-    Pass ``directory`` to ``process`` (``ctx.facts.get(PnpmPackages, <directory>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `directory` | <code>str &#124; None</code> | Optional project directory whose local tree is listed; `None` lists the global tree with `pnpm --global list`. | `None` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -193,7 +198,12 @@ class PnpmPackages:
 
     **Returns:**
 
-    `list[`[`PnpmPackageInfo`][reemote.modules.pnpm.pnpm.PnpmPackageInfo]`]`
+    ``list[PnpmPackageInfo]``
+
+    ::: reemote.modules.pnpm.pnpm.PnpmPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -343,9 +353,14 @@ class PnpmOutdatedInfo(TypedDict):
 class PnpmOutdated:
     """Packages with pending registry updates or deprecations in one project.
 
-    Pass ``directory`` to ``process`` (``ctx.facts.get(PnpmOutdated, <directory>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `directory` | `str` | Project directory in which `pnpm outdated` runs. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -355,7 +370,12 @@ class PnpmOutdated:
 
     **Returns:**
 
-    `list[`[`PnpmOutdatedInfo`][reemote.modules.pnpm.pnpm.PnpmOutdatedInfo]`]`
+    ``list[PnpmOutdatedInfo]``
+
+    ::: reemote.modules.pnpm.pnpm.PnpmOutdatedInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -474,9 +494,14 @@ class PnpmOutdated:
 class PnpmModulesUpToDate:
     """Whether a project's installed modules match its current lockfile.
 
-    Pass ``directory`` to ``process`` (``ctx.facts.get(PnpmModulesUpToDate, <directory>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `directory` | `str` | Project directory whose `pnpm-lock.yaml` and `node_modules/.pnpm/lock.yaml` are compared. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 

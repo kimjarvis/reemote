@@ -10,15 +10,10 @@ non-Python tools; compose [`apt`](apt.md)/[`dnf`](dnf.md) for those.
     options:
       show_root_heading: false
       members:
-        - AvailablePythonInfo
         - AvailablePythons
         - Info
-        - InstallInfo
-        - PackageInfo
         - Packages
-        - PythonInfo
         - Pythons
-        - ToolInfo
         - Tools
         - packages
         - pythons

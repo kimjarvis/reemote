@@ -13,7 +13,6 @@ crates; use [`cargo`](cargo.md) for crates.
         - RustupComponents
         - RustupDefaultToolchain
         - RustupTargets
-        - RustupToolchainInfo
         - RustupToolchains
         - components
         - targets

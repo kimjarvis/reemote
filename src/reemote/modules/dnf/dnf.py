@@ -336,7 +336,7 @@ class DnfPackageInfo(TypedDict):
 
 
 class DnfPackages:
-    """The installed dnf packages, as a sorted list of [`DnfPackageInfo`][reemote.modules.dnf.dnf.DnfPackageInfo] dicts.
+    """The installed dnf packages, as a sorted list of ``DnfPackageInfo`` dicts.
 
     **Commands:**
 
@@ -346,7 +346,12 @@ class DnfPackages:
 
     **Returns:**
 
-    `list[`[`DnfPackageInfo`][reemote.modules.dnf.dnf.DnfPackageInfo]`]`
+    ``list[DnfPackageInfo]``
+
+    ::: reemote.modules.dnf.dnf.DnfPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -440,7 +445,7 @@ class DnfPackageUpgrade(TypedDict):
 
 
 class DnfUpgradable:
-    """Packages with a pending upgrade, as [`DnfPackageUpgrade`][reemote.modules.dnf.dnf.DnfPackageUpgrade] dicts.
+    """Packages with a pending upgrade, as ``DnfPackageUpgrade`` dicts.
 
     **Commands:**
 
@@ -452,7 +457,12 @@ class DnfUpgradable:
 
     **Returns:**
 
-    `list[`[`DnfPackageUpgrade`][reemote.modules.dnf.dnf.DnfPackageUpgrade]`]`
+    ``list[DnfPackageUpgrade]``
+
+    ::: reemote.modules.dnf.dnf.DnfPackageUpgrade
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -590,7 +600,7 @@ class DnfRepository(TypedDict):
 
 
 class DnfRepositories:
-    """The configured dnf repositories, as a list of [`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository] dicts.
+    """The configured dnf repositories, as a list of ``DnfRepository`` dicts.
 
     **Commands:**
 
@@ -600,13 +610,18 @@ class DnfRepositories:
 
     **Returns:**
 
-    `list[`[`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository]`]`
+    ``list[DnfRepository]``
+
+    ::: reemote.modules.dnf.dnf.DnfRepository
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
-        Every ``[section]`` of the dnf config and ``.repo`` files becomes one [`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository] entry
+        Every ``[section]`` of the dnf config and ``.repo`` files becomes one ``DnfRepository`` entry
           with ``repoid``/``name`` (both defaulting to the section id), the source ``filename``,
           and each remaining ``key=value`` option in ``options``. : Marker prefixing each cat'd
           file in ``COMMAND``'s output, naming the : source file so ``parse`` can attribute a
@@ -704,7 +719,11 @@ class DnfRepositories:
 class DnfRepoFile:
     """The current content of one ``.repo`` file, or None when it is absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(DnfRepoFile, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the `.repo` file to read. | <em>required</em> |
 
     **Commands:**
 
@@ -824,7 +843,7 @@ class DnfModule(TypedDict):
 
 
 class DnfEnabledModules:
-    """The enabled dnf modules, as a sorted list of [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] dicts.
+    """The enabled dnf modules, as a sorted list of ``DnfModule`` dicts.
 
     **Commands:**
 
@@ -834,7 +853,12 @@ class DnfEnabledModules:
 
     **Returns:**
 
-    `list[`[`DnfModule`][reemote.modules.dnf.dnf.DnfModule]`]`
+    ``list[DnfModule]``
+
+    ::: reemote.modules.dnf.dnf.DnfModule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -842,7 +866,7 @@ class DnfEnabledModules:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
-        Every row of the ``dnf module list --enabled`` table carrying an ``[e]`` flag becomes a [`DnfModule`][reemote.modules.dnf.dnf.DnfModule]
+        Every row of the ``dnf module list --enabled`` table carrying an ``[e]`` flag becomes a ``DnfModule``
           entry naming the module and its enabled stream; headers, blank lines and the
           trailing hint line are ignored.
 
@@ -897,7 +921,7 @@ class DnfEnabledModules:
 
 
 class DnfDisabledModules:
-    """The disabled dnf modules, as a sorted list of [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] dicts.
+    """The disabled dnf modules, as a sorted list of ``DnfModule`` dicts.
 
     **Commands:**
 
@@ -907,7 +931,12 @@ class DnfDisabledModules:
 
     **Returns:**
 
-    `list[`[`DnfModule`][reemote.modules.dnf.dnf.DnfModule]`]`
+    ``list[DnfModule]``
+
+    ::: reemote.modules.dnf.dnf.DnfModule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -915,7 +944,7 @@ class DnfDisabledModules:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
-        Every row of the ``dnf module list --disabled`` table carrying an ``[x]`` flag becomes a [`DnfModule`][reemote.modules.dnf.dnf.DnfModule]
+        Every row of the ``dnf module list --disabled`` table carrying an ``[x]`` flag becomes a ``DnfModule``
           entry naming the module and the flagged stream; a module disabled across
           several streams contributes one entry per row, and the entries are
           de-duplicated and sorted by name, then stream. Headers, blank lines and the
@@ -975,7 +1004,7 @@ class DnfDisabledModules:
 
 
 class DnfInstalledModules:
-    """The installed dnf modules, as a sorted list of [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] dicts.
+    """The installed dnf modules, as a sorted list of ``DnfModule`` dicts.
 
     **Commands:**
 
@@ -985,7 +1014,12 @@ class DnfInstalledModules:
 
     **Returns:**
 
-    `list[`[`DnfModule`][reemote.modules.dnf.dnf.DnfModule]`]`
+    ``list[DnfModule]``
+
+    ::: reemote.modules.dnf.dnf.DnfModule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -998,7 +1032,7 @@ class DnfInstalledModules:
           *installed* (``[i]``) out of the ``dnf module list --installed`` table. A module can be enabled
           without any of its packages installed, or installed on a stream that is not
           the enabled default, so the two facts answer different questions. Every
-          ``[i]``-flagged row becomes a [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] entry naming the module and its
+          ``[i]``-flagged row becomes a ``DnfModule`` entry naming the module and its
           installed stream; headers, blank lines and the trailing hint line are ignored.
 
         Transport uses fact composition over sibling reads. ``parse`` works by sorting
@@ -1066,7 +1100,7 @@ class DnfGroup(TypedDict):
 
     Note: Implementation details
         One package group -- the shared entry of [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups] and [`DnfAvailableGroups`][reemote.modules.dnf.dnf.DnfAvailableGroups]: one typed shape
-          answers both group-list questions (the [`DnfModule`][reemote.modules.dnf.dnf.DnfModule] shared-entry precedent).
+          answers both group-list questions (the ``DnfModule`` shared-entry precedent).
 
         A TypedDict rather than a class instance: entries are ordinary dicts, so
           equality against a literal dict works and ``json.dumps`` serializes them directly.
@@ -1100,7 +1134,7 @@ def _parse_group_list(output: Iterable[str], *, section: str) -> list[DnfGroup]:
       with ``section`` (``"Installed"`` for [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups], ``"Available"`` for [`DnfAvailableGroups`][reemote.modules.dnf.dnf.DnfAvailableGroups]); any other header -- or a
       blank line, or a stray non-indented prompt line -- switches collection off, so
       environment-group and regular-group names are gathered together while names from
-      the unwanted sections are not. Names are de-duplicated and returned as [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup]
+      the unwanted sections are not. Names are de-duplicated and returned as ``DnfGroup``
       entries sorted by name (the apt-side determinism/JSON convention, not a runtime
       set).
 
@@ -1125,7 +1159,7 @@ def _parse_group_list(output: Iterable[str], *, section: str) -> list[DnfGroup]:
 
 
 class DnfGroups:
-    """The installed dnf groups, as a sorted list of [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] dicts.
+    """The installed dnf groups, as a sorted list of ``DnfGroup`` dicts.
 
     **Commands:**
 
@@ -1135,7 +1169,12 @@ class DnfGroups:
 
     **Returns:**
 
-    `list[`[`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup]`]`
+    ``list[DnfGroup]``
+
+    ::: reemote.modules.dnf.dnf.DnfGroup
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1146,7 +1185,7 @@ class DnfGroups:
         Fills a gap: there is no other way to ask which package *groups* are already
           installed, so a ``dnf group install`` cannot be made idempotent. This fact parses ``dnf group list --installed``
           and returns the installed group names -- both environment groups (``Installed Environment Groups:``) and
-          regular groups (``Installed Groups:``) -- as sorted [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] entries, so a later group
+          regular groups (``Installed Groups:``) -- as sorted ``DnfGroup`` entries, so a later group
           operation can skip the ones already present.
 
         Transport uses fact composition over sibling reads.
@@ -1186,7 +1225,7 @@ class DnfGroups:
 
 
 class DnfAvailableGroups:
-    """The available (not-yet-installed) dnf groups, as [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] dicts.
+    """The available (not-yet-installed) dnf groups, as ``DnfGroup`` dicts.
 
     **Commands:**
 
@@ -1196,7 +1235,12 @@ class DnfAvailableGroups:
 
     **Returns:**
 
-    `list[`[`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup]`]`
+    ``list[DnfGroup]``
+
+    ::: reemote.modules.dnf.dnf.DnfGroup
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1206,7 +1250,7 @@ class DnfAvailableGroups:
     Note: Implementation details
         The counterpart of [`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups]: parses ``dnf group list --available`` and returns the group names dnf
           could install -- both environment groups (``Available Environment Groups:``) and regular groups
-          (``Available Groups:``) -- as sorted [`DnfGroup`][reemote.modules.dnf.dnf.DnfGroup] entries. Useful to check that a group name is
+          (``Available Groups:``) -- as sorted ``DnfGroup`` entries. Useful to check that a group name is
           valid before installing it, and to decide whether an install is needed at all.
 
         Transport uses fact composition over sibling reads.
@@ -1260,7 +1304,7 @@ class DnfRepoListEntry(TypedDict):
 
         A TypedDict rather than a class instance, like ``AptSource``: entries are ordinary
           dicts, so equality against a literal dict works and ``json.dumps`` serializes them
-          directly. ([`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories]' entries are [`DnfRepository`][reemote.modules.dnf.dnf.DnfRepository] dicts: their open-ended ``key=value`` config
+          directly. ([`DnfRepositories`][reemote.modules.dnf.dnf.DnfRepositories]' entries are ``DnfRepository`` dicts: their open-ended ``key=value`` config
           options ride in an ``options`` sub-dict a closed TypedDict expresses only that
           way.)
 
@@ -1287,7 +1331,7 @@ class DnfRepoListEntry(TypedDict):
 
 
 class DnfRepoList:
-    """The runtime dnf repositories, as a list of [`DnfRepoListEntry`][reemote.modules.dnf.dnf.DnfRepoListEntry] dicts.
+    """The runtime dnf repositories, as a list of ``DnfRepoListEntry`` dicts.
 
     **Commands:**
 
@@ -1297,7 +1341,12 @@ class DnfRepoList:
 
     **Returns:**
 
-    `list[`[`DnfRepoListEntry`][reemote.modules.dnf.dnf.DnfRepoListEntry]`]`
+    ``list[DnfRepoListEntry]``
+
+    ::: reemote.modules.dnf.dnf.DnfRepoListEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1413,7 +1462,11 @@ class RpmPackageInfo(TypedDict):
 class RpmPackage:
     """The name and version of a ``.rpm`` file or an installed package.
 
-    Pass ``package`` to ``process`` (``ctx.facts.get(RpmPackage, <package>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | Name of an installed package or path to a `.rpm` file. | <em>required</em> |
 
     **Commands:**
 
@@ -1423,7 +1476,12 @@ class RpmPackage:
 
     **Returns:**
 
-    [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] | None
+    ``RpmPackageInfo`` | None
+
+    ::: reemote.modules.dnf.dnf.RpmPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1431,7 +1489,7 @@ class RpmPackage:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
-        Given a package *name* or a ``.rpm`` file *path*, returns a [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] entry
+        Given a package *name* or a ``.rpm`` file *path*, returns a ``RpmPackageInfo`` entry
           (``version`` is rpm's ``VERSION-RELEASE``), or None when the name is not installed and the
           path is not an existing file. [`dnf.rpm`][reemote.modules.dnf.dnf.rpm] reads it twice -- once for the ``.rpm``
           file, once for the installed package of that file's name -- and compares the
@@ -1477,7 +1535,7 @@ class RpmPackage:
     def parse(cls, output: Iterable[str]) -> RpmPackageInfo | None:
         """Parse ``rpm``'s ``NAME VERSION-RELEASE`` output into an entry.
 
-        Returns the first matching line as a [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] dict, or None when no line matches
+        Returns the first matching line as a ``RpmPackageInfo`` dict, or None when no line matches
           (an unknown name, or an absent ``.rpm`` file).
         """
         for line in output:
@@ -1514,13 +1572,13 @@ class RpmProvide(TypedDict):
         name (str): The installed package carrying that capability, as rpm's real
             ``NAME`` (``clamav-freshclam``).
         version (str): The providing package's ``VERSION-RELEASE`` -- the same version string
-            [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo] reports.
+            ``RpmPackageInfo`` reports.
 
     Note: Implementation details
         One provider row of [`RpmProvides`][reemote.modules.dnf.dnf.RpmProvides]. A TypedDict rather than a class instance, like
-          [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo]: rows are ordinary dicts, so equality against a literal dict works and
+          ``RpmPackageInfo``: rows are ordinary dicts, so equality against a literal dict works and
           ``json.dumps`` serializes them directly. The singular of the plural fact ([`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys] ->
-          [`RpmGpgKey`][reemote.modules.dnf.dnf.RpmGpgKey]) leaves the bare slot free, so no ``Info`` suffix is needed.
+          ``RpmGpgKey``) leaves the bare slot free, so no ``Info`` suffix is needed.
 
         A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
           serialize directly with ``json.dumps`` when their field values do. ``process`` of the
@@ -1542,9 +1600,13 @@ class RpmProvide(TypedDict):
 
 
 class RpmProvides:
-    """The installed package behind each queried capability, as [`RpmProvide`][reemote.modules.dnf.dnf.RpmProvide] dicts.
+    """The installed package behind each queried capability, as ``RpmProvide`` dicts.
 
-    Pass ``capabilities`` to ``process`` (``ctx.facts.get(RpmProvides, <capabilities>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `capabilities` | `Iterable[str]` | Capabilities (virtual provides or binary paths) to resolve to the installed packages that provide them; duplicates collapse and an empty iterable returns `[]`. | <em>required</em> |
 
     **Commands:**
 
@@ -1554,7 +1616,12 @@ class RpmProvides:
 
     **Returns:**
 
-    `list[`[`RpmProvide`][reemote.modules.dnf.dnf.RpmProvide]`]`
+    ``list[RpmProvide]``
+
+    ::: reemote.modules.dnf.dnf.RpmProvide
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1730,7 +1797,7 @@ class RpmGpgKey(TypedDict):
 
     Note: Implementation details
         One imported key ([`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys]' entry). A TypedDict rather than a class instance,
-          like [`RpmPackageInfo`][reemote.modules.dnf.dnf.RpmPackageInfo]: entries are ordinary dicts, so equality against a literal dict
+          like ``RpmPackageInfo``: entries are ordinary dicts, so equality against a literal dict
           works and ``json.dumps`` serializes them directly. The bare singular slot is free
           (the fact is the plural [`RpmGpgKeys`][reemote.modules.dnf.dnf.RpmGpgKeys]), so no ``Info`` suffix is needed.
 
@@ -1753,7 +1820,7 @@ class RpmGpgKey(TypedDict):
 
 
 class RpmGpgKeys:
-    """The GPG keys imported into the rpm keyring, as [`RpmGpgKey`][reemote.modules.dnf.dnf.RpmGpgKey] dicts.
+    """The GPG keys imported into the rpm keyring, as ``RpmGpgKey`` dicts.
 
     **Commands:**
 
@@ -1763,7 +1830,12 @@ class RpmGpgKeys:
 
     **Returns:**
 
-    `list[`[`RpmGpgKey`][reemote.modules.dnf.dnf.RpmGpgKey]`]`
+    ``list[RpmGpgKey]``
+
+    ::: reemote.modules.dnf.dnf.RpmGpgKey
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

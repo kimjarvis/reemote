@@ -11,8 +11,6 @@ the runtime.
       show_root_heading: false
       members:
         - NpmOutdated
-        - NpmOutdatedInfo
-        - NpmPackageInfo
         - NpmPackages
         - packages
 

@@ -48,7 +48,6 @@ generated systemd unit runs as the dedicated unprivileged account and can use
       show_root_heading: false
       members:
         - StepCaCertInfo
-        - StepCaCertMetadata
         - StepCaConfig
         - StepCaInitialized
         - StepCaVersion

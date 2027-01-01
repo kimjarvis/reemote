@@ -11,10 +11,8 @@ directly; compose those namespaces for rules beyond ufw's model.
       show_root_heading: false
       members:
         - UfwApplications
-        - UfwRule
         - UfwRules
         - UfwStatus
-        - UfwStatusInfo
         - default_policy
         - logging
         - reset

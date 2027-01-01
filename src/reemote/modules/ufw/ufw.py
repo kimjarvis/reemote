@@ -287,7 +287,7 @@ def _parse_location(text: str) -> dict[str, str | bool]:
 
 
 def _parse_rule_line(line: str) -> "UfwRule | None":
-    """Parse one ``ufw status numbered`` row into a [`UfwRule`][reemote.modules.ufw.ufw.UfwRule]. Pure.
+    """Parse one ``ufw status numbered`` row into a ``UfwRule``. Pure.
 
     Returns None for every non-rule line (the status header, the To/Action/From table
       header, blank lines). The comment is split off first (``" # "``), then the action
@@ -362,7 +362,7 @@ _TUPLE_COMMENT_PATTERN = re.compile(r"[0-9a-f]+")
 
 
 def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
-    """Parse one ``### tuple ###`` user.rules line into a [`UfwRule`][reemote.modules.ufw.ufw.UfwRule]. Pure.
+    """Parse one ``### tuple ###`` user.rules line into a ``UfwRule``. Pure.
 
     Returns None for a token shape the numbered listing does not model (an unknown
       direction, an unparsable comment hex, more trailing fields than the profile
@@ -658,7 +658,10 @@ class UfwStatus:
 
     **Returns:**
 
-    [`UfwStatusInfo`][reemote.modules.ufw.ufw.UfwStatusInfo]
+    ::: reemote.modules.ufw.ufw.UfwStatusInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -852,7 +855,12 @@ class UfwRules:
 
     **Returns:**
 
-    `list[`[`UfwRule`][reemote.modules.ufw.ufw.UfwRule]`]`
+    ``list[UfwRule]``
+
+    ::: reemote.modules.ufw.ufw.UfwRule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1050,7 +1058,7 @@ class UfwApplications:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

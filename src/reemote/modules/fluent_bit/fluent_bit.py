@@ -89,7 +89,11 @@ class FluentBitConfigCheckResult(TypedDict):
 class FluentBitVersion:
     """The installed Fluent Bit version, or None when it is absent.
 
-    Pass ``binary`` to ``process`` (``ctx.facts.get(FluentBitVersion, <binary>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `binary` | `str` | Executable name or path of the `fluent-bit` binary; the command falls back to `/opt/fluent-bit/bin/fluent-bit` when the given binary is not on `PATH`. | `'fluent-bit'` |
 
     **Commands:**
 
@@ -138,8 +142,12 @@ class FluentBitVersion:
 class FluentBitConfigCheck:
     """Validate a Fluent Bit configuration with ``--dry-run``.
 
-    Pass ``path`` (``str``), default ``DEFAULT_CONFIG`` and ``binary`` (``str``), default ``DEFAULT_BINARY`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the Fluent Bit configuration file passed as `-c` to `--dry-run`. | `'/etc/fluent-bit/fluent-bit.conf'` |
+    | `binary` | `str` | Executable name or path of the `fluent-bit` binary; the command falls back to `/opt/fluent-bit/bin/fluent-bit` when the given binary is not on `PATH`. | `'fluent-bit'` |
 
     **Commands:**
 
@@ -149,7 +157,10 @@ class FluentBitConfigCheck:
 
     **Returns:**
 
-    [`FluentBitConfigCheckResult`][reemote.modules.fluent_bit.fluent_bit.FluentBitConfigCheckResult]
+    ::: reemote.modules.fluent_bit.fluent_bit.FluentBitConfigCheckResult
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -203,7 +214,11 @@ class FluentBitConfigCheck:
 class FluentBitPlugins:
     """Compiled Fluent Bit plugins listed by ``fluent-bit --help``.
 
-    Pass ``binary`` to ``process`` (``ctx.facts.get(FluentBitPlugins, <binary>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `binary` | `str` | Executable name or path of the `fluent-bit` binary; the command falls back to `/opt/fluent-bit/bin/fluent-bit` when the given binary is not on `PATH`. | `'fluent-bit'` |
 
     **Commands:**
 
@@ -213,7 +228,7 @@ class FluentBitPlugins:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -274,8 +289,12 @@ class FluentBitPlugins:
 class FluentBitBufferStats:
     """Storage metrics from Fluent Bit's monitoring HTTP endpoint.
 
-    Pass ``address`` (``str``), default ``'127.0.0.1'`` and ``port`` (``int``), default ``2020`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `address` | `str` | Host name or address of the monitoring HTTP endpoint. | `'127.0.0.1'` |
+    | `port` | `int` | TCP port of the monitoring HTTP endpoint. | `2020` |
 
     **Commands:**
 
@@ -285,7 +304,7 @@ class FluentBitBufferStats:
 
     **Returns:**
 
-    `dict[str, ```Any```]`
+    ``dict[str, Any]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.

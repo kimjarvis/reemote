@@ -306,9 +306,13 @@ class PipPackageInfo(TypedDict):
 
 
 class PipPackages:
-    """The installed pip packages, as [`PipPackageInfo`][reemote.modules.pip.pip.PipPackageInfo] entries.
+    """The installed pip packages, as ``PipPackageInfo`` entries.
 
-    Pass ``pip`` to ``process`` (``ctx.facts.get(PipPackages, <pip>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `pip` | `str` | Executable name or path of the pip CLI to query; passed as a shlex-quoted token to `pip freeze --all`. | `'pip'` |
 
     **Commands:**
 
@@ -318,7 +322,12 @@ class PipPackages:
 
     **Returns:**
 
-    `list[`[`PipPackageInfo`][reemote.modules.pip.pip.PipPackageInfo]`]`
+    ``list[PipPackageInfo]``
+
+    ::: reemote.modules.pip.pip.PipPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -386,7 +395,7 @@ class PipPackages:
     def parse(cls, output: Iterable[str]) -> list[PipPackageInfo]:
         """Parse ``pip freeze`` rows into sorted, unique entries.
 
-        Only lines matching ``PACKAGE_REGEX`` contribute; each contributes one [`PipPackageInfo`][reemote.modules.pip.pip.PipPackageInfo] whose ``name``
+        Only lines matching ``PACKAGE_REGEX`` contribute; each contributes one ``PipPackageInfo`` whose ``name``
           is the row's name normalized via ``_normalize_name`` and whose ``version`` is the printed version
           verbatim. A repeated name collapses into the entry seen last, and the result is
           sorted by name. Empty output -- a bare environment, or one whose rows all fail the
@@ -442,7 +451,11 @@ class _VirtualenvPython:
 
     """Read the ``_VirtualenvPython`` host fact.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_VirtualenvPython, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the virtualenv root containing `bin/python`. | <em>required</em> |
 
     **Returns:**
 

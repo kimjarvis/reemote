@@ -15,7 +15,6 @@ configuration files; compose package-manager, `files`, `systemd.service` and
         - Fail2banBannedIps
         - Fail2banJails
         - Fail2banJailStatus
-        - Fail2banJailStatusInfo
         - ensure_ip_banned
         - ensure_ip_unbanned
         - reload_config

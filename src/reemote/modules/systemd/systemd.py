@@ -271,8 +271,14 @@ _SYSTEMD_VERSION_RE = re.compile(r"systemd (\d+) \((.*)\)")
 class SystemdServiceState:
     """A unit's systemd ``ActiveState`` (``active``, ``inactive``, ...), or None.
 
-    Pass ``service`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
-      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `service` | `str` | Name of the systemd unit to query; a bare name without a unit suffix gets `.service` appended. | <em>required</em> |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
 
     **Commands:**
 
@@ -352,9 +358,15 @@ class SystemdServiceState:
 class SystemdServiceEnabled:
     """Whether a unit is enabled on boot.
 
-    Pass ``service`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
-      default ``None``, ``user_name`` (``str | None``), default ``None`` and ``global_scope`` (``bool``),
-      default ``False`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `service` | `str` | Name of the systemd unit to query; a bare name without a unit suffix gets `.service` appended. | <em>required</em> |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
+    | `global_scope` | `bool` | Query the all-users unit-file scope (`systemctl --global`) instead of a running manager; cannot be combined with `user_mode`, `machine` or `user_name`. | `False` |
 
     **Commands:**
 
@@ -447,14 +459,20 @@ class SystemdServiceEnabled:
 class SystemdNeedDaemonReload:
     """Whether a ``daemon-reload`` is pending for a unit.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `unit` | `str` | Name of the systemd unit to query; a bare name without a unit suffix gets `.service` appended. | <em>required</em> |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
+
     Two states make one pending: the fragment systemd loaded has **changed** on disk
       (``NeedDaemonReload=yes``), or a **newly added** unit file or drop-in now shadows what it loaded (a
       ``/etc/systemd/system`` override of a unit still running the packaged ``/usr/lib`` fragment). The
       property answers only the first, so the read pairs it with a stat of the load
       roots and compares that against ``FragmentPath``/``DropInPaths``.
-
-    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
-      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -634,9 +652,14 @@ class SystemdNeedDaemonReload:
 class SystemdStatus:
     """Whether each systemd unit is active, as a dict of unit name -> bool.
 
-    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None``,
-      ``user_name`` (``str | None``), default ``None`` and ``services`` (``str | list[str] | tuple[str, ...] | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
+    | `services` | <code>str &#124; list[str] &#124; tuple[str, ...] &#124; None</code> | Unit name, or a list or tuple of unit names, to query; `None` queries all units with the `'*'` glob. | `None` |
 
     **Commands:**
 
@@ -646,7 +669,7 @@ class SystemdStatus:
 
     **Returns:**
 
-    `dict[str, ```bool```]`
+    ``dict[str, bool]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -777,9 +800,14 @@ class SystemdStatus:
 class SystemdEnabled(SystemdStatus):
     """Whether each systemd unit is enabled on boot, as a dict of unit -> bool.
 
-    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None``,
-      ``user_name`` (``str | None``), default ``None`` and ``services`` (``str | list[str] | tuple[str, ...] | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
+    | `services` | <code>str &#124; list[str] &#124; tuple[str, ...] &#124; None</code> | Unit name, or a list or tuple of unit names, to query; `None` queries all units with the `'*'` glob. | `None` |
 
     **Commands:**
 
@@ -789,7 +817,7 @@ class SystemdEnabled(SystemdStatus):
 
     **Returns:**
 
-    `dict[str, ```bool```]`
+    ``dict[str, bool]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -848,8 +876,14 @@ class SystemdEnabled(SystemdStatus):
 class SystemdUnitProperties:
     """A unit's curated ``systemctl show`` properties, as raw strings.
 
-    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
-      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `unit` | `str` | Name of the systemd unit to query; a bare name without a unit suffix gets `.service` appended. | <em>required</em> |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
 
     **Commands:**
 
@@ -859,7 +893,7 @@ class SystemdUnitProperties:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -950,12 +984,18 @@ class SystemdUnitProperties:
 class SystemdUnitStatus:
     """A unit's full ``systemctl show`` status, as raw property strings.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `unit` | `str` | Name of the systemd unit to query; a bare name without a unit suffix gets `.service` appended. | <em>required</em> |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
+
     Unlike [``SystemdUnitProperties``][reemote.modules.systemd.systemd.SystemdUnitProperties], which requests a curated subset, this reads every property systemd
       exposes for one unit. Values stay raw strings; multiline ``Exec*`` values are
       preserved with embedded newlines.
-
-    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
-      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -965,7 +1005,7 @@ class SystemdUnitStatus:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1092,10 +1132,15 @@ class SystemdFailedUnit(TypedDict):
 
 
 class SystemdFailedUnits:
-    """The failed systemd units, as a list of [`SystemdFailedUnit`][reemote.modules.systemd.systemd.SystemdFailedUnit] dicts.
+    """The failed systemd units, as a list of ``SystemdFailedUnit`` dicts.
 
-    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None`` and
-      ``user_name`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
 
     **Commands:**
 
@@ -1105,7 +1150,12 @@ class SystemdFailedUnits:
 
     **Returns:**
 
-    `list[`[`SystemdFailedUnit`][reemote.modules.systemd.systemd.SystemdFailedUnit]`]`
+    ``list[SystemdFailedUnit]``
+
+    ::: reemote.modules.systemd.systemd.SystemdFailedUnit
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1241,10 +1291,15 @@ class SystemdTimer(TypedDict):
 
 
 class SystemdTimers:
-    """The ``*.timer`` units and their schedule, as a dict of unit -> [`SystemdTimer`][reemote.modules.systemd.systemd.SystemdTimer].
+    """The ``*.timer`` units and their schedule, as a dict of unit -> ``SystemdTimer``.
 
-    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None`` and
-      ``user_name`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
 
     **Commands:**
 
@@ -1254,7 +1309,12 @@ class SystemdTimers:
 
     **Returns:**
 
-    `dict[str, `[`SystemdTimer`][reemote.modules.systemd.systemd.SystemdTimer]`]`
+    ``dict[str, SystemdTimer]``
+
+    ::: reemote.modules.systemd.systemd.SystemdTimer
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1399,11 +1459,16 @@ class SystemdUnitFile(TypedDict):
 
 
 class SystemdUnitFiles:
-    """The installed unit files and their state/preset, as a dict of unit -> [`SystemdUnitFile`][reemote.modules.systemd.systemd.SystemdUnitFile].
+    """The installed unit files and their state/preset, as a dict of unit -> ``SystemdUnitFile``.
 
-    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None``,
-      ``user_name`` (``str | None``), default ``None`` and ``global_scope`` (``bool``), default ``False`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
+    | `global_scope` | `bool` | Query the all-users unit-file scope (`systemctl --global`) instead of a running manager; cannot be combined with `user_mode`, `machine` or `user_name`. | `False` |
 
     **Commands:**
 
@@ -1414,7 +1479,12 @@ class SystemdUnitFiles:
 
     **Returns:**
 
-    `dict[str, `[`SystemdUnitFile`][reemote.modules.systemd.systemd.SystemdUnitFile]`]`
+    ``dict[str, SystemdUnitFile]``
+
+    ::: reemote.modules.systemd.systemd.SystemdUnitFile
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1535,7 +1605,7 @@ class SystemdVersionInfo(TypedDict):
 
 
 class SystemdVersion:
-    """The systemd release and compiled-in features, as a [`SystemdVersionInfo`][reemote.modules.systemd.systemd.SystemdVersionInfo] dict.
+    """The systemd release and compiled-in features, as a ``SystemdVersionInfo`` dict.
 
     **Commands:**
 
@@ -1545,7 +1615,10 @@ class SystemdVersion:
 
     **Returns:**
 
-    [`SystemdVersionInfo`][reemote.modules.systemd.systemd.SystemdVersionInfo]
+    ::: reemote.modules.systemd.systemd.SystemdVersionInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1618,8 +1691,13 @@ class SystemdVersion:
 class SystemdSystemState:
     """The system manager's overall health word (``running``, ``degraded``, ...).
 
-    Pass ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``), default ``None`` and
-      ``user_name`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
 
     **Commands:**
 
@@ -1706,8 +1784,14 @@ class SystemdSystemState:
 class SystemdDependencies:
     """A unit's dependency edges, as a dict of property -> list of unit names.
 
-    Pass ``unit`` (``str``), ``user_mode`` (``bool``), default ``False``, ``machine`` (``str | None``),
-      default ``None`` and ``user_name`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `unit` | `str` | Name of the systemd unit to query; a bare name without a unit suffix gets `.service` appended. | <em>required</em> |
+    | `user_mode` | `bool` | Query the per-user systemd manager (`systemctl --user`) instead of the system manager. | `False` |
+    | `machine` | <code>str &#124; None</code> | Optional remote hostname passed as `--machine=<machine>`; with `user_name` it becomes `--machine=<user>@<machine>`. | `None` |
+    | `user_name` | <code>str &#124; None</code> | Optional user passed as `--machine=<user>@<machine>`, or `--machine=<user>@.host` when `machine` is `None`. | `None` |
 
     **Commands:**
 
@@ -2576,6 +2660,12 @@ def _spool_path(dest: str) -> str:
 class _SystemdConfFile:
     """The current content of one systemd config file, or None when absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the systemd configuration file to read. | <em>required</em> |
+
     A private, in-namespace stand-in for [`files.FileContents`][reemote.modules.files.files.FileContents]: the file operations must compare the
       content they would write against what is already on disk, but the
       zero-cross-module-import invariant forbids reaching into the ``files`` namespace for
@@ -2585,8 +2675,6 @@ class _SystemdConfFile:
       marker-then-``cat`` probe, so an existing-but-empty file stays distinguishable
       from a missing one (None). Not exported: it is an idempotence helper for the file
       operations, not part of the public fact surface.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(_SystemdConfFile, <path>)``).
 
     **Returns:**
 

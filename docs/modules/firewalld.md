@@ -12,15 +12,10 @@ compose [`systemd`](systemd.md) for the daemon.
       show_root_heading: false
       members:
         - FirewalldDefaultZone
-        - FirewalldIpSet
         - FirewalldIpSets
         - FirewalldPolicies
-        - FirewalldPolicy
-        - FirewalldService
         - FirewalldServices
         - FirewalldStatus
-        - FirewalldStatusInfo
-        - FirewalldZone
         - FirewalldZones
         - default_zone
         - forward

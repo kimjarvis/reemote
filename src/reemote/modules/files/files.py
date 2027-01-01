@@ -181,7 +181,11 @@ async def _path_hidden_from_login(host: Host, path: str) -> bool:
 class FileLink:
     """The target of a symlink, or None if the link does not exist.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(FileLink, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the symlink to resolve. | <em>required</em> |
 
     **Commands:**
 
@@ -219,12 +223,16 @@ class FileLink:
 class FileExists:
     """Whether a regular file exists at the path.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path whose existence is checked. | <em>required</em> |
+
     A path the login user cannot see -- because a directory above it denies traversal
       -- is re-probed elevated with the host's own escalation tool, so a hidden file is
       never reported as missing; the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(FileExists, <path>)``).
 
     **Commands:**
 
@@ -377,7 +385,11 @@ def write_dest_bytes(dest: IO[Any], data: bytes) -> None:
 class RemoteFileSha1:
     """The sha1 hex digest of a file on the remote host, or None if absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(RemoteFileSha1, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file to hash. | <em>required</em> |
 
     **Commands:**
 
@@ -419,7 +431,11 @@ class RemoteFileSha1:
 class _HashFileBase:
     """Read the ``_HashFileBase`` host fact.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_HashFileBase, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file to hash. | <em>required</em> |
 
     **Returns:**
 
@@ -499,6 +515,12 @@ class _HashFileBase:
 class Sha256File(_HashFileBase):
     """The sha256 hex digest of a file on the remote host, or None if absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file to hash. | <em>required</em> |
+
     **Commands:**
 
     ```bash
@@ -533,6 +555,12 @@ class Sha256File(_HashFileBase):
 class Sha384File(_HashFileBase):
     """The sha384 hex digest of a file on the remote host, or None if absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file to hash. | <em>required</em> |
+
     **Commands:**
 
     ```bash
@@ -560,6 +588,12 @@ class Sha384File(_HashFileBase):
 
 class Md5File(_HashFileBase):
     """The md5 hex digest of a file on the remote host, or None if absent.
+
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file to hash. | <em>required</em> |
 
     **Commands:**
 
@@ -606,14 +640,18 @@ _UNREADABLE = _UnreadableFile()
 class FileContents:
     """The text content of a file on the remote host, or None when absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file to read. | <em>required</em> |
+
     A file the login user cannot read (eg a ``0640`` service-account config) is re-read
       elevated with the host's own escalation tool, so restrictive modes keep content
       idempotence; the run-as user and any password come from the inventory ``privilege``
       data, never from an operation. A file the login user cannot even *see* -- because
       a directory above it denies traversal -- is re-probed the same way, so an ``EACCES``
       that the shell reports as "no such file" never reads as absence.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(FileContents, <path>)``).
 
     **Commands:**
 
@@ -980,12 +1018,16 @@ def _parse_ls_line(line: str) -> tuple[dict[str, Any], str] | None:
 class File:
     """Metadata for a regular file, False for a non-file path, None if absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path to stat. | <em>required</em> |
+
     A path the login user cannot see -- because a directory above it denies traversal
       -- is re-probed elevated with the host's own escalation tool, so an ``EACCES`` that
       the shell reports as "no such file" never reads as absence; the run-as user and
       any password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(File, <path>)``).
 
     **Commands:**
 
@@ -1194,6 +1236,12 @@ class File:
 class Directory(File):
     """Metadata for a directory, False for a non-directory path, None if absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path to stat. | <em>required</em> |
+
     Inherited from [`File`][reemote.modules.files.files.File] unchanged -- including the elevated re-probe for a path a
       non-traversable directory above it hides.
 
@@ -1247,6 +1295,12 @@ class Directory(File):
 
 class Link(File):
     """Metadata for a symlink plus its target, False for non-link, None if absent.
+
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path to stat. | <em>required</em> |
 
     Inherited from [`File`][reemote.modules.files.files.File] unchanged -- including the elevated re-probe for a link a
       non-traversable directory above it hides.
@@ -1315,6 +1369,12 @@ class Link(File):
 class Socket(File):
     """Metadata for a socket, False for a non-socket path, None if absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path to stat. | <em>required</em> |
+
     Inherited from [`File`][reemote.modules.files.files.File] unchanged -- including the elevated re-probe for a socket a
       non-traversable directory above it hides.
 
@@ -1375,7 +1435,12 @@ class Socket(File):
 class SameFile:
     """Whether two paths name one and the same file (a hard link pair).
 
-    Pass ``path`` (``str``) and ``target`` (``str``) to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | First target-host path to compare. | <em>required</em> |
+    | `target` | `str` | Second target-host path to compare. | <em>required</em> |
 
     **Commands:**
 
@@ -1460,7 +1525,11 @@ class SameFile:
 class FileFlags:
     """The ext2-family attribute flags set on a path, empty or absent alike.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(FileFlags, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path whose filesystem flags are read. | <em>required</em> |
 
     **Commands:**
 
@@ -1470,7 +1539,7 @@ class FileFlags:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1646,16 +1715,25 @@ def _find_filter_args(
 class _FindPathsBase:
     """Read the ``_FindPathsBase`` host fact.
 
-    Pass ``path`` (``str``), ``size`` (``str | int | None``), default ``None``, ``min_size`` (``str | int | None``),
-      default ``None``, ``max_size`` (``str | int | None``), default ``None``, ``maxdepth`` (``int | None``), default
-      ``None``, ``fname`` (``str | None``), default ``None``, ``iname`` (``str | None``), default
-      ``None``, ``regex`` (``str | None``), default ``None``, ``path_match`` (``str | None``), default
-      ``None``, ``args`` (``list[str] | None``), default ``None`` and ``quote_path`` (``bool``), default
-      ``True`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host start path passed to `find`. | <em>required</em> |
+    | `size` | <code>str &#124; int &#124; None</code> | Exact file size filter emitted as `find -size <bytes>c`; accepts an integer in bytes or a human-readable size such as `1MB` (decimal) or `1MiB` (binary), parsed before the command is built. | `None` |
+    | `min_size` | <code>str &#124; int &#124; None</code> | Minimum file size filter emitted as `find -size +<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `max_size` | <code>str &#124; int &#124; None</code> | Maximum file size filter emitted as `find -size -<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `maxdepth` | <code>int &#124; None</code> | Maximum directory depth, emitted as `find -maxdepth`. | `None` |
+    | `fname` | <code>str &#124; None</code> | Case-sensitive filename glob matched with `find -name`. | `None` |
+    | `iname` | <code>str &#124; None</code> | Case-insensitive filename glob matched with `find -iname`. | `None` |
+    | `regex` | <code>str &#124; None</code> | Regular expression matched against the whole path with `find -regex`. | `None` |
+    | `path_match` | <code>str &#124; None</code> | Path glob matched by `find` itself with `-path`; always shell-quoted, even when `quote_path` is `False`. | `None` |
+    | `args` | <code>list[str] &#124; None</code> | Extra raw `find` arguments appended after the typed filters; a typed filter is skipped when `args` already contains its matching predicate (`-size`, `-maxdepth`, `-fname` or `-name`, `-iname`, `-regex`, `-path`). | `None` |
+    | `quote_path` | `bool` | Shell-quote the start path and the `fname`, `iname` and `regex` patterns; `False` passes them to the shell unquoted. `path_match` is always quoted. | `True` |
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1764,6 +1842,22 @@ class _FindPathsBase:
 class FindFiles(_FindPathsBase):
     """Paths of the regular files under a start path, recursively via find.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host start path passed to `find`. | <em>required</em> |
+    | `size` | <code>str &#124; int &#124; None</code> | Exact file size filter emitted as `find -size <bytes>c`; accepts an integer in bytes or a human-readable size such as `1MB` (decimal) or `1MiB` (binary), parsed before the command is built. | `None` |
+    | `min_size` | <code>str &#124; int &#124; None</code> | Minimum file size filter emitted as `find -size +<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `max_size` | <code>str &#124; int &#124; None</code> | Maximum file size filter emitted as `find -size -<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `maxdepth` | <code>int &#124; None</code> | Maximum directory depth, emitted as `find -maxdepth`. | `None` |
+    | `fname` | <code>str &#124; None</code> | Case-sensitive filename glob matched with `find -name`. | `None` |
+    | `iname` | <code>str &#124; None</code> | Case-insensitive filename glob matched with `find -iname`. | `None` |
+    | `regex` | <code>str &#124; None</code> | Regular expression matched against the whole path with `find -regex`. | `None` |
+    | `path_match` | <code>str &#124; None</code> | Path glob matched by `find` itself with `-path`; always shell-quoted, even when `quote_path` is `False`. | `None` |
+    | `args` | <code>list[str] &#124; None</code> | Extra raw `find` arguments appended after the typed filters; a typed filter is skipped when `args` already contains its matching predicate (`-size`, `-maxdepth`, `-fname` or `-name`, `-iname`, `-regex`, `-path`). | `None` |
+    | `quote_path` | `bool` | Shell-quote the start path and the `fname`, `iname` and `regex` patterns; `False` passes them to the shell unquoted. `path_match` is always quoted. | `True` |
+
     **Commands:**
 
     ```bash
@@ -1772,7 +1866,7 @@ class FindFiles(_FindPathsBase):
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1802,6 +1896,22 @@ class FindFiles(_FindPathsBase):
 class FindDirectories(_FindPathsBase):
     """Paths of the directories under a start path, recursively via find.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host start path passed to `find`. | <em>required</em> |
+    | `size` | <code>str &#124; int &#124; None</code> | Exact file size filter emitted as `find -size <bytes>c`; accepts an integer in bytes or a human-readable size such as `1MB` (decimal) or `1MiB` (binary), parsed before the command is built. | `None` |
+    | `min_size` | <code>str &#124; int &#124; None</code> | Minimum file size filter emitted as `find -size +<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `max_size` | <code>str &#124; int &#124; None</code> | Maximum file size filter emitted as `find -size -<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `maxdepth` | <code>int &#124; None</code> | Maximum directory depth, emitted as `find -maxdepth`. | `None` |
+    | `fname` | <code>str &#124; None</code> | Case-sensitive filename glob matched with `find -name`. | `None` |
+    | `iname` | <code>str &#124; None</code> | Case-insensitive filename glob matched with `find -iname`. | `None` |
+    | `regex` | <code>str &#124; None</code> | Regular expression matched against the whole path with `find -regex`. | `None` |
+    | `path_match` | <code>str &#124; None</code> | Path glob matched by `find` itself with `-path`; always shell-quoted, even when `quote_path` is `False`. | `None` |
+    | `args` | <code>list[str] &#124; None</code> | Extra raw `find` arguments appended after the typed filters; a typed filter is skipped when `args` already contains its matching predicate (`-size`, `-maxdepth`, `-fname` or `-name`, `-iname`, `-regex`, `-path`). | `None` |
+    | `quote_path` | `bool` | Shell-quote the start path and the `fname`, `iname` and `regex` patterns; `False` passes them to the shell unquoted. `path_match` is always quoted. | `True` |
+
     **Commands:**
 
     ```bash
@@ -1810,7 +1920,7 @@ class FindDirectories(_FindPathsBase):
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1835,6 +1945,22 @@ class FindDirectories(_FindPathsBase):
 class FindLinks(_FindPathsBase):
     """Paths of the symlinks under a start path, recursively via find.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host start path passed to `find`. | <em>required</em> |
+    | `size` | <code>str &#124; int &#124; None</code> | Exact file size filter emitted as `find -size <bytes>c`; accepts an integer in bytes or a human-readable size such as `1MB` (decimal) or `1MiB` (binary), parsed before the command is built. | `None` |
+    | `min_size` | <code>str &#124; int &#124; None</code> | Minimum file size filter emitted as `find -size +<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `max_size` | <code>str &#124; int &#124; None</code> | Maximum file size filter emitted as `find -size -<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `maxdepth` | <code>int &#124; None</code> | Maximum directory depth, emitted as `find -maxdepth`. | `None` |
+    | `fname` | <code>str &#124; None</code> | Case-sensitive filename glob matched with `find -name`. | `None` |
+    | `iname` | <code>str &#124; None</code> | Case-insensitive filename glob matched with `find -iname`. | `None` |
+    | `regex` | <code>str &#124; None</code> | Regular expression matched against the whole path with `find -regex`. | `None` |
+    | `path_match` | <code>str &#124; None</code> | Path glob matched by `find` itself with `-path`; always shell-quoted, even when `quote_path` is `False`. | `None` |
+    | `args` | <code>list[str] &#124; None</code> | Extra raw `find` arguments appended after the typed filters; a typed filter is skipped when `args` already contains its matching predicate (`-size`, `-maxdepth`, `-fname` or `-name`, `-iname`, `-regex`, `-path`). | `None` |
+    | `quote_path` | `bool` | Shell-quote the start path and the `fname`, `iname` and `regex` patterns; `False` passes them to the shell unquoted. `path_match` is always quoted. | `True` |
+
     **Commands:**
 
     ```bash
@@ -1843,7 +1969,7 @@ class FindLinks(_FindPathsBase):
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1865,8 +1991,14 @@ class FindLinks(_FindPathsBase):
 class FindInFile:
     """Lines of a file matching a grep pattern; [] if none, None if absent.
 
-    Pass ``path`` (``str``), ``pattern`` (``str``), ``interpolate_variables`` (``bool``), default ``False`` and
-      ``extended_regex`` (``bool``), default ``False`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the file to search. | <em>required</em> |
+    | `pattern` | `str` | grep pattern matched against file contents; passed as `-e <pattern>`. | <em>required</em> |
+    | `interpolate_variables` | `bool` | Double-quote the pattern so the shell expands `$VAR` references before grep runs, escaping embedded double quotes; `False` passes the pattern shell-quoted so no expansion occurs. | `False` |
+    | `extended_regex` | `bool` | Use extended regular expressions (`grep -E`) instead of basic ones. | `False` |
 
     **Commands:**
 
@@ -1876,7 +2008,7 @@ class FindInFile:
 
     **Returns:**
 
-    `list[```str```]` | None
+    ``list[str]`` | None
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1985,8 +2117,13 @@ class FindInFile:
 class FindInFiles:
     """Paths of the files under a start path whose content matches a pattern.
 
-    Pass ``path`` (``str``), ``pattern`` (``str``) and ``interpolate_variables`` (``bool``), default ``False``
-      to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host file or directory start path searched recursively. | <em>required</em> |
+    | `pattern` | `str` | grep pattern matched against file contents; passed as `-e <pattern>`. | <em>required</em> |
+    | `interpolate_variables` | `bool` | Double-quote the pattern so the shell expands `$VAR` references before grep runs, escaping embedded double quotes; `False` passes the pattern shell-quoted so no expansion occurs. | `False` |
 
     **Commands:**
 
@@ -1996,7 +2133,7 @@ class FindInFiles:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -2139,12 +2276,21 @@ class FoundFile(TypedDict):
 class FindFilesInfo:
     """Regular files under a start path with per-hit metadata, via find -printf.
 
-    Pass ``path`` (``str``), ``size`` (``str | int | None``), default ``None``, ``min_size`` (``str | int | None``),
-      default ``None``, ``max_size`` (``str | int | None``), default ``None``, ``maxdepth`` (``int | None``), default
-      ``None``, ``fname`` (``str | None``), default ``None``, ``iname`` (``str | None``), default
-      ``None``, ``regex`` (``str | None``), default ``None``, ``path_match`` (``str | None``), default
-      ``None``, ``args`` (``list[str] | None``), default ``None`` and ``quote_path`` (``bool``), default
-      ``True`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host start path passed to `find`. | <em>required</em> |
+    | `size` | <code>str &#124; int &#124; None</code> | Exact file size filter emitted as `find -size <bytes>c`; accepts an integer in bytes or a human-readable size such as `1MB` (decimal) or `1MiB` (binary), parsed before the command is built. | `None` |
+    | `min_size` | <code>str &#124; int &#124; None</code> | Minimum file size filter emitted as `find -size +<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `max_size` | <code>str &#124; int &#124; None</code> | Maximum file size filter emitted as `find -size -<bytes>c`; accepts the same integer or human-readable size forms as `size`. | `None` |
+    | `maxdepth` | <code>int &#124; None</code> | Maximum directory depth, emitted as `find -maxdepth`. | `None` |
+    | `fname` | <code>str &#124; None</code> | Case-sensitive filename glob matched with `find -name`. | `None` |
+    | `iname` | <code>str &#124; None</code> | Case-insensitive filename glob matched with `find -iname`. | `None` |
+    | `regex` | <code>str &#124; None</code> | Regular expression matched against the whole path with `find -regex`. | `None` |
+    | `path_match` | <code>str &#124; None</code> | Path glob matched by `find` itself with `-path`; always shell-quoted, even when `quote_path` is `False`. | `None` |
+    | `args` | <code>list[str] &#124; None</code> | Extra raw `find` arguments appended after the typed filters; a typed filter is skipped when `args` already contains its matching predicate (`-size`, `-maxdepth`, `-fname` or `-name`, `-iname`, `-regex`, `-path`). | `None` |
+    | `quote_path` | `bool` | Shell-quote the start path and the `fname`, `iname` and `regex` patterns; `False` passes them to the shell unquoted. `path_match` is always quoted. | `True` |
 
     **Commands:**
 
@@ -2155,7 +2301,12 @@ class FindFilesInfo:
 
     **Returns:**
 
-    `list[`[`FoundFile`][reemote.modules.files.files.FoundFile]`]`
+    ``list[FoundFile]``
+
+    ::: reemote.modules.files.files.FoundFile
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -2354,7 +2505,11 @@ _PRINTF_TYPE_TO_TYPE = {
 class DirectoryEntries:
     """One directory's immediate entries with their types, never recursive.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(DirectoryEntries, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the directory to list. | <em>required</em> |
 
     **Commands:**
 
@@ -2365,7 +2520,12 @@ class DirectoryEntries:
 
     **Returns:**
 
-    `list[`[`DirectoryEntry`][reemote.modules.files.files.DirectoryEntry]`]`
+    ``list[DirectoryEntry]``
+
+    ::: reemote.modules.files.files.DirectoryEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.

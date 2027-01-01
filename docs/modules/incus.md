@@ -26,13 +26,9 @@ command. Missing instances with `running=False` are created directly with
     options:
       show_root_heading: false
       members:
-        - IncusInstance
         - IncusInstances
-        - IncusNetwork
         - IncusNetworks
-        - IncusProfile
         - IncusProfiles
-        - IncusStoragePool
         - IncusStoragePools
         - ensure_instance
         - ensure_network

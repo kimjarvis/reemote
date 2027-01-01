@@ -312,6 +312,12 @@ def _generated_service_name(filename: str) -> str:
 class _QuadletConfFile:
     """The current content of one Quadlet source file, or None when absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the Quadlet source file to read. | <em>required</em> |
+
     A private, in-namespace stand-in for [`files.FileContents`][reemote.modules.files.files.FileContents] (the zero-cross-module-import
       invariant forbids importing it): ``unit``/``prune`` compare the text they would write
       against what is on disk. It reads the same ``remote_files`` seam [`files.FileContents`][reemote.modules.files.files.FileContents] does, so a
@@ -319,8 +325,6 @@ class _QuadletConfFile:
       marker-then-``cat`` probe so an existing-but-empty file stays distinct from a
       missing one (None). Not exported -- an idempotence helper, not part of the public
       fact surface.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(_QuadletConfFile, <path>)``).
 
     **Returns:**
 
@@ -355,21 +359,26 @@ class _QuadletConfFile:
 class _QuadletDirectory:
     """Whether one directory exists, its mode and owner, or None when absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the directory whose existence, mode and owner are probed. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     The private companion ``directory`` reconciles against: a plain ``test -d``/``stat`` probe
       against the shared ``directory_stats`` seam (a simulated ``mkdir`` lands here) or the real
       transport. The seam row is the ``{"mode": int, "user": str, "group": str}`` dict [`files.directory`][reemote.modules.files.files.directory] writes, so the same mode/owner
       comparison the ``Directory`` fact feeds works here.
 
-    Pass ``sudo``/``su``/``doas`` to read as the identity a flagged request will write
-      as. That matters when the directory lives beneath a private home (a rootless
-      ``/home/<user>/.config/containers/systemd`` under a 0700/0750 home): an unprivileged login probe cannot traverse the
-      parent, sees the directory as absent on every pass, and never converges. The probe
-      is a plain compound command when unprivileged, and only the elevated path wraps it
-      in ``sh -c`` for the transport's escalators. Not exported.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(_QuadletDirectory, <path>)``).
-
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    Reading under elevation matters when the directory lives beneath a private
+    home (a rootless ``/home/<user>/.config/containers/systemd`` under a
+    0700/0750 home): an unprivileged login probe cannot traverse the parent,
+    sees the directory as absent on every pass, and never converges. The probe
+    is a plain compound command when unprivileged, and only the elevated path
+    wraps it in ``sh -c`` for the transport's escalators. Not exported.
 
     **Returns:**
 
@@ -504,7 +513,11 @@ class QuadletGeneratorPath:
 class QuadletUnits:
     """Quadlet source files in a directory, mapped name -> type and mtime.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(QuadletUnits, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Directory whose Quadlet source files are listed; defaults to `/etc/containers/systemd`. | `'/etc/containers/systemd'` |
 
     **Commands:**
 
@@ -515,7 +528,12 @@ class QuadletUnits:
 
     **Returns:**
 
-    `dict[str, `[`QuadletUnit`][reemote.modules.quadlet.quadlet.QuadletUnit]`]`
+    ``dict[str, QuadletUnit]``
+
+    ::: reemote.modules.quadlet.quadlet.QuadletUnit
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -568,13 +586,17 @@ class QuadletUnits:
 class QuadletGeneratedUnits:
     """The systemd state of units generated from Quadlet source files.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `units` | `Sequence[str]` | Generated unit names to query with `systemctl show`; an empty sequence returns an empty mapping without issuing a command. | `()` |
+    | `user_mode` | `bool` | Query the per-user manager (`systemctl --user`) instead of the system manager. | `False` |
+
     Runs one ``systemctl show`` over the requested generated unit names and parses the
       blank-line-separated per-unit blocks into their ``LoadState``, ``ActiveState`` and ``UnitFileState``. A
       unit the manager has never generated is reported with an empty record (systemd
       answers ``not-found``).
-
-    Pass ``units`` (``Sequence[str]``), default ``()`` and ``user_mode`` (``bool``), default ``False`` to
-      ``process``.
 
     **Commands:**
 
@@ -585,7 +607,12 @@ class QuadletGeneratedUnits:
 
     **Returns:**
 
-    `dict[str, `[`QuadletGeneratedUnit`][reemote.modules.quadlet.quadlet.QuadletGeneratedUnit]`]`
+    ``dict[str, QuadletGeneratedUnit]``
+
+    ::: reemote.modules.quadlet.quadlet.QuadletGeneratedUnit
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -656,19 +683,27 @@ class QuadletGeneratedUnits:
 class QuadletLint:
     """Errors the Quadlet generator reports when dry-running a source directory.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     Runs the located generator against a throwaway output directory and collects every
       line it writes to stderr -- an unknown option, a bad section, a malformed value.
       An empty list means the source files generated cleanly; an absent generator also
       reads as the empty list (there is nothing to report).
 
-    Pass ``sudo``/``su``/``doas`` to dry-run as root. The generator scans every
-      standard Quadlet source root, which includes the ``/run/containers/systemd`` runtime directory, and
-      where its parent ``/run/containers`` is root-only -- the normal state on the RedHat family --
-      a login-user run exits non-zero and prints ``open /run/containers/systemd: permission denied`` lines that this fact has no way
-      to tell apart from a real diagnostic. The elevated run is silent on those hosts,
-      so a lint read meant to answer whether the tree is clean is an elevated one.
-
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    An elevated read dry-runs as root: the generator scans every standard
+    Quadlet source root, which includes the ``/run/containers/systemd`` runtime
+    directory, and where its parent ``/run/containers`` is root-only -- the
+    normal state on the RedHat family -- a login-user run exits non-zero and
+    prints ``open /run/containers/systemd: permission denied`` lines that this
+    fact has no way to tell apart from a real diagnostic. The elevated run is
+    silent on those hosts, so a lint read meant to answer whether the tree is
+    clean is an elevated one.
 
     **Commands:**
 
@@ -679,7 +714,12 @@ class QuadletLint:
 
     **Returns:**
 
-    `list[`[`QuadletLintEntry`][reemote.modules.quadlet.quadlet.QuadletLintEntry]`]`
+    ``list[QuadletLintEntry]``
+
+    ::: reemote.modules.quadlet.quadlet.QuadletLintEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -751,11 +791,15 @@ class QuadletLint:
 class UserLingerEnabled:
     """Whether a user's systemd linger is enabled (rootless survival across logout).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user` | `str` | User name whose systemd linger state is queried. | <em>required</em> |
+
     A rootless Quadlet service runs in the user's ``systemd --user`` manager, which is torn down
       at logout unless lingering is enabled; ``loginctl show-user -p Linger`` answers that. The check runs for
       the given user name.
-
-    Pass ``user`` to ``process`` (``ctx.facts.get(UserLingerEnabled, <user>)``).
 
     **Commands:**
 

@@ -212,6 +212,14 @@ def _parse_disk_usage(output: Iterable[str]) -> BuildxDiskUsageInfo:
 class _BuildxFact:
     """Shared seam-first transport base for the Buildx fact classes.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     Subclasses set ``SEAM`` (the ``SimulatedHost`` attribute stem) and
     ``COMMAND`` (the shell command to run) and implement ``parse``. Private
     base class; use the concrete subclasses via ``ctx.facts.get``.
@@ -272,14 +280,19 @@ class _BuildxFact:
 class BuildxAvailable(_BuildxFact):
     """Whether the Docker CLI has the Buildx plugin available.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     Returns `True` only when `docker buildx version` exits 0 and prints a
     non-whitespace version line. A Docker CLI installed without the Buildx
-    plugin returns `False` rather than raising. By default the command runs
-    unelevated as the login user; pass ``sudo=True``, ``su=True`` or ``doas=True``
-    to ``process`` (for example ``ctx.facts.get(BuildxAvailable, sudo=True)``)
-    to probe rootful Docker under that identity instead. Elevated and
-    unelevated probes can disagree on a host with separate root and user Docker
-    setups, so probe with the same identity the build will use.
+    plugin returns `False` rather than raising. Elevated and unelevated probes
+    can disagree on a host with separate root and user Docker setups, so probe
+    with the same identity the build will use.
 
     **Commands:**
 
@@ -359,12 +372,19 @@ class BuildxAvailable(_BuildxFact):
 class BuildxBuilders(_BuildxFact):
     """All Docker Buildx builders and their aggregated node details.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     Returns a ``dict`` mapping each builder name (without Buildx's trailing
-    ``*``) to a [`BuildxBuilder`][reemote.modules.buildx.buildx.BuildxBuilder] entry. Both current and legacy
-    ``docker buildx ls`` table headings parse, and indented node rows are
-    folded into their parent builder. Pass ``sudo=True``, ``su=True`` or
-    ``doas=True`` to ``process`` (e.g. ``ctx.facts.get(BuildxBuilders, sudo=True)``)
-    to list rootful builders; rootless Docker builders are only visible to the
+    ``*``) to a ``BuildxBuilder``
+    entry. Both current and legacy ``docker buildx ls`` table headings parse,
+    and indented node rows are folded into their parent builder. Elevated reads
+    list rootful builders; rootless Docker builders are only visible to the
     unelevated login user. Because the command is not masked with ``|| true``,
     unelevated non-zero exits other than 127 (for example an unreachable Docker
     socket exiting 1 with no stdout) are tolerated by the shell transport and
@@ -379,7 +399,12 @@ class BuildxBuilders(_BuildxFact):
 
     **Returns:**
 
-    `dict[str, `[BuildxBuilder][reemote.modules.buildx.buildx.BuildxBuilder]`]`
+    ``dict[str, BuildxBuilder]``
+
+    ::: reemote.modules.buildx.buildx.BuildxBuilder
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: Unelevated ``docker`` exited 127 (missing binary).
@@ -420,13 +445,21 @@ class BuildxBuilders(_BuildxFact):
 class BuildxActiveBuilder(_BuildxFact):
     """The currently selected Docker Buildx builder name, or `None`.
 
-    Returns the name of the builder marked with ``*`` in `docker buildx ls`,
-    or `None` when the table is empty or marks no builder. Selection is
-    per Docker identity: rootful (elevated with ``sudo=True``, ``su=True`` or
-    ``doas=True``) and rootless (unelevated) identities maintain separate
-    Buildx selections, so pass the same flags you pass to the build. Like
-    [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders], unelevated non-zero exits other than 127 yield empty
-    stdout and read as `None`.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
+    Returns the name of the builder marked with ``*`` in `docker buildx ls`, or
+    `None` when the table is empty or marks no builder. Selection is per Docker
+    identity: rootful (elevated) and rootless (unelevated) identities maintain
+    separate Buildx selections, so probe with the same identity the build will
+    use. Like [`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders],
+    unelevated non-zero exits other than 127 yield empty stdout and read as
+    `None`.
 
     **Commands:**
 
@@ -488,15 +521,23 @@ class BuildxActiveBuilder(_BuildxFact):
 class BuildxDiskUsage(_BuildxFact):
     """Cache disk-usage summary for the selected Docker Buildx builder.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     Runs `docker buildx du` for the identity's currently selected builder
     (there is no builder-name parameter). Returns a
-    [`BuildxDiskUsageInfo`][reemote.modules.buildx.buildx.BuildxDiskUsageInfo]
+    ``BuildxDiskUsageInfo``
     dict of human-readable size strings with units preserved; missing summary
-    rows read as ``""`` in every field. Pass ``sudo=True``, ``su=True`` or
-    ``doas=True`` to ``process`` to read a rootful builder's cache. Unelevated
-    non-zero exits other than 127 are tolerated as empty output and return the
-    all-``""`` dict. This fact is read-only; use [`buildx.prune`][reemote.modules.buildx.buildx.prune] to reclaim
-    cache space.
+    rows read as ``""`` in every field. An elevated read returns a rootful
+    builder's cache. Unelevated non-zero exits other than 127 are tolerated as
+    empty output and return the all- ``""`` dict. This fact is read-only; use
+    [`buildx.prune`][reemote.modules.buildx.buildx.prune] to reclaim cache
+    space.
 
     **Commands:**
 
@@ -507,7 +548,10 @@ class BuildxDiskUsage(_BuildxFact):
 
     **Returns:**
 
-    [`BuildxDiskUsageInfo`][reemote.modules.buildx.buildx.BuildxDiskUsageInfo]
+    ::: reemote.modules.buildx.buildx.BuildxDiskUsageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: Unelevated ``docker`` exited 127 (missing binary).
@@ -540,6 +584,14 @@ class BuildxDiskUsage(_BuildxFact):
 
 class _DockerImageTags(_BuildxFact):
     """Local Docker image ``repository:tag`` strings for ``build`` idempotence.
+
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     Private fact backing `build`; returns a ``set`` of non-blank lines from
     ``docker image ls --format '{{.Repository}}:{{.Tag}}'`` with exact

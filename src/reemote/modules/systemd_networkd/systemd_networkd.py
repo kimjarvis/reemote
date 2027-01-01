@@ -410,7 +410,12 @@ class NetworkdUnits:
 
     **Returns:**
 
-    `dict[str, `[`NetworkdUnitInfo`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnitInfo]`]`
+    ``dict[str, NetworkdUnitInfo]``
+
+    ::: reemote.modules.systemd_networkd.systemd_networkd.NetworkdUnitInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -511,7 +516,11 @@ class NetworkdUnits:
 class NetworkdUnitFile:
     """The raw text of one systemd-networkd unit file, or None when absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(NetworkdUnitFile, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the systemd-networkd unit file to read. | <em>required</em> |
 
     **Commands:**
 
@@ -632,7 +641,12 @@ class NetworkdLinks:
 
     **Returns:**
 
-    `dict[str, `[`NetworkdLinkInfo`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdLinkInfo]`]`
+    ``dict[str, NetworkdLinkInfo]``
+
+    ::: reemote.modules.systemd_networkd.systemd_networkd.NetworkdLinkInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -649,7 +663,7 @@ class NetworkdLinks:
           ``FlagsString`` from its JSON, so the same shell appends a ``/sys/class/net/<name>/flags`` marker per
           interface (``&&`` keeps a missing networkctl's exit 127 as the command's
           status); ``parse`` feeds the marker values into ``_link_is_up`` as the last-resort
-          fallback. : Seam attribute holding a [`NetworkdLinkInfo`][reemote.modules.systemd_networkd.systemd_networkd.NetworkdLinkInfo]-shaped table per name.
+          fallback. : Seam attribute holding a ``NetworkdLinkInfo``-shaped table per name.
 
         Transport uses ``run_shell`` transport. On ``SimulatedHost`` it reads the ``networkd_links`` state store,
           deep-copying simulated values before returning. ``parse`` works by returning
@@ -756,7 +770,7 @@ class NetworkdConfig:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.

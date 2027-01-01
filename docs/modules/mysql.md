@@ -11,26 +11,16 @@ for those tasks.
     options:
       show_root_heading: false
       members:
-        - MysqlBinaryLog
         - MysqlBinaryLogs
-        - MysqlColumn
         - MysqlColumns
-        - MysqlConnection
         - MysqlConnections
-        - MysqlDatabase
         - MysqlDatabases
-        - MysqlEngine
         - MysqlEngines
-        - MysqlIndex
         - MysqlIndexes
-        - MysqlPlugin
         - MysqlPlugins
-        - MysqlReplicaStatus
         - MysqlReplication
         - MysqlStatus
-        - MysqlTable
         - MysqlTables
-        - MysqlUser
         - MysqlUserGrants
         - MysqlUsers
         - MysqlVariables

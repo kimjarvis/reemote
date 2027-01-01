@@ -263,7 +263,12 @@ class LogrotateConfig:
 
     **Returns:**
 
-    `list[`[`LogrotateRule`][reemote.modules.logrotate.logrotate.LogrotateRule]`]`
+    ``list[LogrotateRule]``
+
+    ::: reemote.modules.logrotate.logrotate.LogrotateRule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -328,7 +333,12 @@ class LogrotateStatus:
 
     **Returns:**
 
-    `dict[str, `[`LogrotateStatusEntry`][reemote.modules.logrotate.logrotate.LogrotateStatusEntry]`]`
+    ``dict[str, LogrotateStatusEntry]``
+
+    ::: reemote.modules.logrotate.logrotate.LogrotateStatusEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -376,7 +386,11 @@ class LogrotateStatus:
 class _RuleFile:
     """Raw managed drop-in text, distinguishing an absent file from empty.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_RuleFile, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the managed drop-in rule file to read. | <em>required</em> |
 
     **Returns:**
 

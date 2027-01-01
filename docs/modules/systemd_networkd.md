@@ -12,10 +12,8 @@ compose package-manager and [`systemd`](systemd.md) operations for those tasks f
       show_root_heading: false
       members:
         - NetworkdConfig
-        - NetworkdLinkInfo
         - NetworkdLinks
         - NetworkdUnitFile
-        - NetworkdUnitInfo
         - NetworkdUnits
         - link_state
         - network_unit

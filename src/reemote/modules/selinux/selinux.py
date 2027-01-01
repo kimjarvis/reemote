@@ -163,7 +163,11 @@ async def _store_stdout(host: Host, command: str) -> str:
 class SEBoolean:
     """The status of one SELinux boolean as ``on`` or ``off``.
 
-    Pass ``boolean`` to ``process`` (``ctx.facts.get(SEBoolean, <boolean>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `boolean` | `str` | Name of the SELinux boolean to read; shell-quoted for `getsebool`. | <em>required</em> |
 
     **Commands:**
 
@@ -254,7 +258,7 @@ class Booleans:
 
     **Returns:**
 
-    `dict[str, ```bool```]`
+    ``dict[str, bool]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -353,7 +357,11 @@ class SeContext(TypedDict):
 class FileContext:
     """The SELinux context of one path, or ``None`` when unreadable.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(FileContext, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path whose SELinux context is read with `stat -c %C`. | <em>required</em> |
 
     **Commands:**
 
@@ -363,7 +371,12 @@ class FileContext:
 
     **Returns:**
 
-    [`SeContext`][reemote.modules.selinux.selinux.SeContext] | None
+    ``SeContext`` | None
+
+    ::: reemote.modules.selinux.selinux.SeContext
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -446,7 +459,11 @@ class FileContext:
 class FileContextMapping:
     """The persistent fcontext mapping of one target, or ``None``.
 
-    Pass ``target`` to ``process`` (``ctx.facts.get(FileContextMapping, <target>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `target` | `str` | File-context target expression whose persistent mapping is looked up in `semanage fcontext -n -l`. | <em>required</em> |
 
     **Commands:**
 
@@ -456,7 +473,12 @@ class FileContextMapping:
 
     **Returns:**
 
-    [`SeContext`][reemote.modules.selinux.selinux.SeContext] | None
+    ``SeContext`` | None
+
+    ::: reemote.modules.selinux.selinux.SeContext
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -466,7 +488,7 @@ class FileContextMapping:
     Note: Implementation details
         [`selinux.FileContextMapping`][reemote.modules.selinux.selinux.FileContextMapping]: the local-only fcontext database (``semanage fcontext -n -l``) is grepped for rows
           starting with the target expression and the trailing ``user:role:type:level`` of the single
-          matching row is split into the same [`SeContext`][reemote.modules.selinux.selinux.SeContext] shape [`FileContext`][reemote.modules.selinux.selinux.FileContext] returns. Equivalence
+          matching row is split into the same ``SeContext`` shape [`FileContext`][reemote.modules.selinux.selinux.FileContext] returns. Equivalence
           rows (``/etc/systemd/system = /usr/lib/systemd/system``) carry no context and match nothing. ``set -o pipefail`` propagates
           semanage's exit status through the pipeline (the ``|| true`` guards only grep), so
           a host without semanage exits 127 and surfaces as ``CommandNotFoundError``; the pipefail option
@@ -565,8 +587,12 @@ class FileContextMapping:
 class SEPorts:
     """The SELinux type labels of every defined port, by protocol.
 
-    Pass ``protocol`` (``str | None``), default ``None`` and ``se_type`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `protocol` | <code>str &#124; None</code> | Optional protocol filter (for example `tcp` or `udp`); `None` keeps every protocol. | `None` |
+    | `se_type` | <code>str &#124; None</code> | Optional SELinux type filter (for example `http_port_t`); `None` keeps every type, and a protocol left empty by the filter is dropped. | `None` |
 
     **Commands:**
 
@@ -690,7 +716,12 @@ class SEPorts:
 class SEPort:
     """The SELinux type of one protocol/port pair, or the empty string.
 
-    Pass ``protocol`` (``str``) and ``port`` (``int | str``) to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `protocol` | `str` | Protocol whose label row is selected by the `grep` filter, shell-quoted in the command. | <em>required</em> |
+    | `port` | <code>int &#124; str</code> | Port number or port name to look up, rendered as a string and shell-quoted for `sepolicy network -p`. | <em>required</em> |
 
     **Commands:**
 
@@ -822,7 +853,10 @@ class Mode:
 
     **Returns:**
 
-    [`ModeInfo`][reemote.modules.selinux.selinux.ModeInfo]
+    ::: reemote.modules.selinux.selinux.ModeInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1027,7 +1061,11 @@ class KernelEnabled:
 class SelinuxConfigFile:
     """The current content of the SELinux config file, or None when absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(SelinuxConfigFile, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the SELinux configuration file to read, normally `/etc/selinux/config`. | <em>required</em> |
 
     **Commands:**
 
@@ -1158,7 +1196,12 @@ class SELogin:
 
     **Returns:**
 
-    `dict[str, `[`SeLogin`][reemote.modules.selinux.selinux.SeLogin]`]`
+    ``dict[str, SeLogin]``
+
+    ::: reemote.modules.selinux.selinux.SeLogin
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1273,7 +1316,12 @@ class SEUser:
 
     **Returns:**
 
-    `dict[str, `[`SeUser`][reemote.modules.selinux.selinux.SeUser]`]`
+    ``dict[str, SeUser]``
+
+    ::: reemote.modules.selinux.selinux.SeUser
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1399,7 +1447,12 @@ class Modules:
 
     **Returns:**
 
-    `list[`[`Module`][reemote.modules.selinux.selinux.Module]`]`
+    ``list[Module]``
+
+    ::: reemote.modules.selinux.selinux.Module
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1493,7 +1546,7 @@ class PermissiveDomains:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1572,14 +1625,18 @@ AUTORELABEL_PATH = "/.autorelabel"
 class _Which:
     """The path of a command per ``command -v``, or None (selinux-local [`server.Which`][reemote.modules.server.server.Which]).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `command` | `str` | Command name looked up with `command -v`. | <em>required</em> |
+
     A private, in-namespace stand-in for [`server.Which`][reemote.modules.server.server.Which]: [`selinux.port`][reemote.modules.selinux.selinux.port] must learn whether ``sepolicy``
       is installed to pick its fact (a ``Which`` dispatch), but the
       zero-cross-module-import invariant forbids reaching into the ``server`` namespace --
       the ``git._DirectoryExists`` pattern. It reads the *same* ``command_paths`` seam [`server.Which`][reemote.modules.server.server.Which] reads (name ->
       resolved path, an absent name None) and runs the same ``command -v <name> || true`` on the real
       transport, whose swallowed failure means only ``HostConnectionError`` can escape the probe.
-
-    Pass ``command`` to ``process`` (``ctx.facts.get(_Which, <command>)``).
 
     **Returns:**
 

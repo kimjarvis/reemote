@@ -213,9 +213,15 @@ def _check_options(
 class RuffCheckIssues:
     """Return Ruff lint diagnostics for the selected paths.
 
-    Pass ``paths`` (``Sequence[str]``), default ``('.',)``, ``select`` (``Sequence[str] | None``), default ``None``,
-      ``ignore`` (``Sequence[str] | None``), default ``None``, ``config`` (``str | None``), default ``None`` and
-      ``cwd`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `paths` | `Sequence[str]` | Files or directories passed to Ruff; defaults to the current directory `'.'`. | `('.',)` |
+    | `select` | <code>Sequence[str] &#124; None</code> | Optional rule codes passed as a comma-separated `--select` list; `None` uses Ruff's configured rule selection. | `None` |
+    | `ignore` | <code>Sequence[str] &#124; None</code> | Optional rule codes passed as a comma-separated `--ignore` list; `None` ignores no extra rules. | `None` |
+    | `config` | <code>str &#124; None</code> | Optional explicit configuration file passed as `--config`; `None` discovers configuration normally. | `None` |
+    | `cwd` | <code>str &#124; None</code> | Optional remote working directory the command runs in (`cd <cwd> && ...`); `None` runs in the login directory. | `None` |
 
     **Commands:**
 
@@ -225,7 +231,12 @@ class RuffCheckIssues:
 
     **Returns:**
 
-    `list[`[`RuffIssue`][reemote.modules.ruff.ruff.RuffIssue]`]`
+    ``list[RuffIssue]``
+
+    ::: reemote.modules.ruff.ruff.RuffIssue
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -296,8 +307,13 @@ class RuffCheckIssues:
 class RuffFormatDiff:
     """Return Ruff's formatting diff, or an empty string when already formatted.
 
-    Pass ``paths`` (``Sequence[str]``), default ``('.',)``, ``config`` (``str | None``), default ``None`` and
-      ``cwd`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `paths` | `Sequence[str]` | Files or directories passed to Ruff; defaults to the current directory `'.'`. | `('.',)` |
+    | `config` | <code>str &#124; None</code> | Optional explicit configuration file passed as `--config`; `None` discovers configuration normally. | `None` |
+    | `cwd` | <code>str &#124; None</code> | Optional remote working directory the command runs in (`cd <cwd> && ...`); `None` runs in the login directory. | `None` |
 
     **Commands:**
 

@@ -328,11 +328,16 @@ class GemPackageInfo(TypedDict):
 
 
 class GemPackages:
-    """The installed gems, as [`GemPackageInfo`][reemote.modules.gem.gem.GemPackageInfo] entries.
+    """The installed gems, as ``GemPackageInfo`` entries.
 
-    Pass ``user_install`` (``bool``), default ``False``, ``gem_home`` (``str | None``), default ``None``,
-      ``gem_path`` (``str | None``), default ``None`` and ``gem_bin`` (``str``), default ``'gem'`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user_install` | `bool` | List the invoking login user's installation (resolved via `gem env user_gemhome`, falling back to `USER INSTALLATION DIRECTORY`) instead of the default store; ignored when `gem_home` or `gem_path` is set. | `False` |
+    | `gem_home` | <code>str &#124; None</code> | Value for the `GEM_HOME` environment variable prefixed to the command. | `None` |
+    | `gem_path` | <code>str &#124; None</code> | Value for the `GEM_PATH` environment variable prefixed to the command. | `None` |
+    | `gem_bin` | `str` | Executable name or path of the `gem` CLI. | `'gem'` |
 
     **Commands:**
 
@@ -343,7 +348,12 @@ class GemPackages:
 
     **Returns:**
 
-    `list[`[`GemPackageInfo`][reemote.modules.gem.gem.GemPackageInfo]`]`
+    ``list[GemPackageInfo]``
+
+    ::: reemote.modules.gem.gem.GemPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -560,10 +570,17 @@ class GemPackages:
 class GemRemoteVersions:
     """One gem's published versions, newest first, or an empty list.
 
-    Pass ``name`` (``str``), ``repository`` (``str | None``), default ``None``, ``pre_release`` (``bool``),
-      default ``False``, ``norc`` (``bool``), default ``True``, ``gem_home`` (``str | None``), default
-      ``None``, ``gem_path`` (``str | None``), default ``None`` and ``gem_bin`` (``str``), default
-      ``'gem'`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `name` | `str` | Name of the gem to query. | <em>required</em> |
+    | `repository` | <code>str &#124; None</code> | Optional gem source URL passed as `--source`; `None` uses the gem client's configured sources. | `None` |
+    | `pre_release` | `bool` | Include prerelease versions (`--prerelease`). | `False` |
+    | `norc` | `bool` | Skip loading the user's `.gemrc` configuration (`--norc`). | `True` |
+    | `gem_home` | <code>str &#124; None</code> | Value for the `GEM_HOME` environment variable prefixed to the command. | `None` |
+    | `gem_path` | <code>str &#124; None</code> | Value for the `GEM_PATH` environment variable prefixed to the command. | `None` |
+    | `gem_bin` | `str` | Executable name or path of the `gem` CLI. | `'gem'` |
 
     **Commands:**
 
@@ -574,7 +591,12 @@ class GemRemoteVersions:
 
     **Returns:**
 
-    `list[`[`GemPackageInfo`][reemote.modules.gem.gem.GemPackageInfo]`]`
+    ``list[GemPackageInfo]``
+
+    ::: reemote.modules.gem.gem.GemPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -651,7 +673,11 @@ class GemRemoteVersions:
 class GemUserInstallDir:
     """The invoking user's gem directory, or ``None`` when unresolved.
 
-    Pass ``gem_bin`` to ``process`` (``ctx.facts.get(GemUserInstallDir, <gem_bin>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `gem_bin` | `str` | Executable name or path of the `gem` CLI. | `'gem'` |
 
     **Commands:**
 
@@ -699,9 +725,14 @@ class GemUserInstallDir:
 class GemHome:
     """The store ``gem install`` and ``gem uninstall`` write to, or ``None``.
 
-    Pass ``gem_bin`` to ``process`` (``ctx.facts.get(GemHome, <gem_bin>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `gem_bin` | `str` | Executable name or path of the `gem` CLI. | `'gem'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 

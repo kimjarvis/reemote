@@ -199,7 +199,11 @@ def _yaml_node(text: str, key: str) -> str | None:
 class NetplanConfig:
     """The merged netplan configuration as YAML text, or None when empty.
 
-    Pass ``key`` to ``process`` (``ctx.facts.get(NetplanConfig, <key>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `key` | <code>str &#124; None</code> | Optional dotted YAML key path to project out of the merged configuration (for example `network.renderer`); `None` returns the whole document. | `None` |
 
     **Commands:**
 
@@ -393,7 +397,11 @@ class NetplanRenderer:
 class NetplanFiles:
     """The sorted netplan YAML file paths in a configuration directory.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(NetplanFiles, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Configuration directory whose direct `.yaml`/`.yml` files are listed. | `'/etc/netplan'` |
 
     **Commands:**
 
@@ -403,7 +411,7 @@ class NetplanFiles:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -477,7 +485,11 @@ class NetplanFiles:
 class NetplanFile:
     """The raw text of one netplan YAML file, or None when it is absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(NetplanFile, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the netplan YAML file to read. | <em>required</em> |
 
     **Commands:**
 

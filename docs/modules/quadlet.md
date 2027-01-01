@@ -79,12 +79,9 @@ generated-unit seam so an offline deploy converges.
     options:
       show_root_heading: false
       members:
-        - QuadletGeneratedUnit
         - QuadletGeneratedUnits
         - QuadletGeneratorPath
         - QuadletLint
-        - QuadletLintEntry
-        - QuadletUnit
         - QuadletUnits
         - UserLingerEnabled
         - directory

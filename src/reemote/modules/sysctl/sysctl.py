@@ -148,7 +148,11 @@ def _edit_conf(content: str | None, key: str, string_value: str | None) -> str |
 class Sysctl:
     """The sysctl settings, as a dict of key -> value.
 
-    Pass ``keys`` to ``process`` (``ctx.facts.get(Sysctl, <keys>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `keys` | <code>list[str] &#124; None</code> | Optional sysctl keys to read; `None` dumps every setting with `sysctl -a`. | `None` |
 
     **Commands:**
 
@@ -158,7 +162,7 @@ class Sysctl:
 
     **Returns:**
 
-    `dict[str, ```Any```]`
+    ``dict[str, Any]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -272,7 +276,11 @@ class Sysctl:
 class SysctlFile:
     """The raw text of one sysctl config file, or None when it is absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(SysctlFile, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the sysctl configuration file to read. | <em>required</em> |
 
     **Commands:**
 

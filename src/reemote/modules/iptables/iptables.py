@@ -590,7 +590,11 @@ def _persistence_command(binary: str, path: str) -> str:
 class IptablesChains:
     """The iptables chains and their policies in one table.
 
-    Pass ``table`` to ``process`` (``ctx.facts.get(IptablesChains, <table>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `table` | `str` | Name of the iptables table to read (`-t <table>`), for example `filter` or `nat`. | `'filter'` |
 
     **Commands:**
 
@@ -600,7 +604,7 @@ class IptablesChains:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -727,6 +731,12 @@ class IptablesChains:
 class Ip6tablesChains(IptablesChains):
     """The ip6tables chains and their policies in one table.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `table` | `str` | Name of the iptables table to read (`-t <table>`), for example `filter` or `nat`. | `'filter'` |
+
     **Commands:**
 
     ```bash
@@ -735,7 +745,7 @@ class Ip6tablesChains(IptablesChains):
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -853,7 +863,11 @@ class IptablesRule(TypedDict):
 class IptablesRules:
     """The iptables rules of one table, as parsed rule definitions.
 
-    Pass ``table`` to ``process`` (``ctx.facts.get(IptablesRules, <table>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `table` | `str` | Name of the iptables table to read (`-t <table>`), for example `filter` or `nat`. | `'filter'` |
 
     **Commands:**
 
@@ -863,7 +877,12 @@ class IptablesRules:
 
     **Returns:**
 
-    `list[`[`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule]`]`
+    ``list[IptablesRule]``
+
+    ::: reemote.modules.iptables.iptables.IptablesRule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -873,7 +892,7 @@ class IptablesRules:
             sudo/doas is unavailable).
 
     Note: Implementation details
-        Every ``-``-prefixed line of ``iptables-save -t <table>`` parses through ``_parse_iptables_rule`` into an [`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule]
+        Every ``-``-prefixed line of ``iptables-save -t <table>`` parses through ``_parse_iptables_rule`` into an ``IptablesRule``
           dict, in listing order (which is chain order, then rule order -- but the *line
           number* within a chain is not recorded; [`IptablesRulesOrdered`][reemote.modules.iptables.iptables.IptablesRulesOrdered] answers order and counters
           together). The table defaults to ``filter``; pass ``table="nat"``/``"mangle"``/``"raw"`` for the
@@ -983,6 +1002,12 @@ class IptablesRules:
 class Ip6tablesRules(IptablesRules):
     """The ip6tables rules of one table, as parsed rule definitions.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `table` | `str` | Name of the iptables table to read (`-t <table>`), for example `filter` or `nat`. | `'filter'` |
+
     **Commands:**
 
     ```bash
@@ -991,7 +1016,12 @@ class Ip6tablesRules(IptablesRules):
 
     **Returns:**
 
-    `list[`[`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule]`]`
+    ``list[IptablesRule]``
+
+    ::: reemote.modules.iptables.iptables.IptablesRule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1046,7 +1076,7 @@ class IptablesOrderedRule(TypedDict):
 
     Note: Implementation details
         One numbered, counted rule row ([`IptablesRulesOrdered`][reemote.modules.iptables.iptables.IptablesRulesOrdered]' entry), as a plain dict. Unlike
-          [`IptablesRule`][reemote.modules.iptables.iptables.IptablesRule] (the iptables-save definition shape) every column is always present,
+          ``IptablesRule`` (the iptables-save definition shape) every column is always present,
           because the ``-L -n -v -x --line-numbers`` listing is columnar; the counters are ints because ``-x``
           disables the K/M suffix scaling.
 
@@ -1080,8 +1110,12 @@ class IptablesOrderedRule(TypedDict):
 class IptablesRulesOrdered:
     """The iptables rules with line numbers and packet/byte counters.
 
-    Pass ``table`` (``str``), default ``'filter'`` and ``chain`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `table` | `str` | Name of the iptables table to read (`-t <table>`), for example `filter` or `nat`. | `'filter'` |
+    | `chain` | <code>str &#124; None</code> | Optional chain name to list (`-L <chain>`); `None` lists every chain in the table. | `None` |
 
     **Commands:**
 
@@ -1091,7 +1125,12 @@ class IptablesRulesOrdered:
 
     **Returns:**
 
-    `list[`[`IptablesOrderedRule`][reemote.modules.iptables.iptables.IptablesOrderedRule]`]`
+    ``list[IptablesOrderedRule]``
+
+    ::: reemote.modules.iptables.iptables.IptablesOrderedRule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1266,6 +1305,13 @@ class IptablesRulesOrdered:
 class Ip6tablesRulesOrdered(IptablesRulesOrdered):
     """The ip6tables rules with line numbers and packet/byte counters.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `table` | `str` | Name of the iptables table to read (`-t <table>`), for example `filter` or `nat`. | `'filter'` |
+    | `chain` | <code>str &#124; None</code> | Optional chain name to list (`-L <chain>`); `None` lists every chain in the table. | `None` |
+
     **Commands:**
 
     ```bash
@@ -1274,7 +1320,12 @@ class Ip6tablesRulesOrdered(IptablesRulesOrdered):
 
     **Returns:**
 
-    `list[`[`IptablesOrderedRule`][reemote.modules.iptables.iptables.IptablesOrderedRule]`]`
+    ``list[IptablesOrderedRule]``
+
+    ::: reemote.modules.iptables.iptables.IptablesOrderedRule
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1321,7 +1372,7 @@ class IptablesTables:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1396,7 +1447,7 @@ class Ip6tablesTables(IptablesTables):
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1468,7 +1519,12 @@ class IptablesVersion:
 
     **Returns:**
 
-    [`IptablesVersionInfo`][reemote.modules.iptables.iptables.IptablesVersionInfo] | None
+    ``IptablesVersionInfo`` | None
+
+    ::: reemote.modules.iptables.iptables.IptablesVersionInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1547,7 +1603,12 @@ class Ip6tablesVersion(IptablesVersion):
 
     **Returns:**
 
-    [`IptablesVersionInfo`][reemote.modules.iptables.iptables.IptablesVersionInfo] | None
+    ``IptablesVersionInfo`` | None
+
+    ::: reemote.modules.iptables.iptables.IptablesVersionInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1591,7 +1652,7 @@ class IptablesModules:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1702,7 +1763,12 @@ class IpSets:
 
     **Returns:**
 
-    `dict[str, `[`IpSet`][reemote.modules.iptables.iptables.IpSet]`]`
+    ``dict[str, IpSet]``
+
+    ::: reemote.modules.iptables.iptables.IpSet
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1717,7 +1783,7 @@ class IpSets:
           the two-tier root read (the module header's privilege note): the in-shell
           passwordless ``sudo -n`` retry, then an elevated re-read on a denial; a missing
           ipset binary raises ``CommandNotFoundError`` instead of reading {}.
-        SimulatedHost seam note: the ``ipsets`` field stores name -> [`IpSet`][reemote.modules.iptables.iptables.IpSet] record; the
+        SimulatedHost seam note: the ``ipsets`` field stores name -> ``IpSet`` record; the
           create/destroy/entry mutators maintain it. The ``firewall_reads_denied`` field makes the
           unprivileged tier answer the denial sentinel; the elevated re-read then
           returns to the seam for the answer.
@@ -1843,7 +1909,11 @@ class IpSets:
 class IptablesPersistence:
     """Whether the live iptables rules match a saved snapshot file.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(IptablesPersistence, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | <code>str &#124; None</code> | Path of the saved `iptables-save` snapshot file to compare the live rules against. | `None` |
 
     **Commands:**
 
@@ -1970,6 +2040,12 @@ class IptablesPersistence:
 
 class Ip6tablesPersistence(IptablesPersistence):
     """Whether the live ip6tables rules match a saved snapshot file.
+
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | <code>str &#124; None</code> | Optional path of the saved `ip6tables-save` snapshot file to compare the live rules against; `None` uses `/etc/iptables/rules.v6`. | `None` |
 
     **Commands:**
 

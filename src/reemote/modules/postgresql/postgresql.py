@@ -378,13 +378,18 @@ class PostgresqlConnection(TypedDict):
 class PostgresqlConnections(_PostgresqlFact):
     """The server's client connections, without the query text.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -394,7 +399,12 @@ class PostgresqlConnections(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlConnection`][reemote.modules.postgresql.postgresql.PostgresqlConnection]`]`
+    ``list[PostgresqlConnection]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlConnection
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -516,13 +526,18 @@ class PostgresqlDatabase(TypedDict):
 class PostgresqlDatabases(_PostgresqlFact):
     """The cluster's databases and their metadata, keyed by database name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -532,7 +547,12 @@ class PostgresqlDatabases(_PostgresqlFact):
 
     **Returns:**
 
-    `dict[str, `[`PostgresqlDatabase`][reemote.modules.postgresql.postgresql.PostgresqlDatabase]`]`
+    ``dict[str, PostgresqlDatabase]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlDatabase
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -654,13 +674,18 @@ class PostgresqlDefaultPrivilege(TypedDict):
 class PostgresqlDefaultPrivileges(_PostgresqlFact):
     """The ALTER DEFAULT PRIVILEGES grants recorded in a database.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -670,7 +695,12 @@ class PostgresqlDefaultPrivileges(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlDefaultPrivilege`][reemote.modules.postgresql.postgresql.PostgresqlDefaultPrivilege]`]`
+    ``list[PostgresqlDefaultPrivilege]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlDefaultPrivilege
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -780,13 +810,18 @@ class PostgresqlExtension(TypedDict):
 class PostgresqlExtensions(_PostgresqlFact):
     """The extensions installed in a database, with versions and schemas.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -796,7 +831,12 @@ class PostgresqlExtensions(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlExtension`][reemote.modules.postgresql.postgresql.PostgresqlExtension]`]`
+    ``list[PostgresqlExtension]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlExtension
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -900,13 +940,18 @@ class PostgresqlIndex(TypedDict):
 class PostgresqlIndexes(_PostgresqlFact):
     """The user indexes in a database, with table, owner and access method.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -916,7 +961,12 @@ class PostgresqlIndexes(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlIndex`][reemote.modules.postgresql.postgresql.PostgresqlIndex]`]`
+    ``list[PostgresqlIndex]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlIndex
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1032,13 +1082,18 @@ class PostgresqlPrivilege(TypedDict):
 class PostgresqlPrivileges(_PostgresqlFact):
     """The object-level privilege grants visible from a database.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1048,7 +1103,12 @@ class PostgresqlPrivileges(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlPrivilege`][reemote.modules.postgresql.postgresql.PostgresqlPrivilege]`]`
+    ``list[PostgresqlPrivilege]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlPrivilege
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1189,13 +1249,18 @@ class PostgresqlPublication(TypedDict):
 class PostgresqlPublications(_PostgresqlFact):
     """The logical-replication publications in a database, with their tables.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1205,7 +1270,12 @@ class PostgresqlPublications(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlPublication`][reemote.modules.postgresql.postgresql.PostgresqlPublication]`]`
+    ``list[PostgresqlPublication]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlPublication
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1322,13 +1392,18 @@ class PostgresqlReplicationClient(TypedDict):
 class PostgresqlReplication(_PostgresqlFact):
     """The streaming-replication standbys connected to this server.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1338,7 +1413,12 @@ class PostgresqlReplication(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlReplicationClient`][reemote.modules.postgresql.postgresql.PostgresqlReplicationClient]`]`
+    ``list[PostgresqlReplicationClient]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlReplicationClient
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1438,13 +1518,18 @@ class PostgresqlRoleMembership(TypedDict):
 class PostgresqlRoleMemberships(_PostgresqlFact):
     """The role-to-role membership grants in the cluster.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1454,7 +1539,12 @@ class PostgresqlRoleMemberships(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlRoleMembership`][reemote.modules.postgresql.postgresql.PostgresqlRoleMembership]`]`
+    ``list[PostgresqlRoleMembership]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlRoleMembership
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1571,13 +1661,18 @@ class PostgresqlRole(TypedDict):
 class PostgresqlRoles(_PostgresqlFact):
     """The cluster's roles and their attributes, keyed by role name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1587,7 +1682,12 @@ class PostgresqlRoles(_PostgresqlFact):
 
     **Returns:**
 
-    `dict[str, `[`PostgresqlRole`][reemote.modules.postgresql.postgresql.PostgresqlRole]`]`
+    ``dict[str, PostgresqlRole]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlRole
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1698,13 +1798,18 @@ class PostgresqlSchema(TypedDict):
 class PostgresqlSchemas(_PostgresqlFact):
     """The non-system schemas in a database, with their owners.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1714,7 +1819,12 @@ class PostgresqlSchemas(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlSchema`][reemote.modules.postgresql.postgresql.PostgresqlSchema]`]`
+    ``list[PostgresqlSchema]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlSchema
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1814,13 +1924,18 @@ class PostgresqlSetting(TypedDict):
 class PostgresqlSettings(_PostgresqlFact):
     """The server's active configuration parameters (GUCs).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1830,7 +1945,12 @@ class PostgresqlSettings(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlSetting`][reemote.modules.postgresql.postgresql.PostgresqlSetting]`]`
+    ``list[PostgresqlSetting]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlSetting
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1932,13 +2052,18 @@ class PostgresqlSubscription(TypedDict):
 class PostgresqlSubscriptions(_PostgresqlFact):
     """The logical-replication subscriptions in a database.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -1948,7 +2073,12 @@ class PostgresqlSubscriptions(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlSubscription`][reemote.modules.postgresql.postgresql.PostgresqlSubscription]`]`
+    ``list[PostgresqlSubscription]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlSubscription
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -2065,13 +2195,18 @@ class PostgresqlTable(TypedDict):
 class PostgresqlTables(_PostgresqlFact):
     """The user tables in a database, with owners and row estimates.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -2081,7 +2216,12 @@ class PostgresqlTables(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlTable`][reemote.modules.postgresql.postgresql.PostgresqlTable]`]`
+    ``list[PostgresqlTable]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlTable
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -2189,13 +2329,18 @@ class PostgresqlTablespace(TypedDict):
 class PostgresqlTablespaces(_PostgresqlFact):
     """The cluster's tablespaces and their filesystem locations.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `psql_user` | <code>str &#124; None</code> | Optional PostgreSQL user passed as `-U`; `None` uses the client default (the invoking OS user). | `None` |
+    | `psql_host` | <code>str &#124; None</code> | Optional server host passed as `-h`; `None` uses the default local connection. | `None` |
+    | `psql_port` | <code>int &#124; None</code> | Optional server port passed as `-p`; `None` uses the client default. | `None` |
+    | `psql_database` | <code>str &#124; None</code> | Optional database name passed as `-d`; `None` connects to the default database. | `None` |
+
     A read the server denies the login user (a peer-auth ``pg_hba.conf`` admits only the
       matching OS user) is re-read elevated with ``sudo`` -- the run-as user and any
       password come from the inventory ``privilege`` data, never from an operation.
-
-    Pass ``psql_user`` (``str | None``), default ``None``, ``psql_host`` (``str | None``), default ``None``,
-      ``psql_port`` (``int | None``), default ``None`` and ``psql_database`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -2205,7 +2350,12 @@ class PostgresqlTablespaces(_PostgresqlFact):
 
     **Returns:**
 
-    `list[`[`PostgresqlTablespace`][reemote.modules.postgresql.postgresql.PostgresqlTablespace]`]`
+    ``list[PostgresqlTablespace]``
+
+    ::: reemote.modules.postgresql.postgresql.PostgresqlTablespace
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

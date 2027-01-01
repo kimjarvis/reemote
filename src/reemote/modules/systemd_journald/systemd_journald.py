@@ -167,7 +167,7 @@ class JournaldConfig:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -382,7 +382,11 @@ class JournaldVerifyStatus:
 class _JournaldDropin:
     """Raw drop-in text for idempotence, or None when the file is absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_JournaldDropin, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the journald drop-in file to read. | <em>required</em> |
 
     **Returns:**
 

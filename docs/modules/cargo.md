@@ -12,7 +12,6 @@ and cache cleanup. It does not install the Rust toolchain itself; compose
       members:
         - CargoAvailableVersion
         - CargoConfig
-        - CargoPackageInfo
         - CargoPackages
         - cache_clean
         - packages

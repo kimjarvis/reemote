@@ -66,6 +66,7 @@ nav = [
         { "tailscale" = "modules/tailscale.md" },
       ] },
       { "System Configuration" = [
+        { "core" = "modules/core.md" },
         { "crontab" = "modules/crontab.md" },
         { "hardware" = "modules/hardware.md" },
         { "logrotate" = "modules/logrotate.md" },

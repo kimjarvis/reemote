@@ -12,7 +12,6 @@ and a remote service for the code.
       members:
         - GitBranch
         - GitConfig
-        - GitConfigItem
         - GitHeadDetached
         - GitIsRepo
         - GitLocalCommit
@@ -20,11 +19,8 @@ and a remote service for the code.
         - GitRemoteUrl
         - GitSshKeyConfigured
         - GitStatus
-        - GitStatusSummary
         - GitSubmodule
-        - GitSubmoduleStatus
         - GitTag
-        - GitTagInfo
         - GitTrackingBranch
         - config
         - repo

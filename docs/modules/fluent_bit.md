@@ -17,7 +17,6 @@ your target repositories provide the package before calling `install`.
       members:
         - FluentBitBufferStats
         - FluentBitConfigCheck
-        - FluentBitConfigCheckResult
         - FluentBitPlugins
         - FluentBitVersion
         - configure

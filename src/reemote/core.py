@@ -389,13 +389,33 @@ class OpContext:
     doas: bool = False
 
 
+def _cache_key_part(value: Any) -> Any:
+    """Freeze mapping arguments into order-preserving hashable pairs.
+
+    A fact may take a mapping argument (a fact's ``env``) and a plain
+    ``dict`` cannot be part of a cache key. Each ``Mapping`` is reduced to its
+    ``(key, value)`` items in iteration order -- the order is preserved because
+    it can decide how the fact renders its command -- with nested mappings and
+    tuples frozen the same way; already hashable values pass through
+    unchanged.
+    """
+    if isinstance(value, Mapping):
+        return tuple((key, _cache_key_part(item)) for key, item in value.items())
+    if isinstance(value, tuple):
+        return tuple(_cache_key_part(item) for item in value)
+    return value
+
+
 class FactCache:
     """Per-host, per-phase fact cache.
 
     Also recreated at each lockstep step in the apply phase, which is what
     gives generator-body fact reads sequential "act, then read" semantics.
     ``get`` is a coroutine because a fact's ``process`` gathers its value
-    asynchronously (over asyncssh in the real implementation).
+    asynchronously (over asyncssh in the real implementation). The key is the
+    fact class plus its arguments, with mapping arguments frozen to their
+    ordered ``(key, value)`` pairs so a plain ``dict`` (e.g. a fact's ``env``)
+    caches without being hashable itself.
     """
 
     def __init__(self, host: Host, phase: str):
@@ -404,7 +424,11 @@ class FactCache:
         self._data: dict = {}
 
     async def get(self, fact_cls, *args, **kwargs):
-        key = (fact_cls, args, tuple(sorted(kwargs.items())))
+        key = (
+            fact_cls,
+            _cache_key_part(args),
+            _cache_key_part(tuple(sorted(kwargs.items()))),
+        )
         if key not in self._data:
             value = await load_fact(fact_cls, self.host, *args, **kwargs)
             self._data[key] = value

@@ -32,8 +32,8 @@ from ..server.server import LinuxDistribution
 from ..systemd.systemd import SystemdServiceEnabled, SystemdServiceState, unit_name
 
 
-class CaddyConfigValidation(TypedDict):
-    """``CaddyConfigValidation`` response fields.
+class CaddyConfigValidationInfo(TypedDict):
+    """``CaddyConfigValidationInfo`` response fields.
 
     Attributes:
         valid (bool): Whether ``caddy validate`` exited successfully.
@@ -46,7 +46,7 @@ class CaddyConfigValidation(TypedDict):
     errors: list[str]
 
 
-def _validation_result(exit_status: int, stderr: str = "") -> CaddyConfigValidation:
+def _validation_result(exit_status: int, stderr: str = "") -> CaddyConfigValidationInfo:
     """Build the public validation record from Caddy's process result.
 
     Args:
@@ -63,11 +63,11 @@ def _validation_result(exit_status: int, stderr: str = "") -> CaddyConfigValidat
     }
 
 
-def _copy_validation(value: CaddyConfigValidation) -> CaddyConfigValidation:
+def _copy_validation(value: CaddyConfigValidationInfo) -> CaddyConfigValidationInfo:
     """Run the ``caddy._copy_validation`` helper.
 
     Args:
-        value (CaddyConfigValidation): The ``value`` parameter.
+        value (CaddyConfigValidationInfo): The ``value`` parameter.
     """
     return {
         "valid": value["valid"],
@@ -134,7 +134,11 @@ class CaddyVersion:
 class CaddyConfig:
     """The text of a Caddyfile, or None when the file is absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(CaddyConfig, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the Caddyfile to read. Defaults to `/etc/caddy/Caddyfile`, the file [`caddy.config`][reemote.modules.caddy.caddy.config] manages. | `'/etc/caddy/Caddyfile'` |
 
     **Commands:**
 
@@ -168,9 +172,14 @@ class CaddyConfig:
 class CaddyConfigValidation:
     """Whether Caddy accepts a configuration file.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(CaddyConfigValidation, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the Caddyfile to validate with `caddy validate`; the file itself is never modified. | `'/etc/caddy/Caddyfile'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -180,7 +189,10 @@ class CaddyConfigValidation:
 
     **Returns:**
 
-    [`CaddyConfigValidation`][reemote.modules.caddy.caddy.CaddyConfigValidation]
+    ::: reemote.modules.caddy.caddy.CaddyConfigValidationInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -203,7 +215,7 @@ class CaddyConfigValidation:
     @classmethod
     def parse(
         cls, output: Iterable[str], exit_status: int = 0, stderr: str = ""
-    ) -> CaddyConfigValidation:
+    ) -> CaddyConfigValidationInfo:
         # ``output`` is accepted for the standard fact-parser shape; Caddy
         # writes validation diagnostics to stderr, while stdout is not needed
         # for the verdict.
@@ -218,7 +230,7 @@ class CaddyConfigValidation:
         sudo: bool = False,
         su: bool = False,
         doas: bool = False,
-    ) -> CaddyConfigValidation:
+    ) -> CaddyConfigValidationInfo:
         validations = getattr(host, "caddy_config_validations", None)
         if validations is not None:
             # SimulatedHost seam: an unseeded path models a missing file.
@@ -251,7 +263,11 @@ class CaddyConfigValidation:
 class CaddyServiceState:
     """The systemd active state of Caddy's service, or None.
 
-    Pass ``service`` to ``process`` (``ctx.facts.get(CaddyServiceState, <service>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `service` | `str` | systemd unit name to inspect (for example `caddy.service`). | `'caddy.service'` |
 
     **Commands:**
 
@@ -282,7 +298,11 @@ class CaddyServiceState:
 class CaddyServiceEnabled:
     """Whether Caddy's systemd service is enabled on boot.
 
-    Pass ``service`` to ``process`` (``ctx.facts.get(CaddyServiceEnabled, <service>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `service` | `str` | systemd unit name to inspect (for example `caddy.service`). | `'caddy.service'` |
 
     **Commands:**
 

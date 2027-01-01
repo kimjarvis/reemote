@@ -105,10 +105,8 @@ guarded: `PrivilegeError`.
       members:
         - CronFile
         - CronFileEntries
-        - CronFileEntry
         - CronFiles
         - Crontab
         - CrontabEntries
-        - CrontabEntry
         - cron_file
         - crontab

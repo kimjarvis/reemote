@@ -334,13 +334,19 @@ class MysqlBinaryLog(TypedDict):
 class MysqlBinaryLogs(_MysqlFact):
     """The server's binary-log files and their sizes.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -350,7 +356,12 @@ class MysqlBinaryLogs(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlBinaryLog`][reemote.modules.mysql.mysql.MysqlBinaryLog]`]`
+    ``list[MysqlBinaryLog]``
+
+    ::: reemote.modules.mysql.mysql.MysqlBinaryLog
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -462,14 +473,21 @@ class MysqlColumn(TypedDict):
 class MysqlColumns(_MysqlFact):
     """One table's column definitions, in ordinal order.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `database` | `str` | Name of the MySQL database whose metadata is queried in the `WHERE TABLE_SCHEMA` filter. | <em>required</em> |
+    | `table` | `str` | Name of the table whose columns are listed. | <em>required</em> |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``database`` (``str``), ``table`` (``str``), ``mysql_user`` (``str | None``), default ``None``,
-      ``mysql_host`` (``str | None``), default ``None``, ``mysql_port`` (``int | None``), default ``None``,
-      ``mysql_database`` (``str | None``), default ``None`` and ``mysql_defaults_file`` (``str | None``), default ``None`` to
-      ``process``.
 
     **Commands:**
 
@@ -479,7 +497,12 @@ class MysqlColumns(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlColumn`][reemote.modules.mysql.mysql.MysqlColumn]`]`
+    ``list[MysqlColumn]``
+
+    ::: reemote.modules.mysql.mysql.MysqlColumn
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -621,13 +644,19 @@ class MysqlConnection(TypedDict):
 class MysqlConnections(_MysqlFact):
     """The server's client connections, without the query text.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -637,7 +666,12 @@ class MysqlConnections(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlConnection`][reemote.modules.mysql.mysql.MysqlConnection]`]`
+    ``list[MysqlConnection]``
+
+    ::: reemote.modules.mysql.mysql.MysqlConnection
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -740,13 +774,19 @@ class MysqlDatabase(TypedDict):
 class MysqlDatabases(_MysqlFact):
     """The server's databases, keyed by database name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -756,7 +796,12 @@ class MysqlDatabases(_MysqlFact):
 
     **Returns:**
 
-    `dict[str, `[`MysqlDatabase`][reemote.modules.mysql.mysql.MysqlDatabase]`]`
+    ``dict[str, MysqlDatabase]``
+
+    ::: reemote.modules.mysql.mysql.MysqlDatabase
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -866,13 +911,19 @@ class MysqlEngine(TypedDict):
 class MysqlEngines(_MysqlFact):
     """The server's storage engines and their capabilities.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -882,7 +933,12 @@ class MysqlEngines(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlEngine`][reemote.modules.mysql.mysql.MysqlEngine]`]`
+    ``list[MysqlEngine]``
+
+    ::: reemote.modules.mysql.mysql.MysqlEngine
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -983,14 +1039,21 @@ class MysqlIndex(TypedDict):
 class MysqlIndexes(_MysqlFact):
     """A database's index definitions, one entry per index.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `database` | `str` | Name of the MySQL database whose metadata is queried in the `WHERE TABLE_SCHEMA` filter. | <em>required</em> |
+    | `table` | <code>str &#124; None</code> | Optional table name to filter the indexes to; `None` returns indexes for every table in the database. | `None` |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``database`` (``str``), ``table`` (``str | None``), default ``None``, ``mysql_user`` (``str | None``),
-      default ``None``, ``mysql_host`` (``str | None``), default ``None``, ``mysql_port`` (``int | None``), default
-      ``None``, ``mysql_database`` (``str | None``), default ``None`` and ``mysql_defaults_file`` (``str | None``), default
-      ``None`` to ``process``.
 
     **Commands:**
 
@@ -1000,7 +1063,12 @@ class MysqlIndexes(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlIndex`][reemote.modules.mysql.mysql.MysqlIndex]`]`
+    ``list[MysqlIndex]``
+
+    ::: reemote.modules.mysql.mysql.MysqlIndex
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1148,13 +1216,19 @@ class MysqlPlugin(TypedDict):
 class MysqlPlugins(_MysqlFact):
     """The server's installed plugins and their status.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1164,7 +1238,12 @@ class MysqlPlugins(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlPlugin`][reemote.modules.mysql.mysql.MysqlPlugin]`]`
+    ``list[MysqlPlugin]``
+
+    ::: reemote.modules.mysql.mysql.MysqlPlugin
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1277,13 +1356,19 @@ class MysqlReplicaStatus(TypedDict):
 class MysqlReplication(_MysqlFact):
     """The server's replica channels and their replication state.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1293,7 +1378,12 @@ class MysqlReplication(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlReplicaStatus`][reemote.modules.mysql.mysql.MysqlReplicaStatus]`]`
+    ``list[MysqlReplicaStatus]``
+
+    ::: reemote.modules.mysql.mysql.MysqlReplicaStatus
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1376,13 +1466,19 @@ class MysqlReplication(_MysqlFact):
 class MysqlStatus(_MysqlFact):
     """The server's global runtime status counters, keyed by counter name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1392,7 +1488,7 @@ class MysqlStatus(_MysqlFact):
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1494,13 +1590,20 @@ class MysqlTable(TypedDict):
 class MysqlTables(_MysqlFact):
     """One database's tables and their metadata, in name order.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `database` | `str` | Name of the MySQL database whose metadata is queried in the `WHERE TABLE_SCHEMA` filter. | <em>required</em> |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``database`` (``str``), ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``),
-      default ``None``, ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default
-      ``None`` and ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1510,7 +1613,12 @@ class MysqlTables(_MysqlFact):
 
     **Returns:**
 
-    `list[`[`MysqlTable`][reemote.modules.mysql.mysql.MysqlTable]`]`
+    ``list[MysqlTable]``
+
+    ::: reemote.modules.mysql.mysql.MysqlTable
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1630,14 +1738,21 @@ MYSQL_ROLE_GRANT_REGEX = r"^GRANT (`[^`]+`@`[^`]+`(?:,\s*`[^`]+`@`[^`]+`)*) TO "
 class MysqlUserGrants(_MysqlFact):
     """One account's grants, keyed by ``database.table`` target.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `user` | `str` | MySQL account user name to list grants for. | <em>required</em> |
+    | `hostname` | `str` | MySQL account host name to list grants for. | `'localhost'` |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``user`` (``str``), ``hostname`` (``str``), default ``'localhost'``, ``mysql_user`` (``str | None``),
-      default ``None``, ``mysql_host`` (``str | None``), default ``None``, ``mysql_port`` (``int | None``), default
-      ``None``, ``mysql_database`` (``str | None``), default ``None`` and ``mysql_defaults_file`` (``str | None``), default
-      ``None`` to ``process``.
 
     **Commands:**
 
@@ -1853,13 +1968,19 @@ class MysqlUser(TypedDict, total=False):
 class MysqlUsers(_MysqlFact):
     """The server's accounts, keyed by ``user@host``.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1869,7 +1990,12 @@ class MysqlUsers(_MysqlFact):
 
     **Returns:**
 
-    `dict[str, `[`MysqlUser`][reemote.modules.mysql.mysql.MysqlUser]`]`
+    ``dict[str, MysqlUser]``
+
+    ::: reemote.modules.mysql.mysql.MysqlUser
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1967,13 +2093,19 @@ class MysqlUsers(_MysqlFact):
 class MysqlVariables(_MysqlFact):
     """The server's global system variables, keyed by variable name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `mysql_user` | <code>str &#124; None</code> | Optional MySQL user passed as `-u`; `None` uses the client's default (from the option files or the invoking OS user). | `None` |
+    | `mysql_host` | <code>str &#124; None</code> | Optional MySQL server host passed as `-h`; `None` connects to the client's default (the local socket). | `None` |
+    | `mysql_port` | <code>int &#124; None</code> | Optional MySQL server port passed as `-P`; `None` uses the client default. | `None` |
+    | `mysql_database` | <code>str &#124; None</code> | Optional default database passed as the positional database argument; `None` selects no default schema. | `None` |
+    | `mysql_defaults_file` | <code>str &#124; None</code> | Optional client credentials file passed as `--defaults-extra-file`; `None` uses the client's default option files. | `None` |
+
     A read the server denies the login user (an ``auth_socket`` server admits only root) is
       re-read elevated with ``sudo`` -- the run-as user and any password come from the
       inventory ``privilege`` data, never from an operation.
-
-    Pass ``mysql_user`` (``str | None``), default ``None``, ``mysql_host`` (``str | None``), default ``None``,
-      ``mysql_port`` (``int | None``), default ``None``, ``mysql_database`` (``str | None``), default ``None`` and
-      ``mysql_defaults_file`` (``str | None``), default ``None`` to ``process``.
 
     **Commands:**
 
@@ -1983,7 +2115,7 @@ class MysqlVariables(_MysqlFact):
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

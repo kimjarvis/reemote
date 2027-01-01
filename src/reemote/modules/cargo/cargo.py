@@ -191,10 +191,14 @@ class CargoPackageInfo(TypedDict):
 
 
 class CargoPackages:
-    """The crates installed globally via ``cargo install``, as [`CargoPackageInfo`][reemote.modules.cargo.cargo.CargoPackageInfo] entries.
+    """The crates installed globally via ``cargo install``, as ``CargoPackageInfo`` entries.
 
-    Pass ``cargo_home`` (``str | None``), default ``None`` and ``root`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `cargo_home` | <code>str &#124; None</code> | Explicit `CARGO_HOME` directory to inspect, passed as a `CARGO_HOME=` prefix; `None` lets the host resolve `$CARGO_HOME` (defaulting to `$HOME/.cargo`). | `None` |
+    | `root` | <code>str &#124; None</code> | Installation root passed as `--root`, selecting the install tree below `<root>/bin` independently of `cargo_home`. | `None` |
 
     **Commands:**
 
@@ -206,7 +210,12 @@ class CargoPackages:
 
     **Returns:**
 
-    `list[`[`CargoPackageInfo`][reemote.modules.cargo.cargo.CargoPackageInfo]`]`
+    ``list[CargoPackageInfo]``
+
+    ::: reemote.modules.cargo.cargo.CargoPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -325,7 +334,12 @@ class CargoPackages:
 class CargoAvailableVersion:
     """The latest published version of one crate, or ``None`` when not found.
 
-    Pass ``package`` (``str``) and ``cargo_home`` (``str | None``), default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | Crate name to look up. | <em>required</em> |
+    | `cargo_home` | <code>str &#124; None</code> | Explicit `CARGO_HOME` directory used for the `cargo search` call; `None` lets the host resolve `$CARGO_HOME` (defaulting to `$HOME/.cargo`). | `None` |
 
     **Commands:**
 
@@ -404,7 +418,11 @@ class CargoAvailableVersion:
 class CargoConfig:
     """The cargo configuration of one ``CARGO_HOME``, as a parsed TOML dict.
 
-    Pass ``cargo_home`` to ``process`` (``ctx.facts.get(CargoConfig, <cargo_home>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `cargo_home` | <code>str &#124; None</code> | Explicit `CARGO_HOME` whose `config.toml` (or legacy `config`) is read; `None` lets the host resolve `$CARGO_HOME` (defaulting to `$HOME/.cargo`). | `None` |
 
     **Commands:**
 
@@ -414,7 +432,7 @@ class CargoConfig:
 
     **Returns:**
 
-    `dict[str, ```Any```]`
+    ``dict[str, Any]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

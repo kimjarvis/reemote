@@ -29,7 +29,6 @@ running elsewhere would be the one failure an operator could not see.
       members:
         - QemuLocalNode
         - QemuNextVmId
-        - QemuVm
         - QemuVmConfig
         - QemuVmLock
         - QemuVms

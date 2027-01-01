@@ -12,7 +12,6 @@ compose package-manager and [`systemd`](systemd.md) operations for those tasks.
       members:
         - SnapOptions
         - SnapPackage
-        - SnapPackageInfo
         - SnapPackages
         - options
         - package

@@ -112,7 +112,6 @@ peer-sync operations but must manage their init system separately.
         - WireguardConfig
         - WireguardInterfaces
         - WireguardPeerConfig
-        - WireguardPeerInfo
         - WireguardPeers
         - WireguardPublicKey
         - WireguardServiceState

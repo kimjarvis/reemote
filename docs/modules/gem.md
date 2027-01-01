@@ -10,7 +10,6 @@ or RubyGems themselves; compose package-manager operations for the runtime.
       show_root_heading: false
       members:
         - GemHome
-        - GemPackageInfo
         - GemPackages
         - GemRemoteVersions
         - GemUserInstallDir

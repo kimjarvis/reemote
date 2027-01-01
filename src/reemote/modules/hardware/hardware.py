@@ -411,7 +411,7 @@ class BlockDevice(TypedDict):
 
 
 class BlockDevices:
-    """The mounted block devices, as a dict of device -> [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice] dict.
+    """The mounted block devices, as a dict of device -> ``BlockDevice`` dict.
 
     **Commands:**
 
@@ -421,7 +421,12 @@ class BlockDevices:
 
     **Returns:**
 
-    `dict[str, `[`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]`]`
+    ``dict[str, BlockDevice]``
+
+    ::: reemote.modules.hardware.hardware.BlockDevice
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -430,7 +435,7 @@ class BlockDevices:
 
     Note: Implementation details
         ``df`` lists the mounted filesystems and each matching row maps the device to
-          its [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice] entry -- {blocks, used, available, used_percent, mount} -- for
+          its ``BlockDevice`` entry -- {blocks, used, available, used_percent, mount} -- for
           example::
         { "/dev/sda1": { "available": "39489508", "used_percent": "3", "mount": "/",
           "used": "836392", "blocks": "40325900", }, }
@@ -730,7 +735,7 @@ class DiskStat(TypedDict):
     Note: Implementation details
         One device's IO counters ([`DiskStats`][reemote.modules.hardware.hardware.DiskStats]' entry), as a plain dict.
 
-        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+        A TypedDict rather than a class instance, like ``BlockDevice``: entries are ordinary
           dicts, so equality against a literal dict works and ``json.dumps`` serializes them
           directly. The eleven classic counters are always present; the discard group
           (kernel 4.18+) and the flush group (kernel 5.5+) are NotRequired because the
@@ -775,7 +780,7 @@ class DiskStat(TypedDict):
 
 
 class DiskStats:
-    """The per-device IO counters, as a dict of device -> [`DiskStat`][reemote.modules.hardware.hardware.DiskStat] dict.
+    """The per-device IO counters, as a dict of device -> ``DiskStat`` dict.
 
     **Commands:**
 
@@ -785,7 +790,12 @@ class DiskStats:
 
     **Returns:**
 
-    `dict[str, `[`DiskStat`][reemote.modules.hardware.hardware.DiskStat]`]`
+    ``dict[str, DiskStat]``
+
+    ::: reemote.modules.hardware.hardware.DiskStat
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -908,7 +918,7 @@ class DmiInfo:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1233,12 +1243,12 @@ class LsBlkNode(TypedDict):
             singular ``MOUNTPOINT`` column reports only the last mount when a device is mounted
             at several paths).
         children (list['LsBlkNode']): The stacked devices nested under this node, as
-            further [`LsBlkNode`][reemote.modules.hardware.hardware.LsBlkNode] entries; absent on a leaf device.
+            further ``LsBlkNode`` entries; absent on a leaf device.
 
     Note: Implementation details
         One node of the ``lsblk -J`` tree ([`LsBlk`][reemote.modules.hardware.hardware.LsBlk]'s entry), as a plain dict.
 
-        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+        A TypedDict rather than a class instance, like ``BlockDevice``: entries are ordinary
           dicts, so equality against a literal dict works and ``json.dumps`` serializes them
           directly. The four fields are the columns the fact's ``-o NAME,TYPE,SIZE,MOUNTPOINT`` list requests;
           ``children`` is NotRequired because a leaf device carries none, and it recurses so
@@ -1271,7 +1281,7 @@ class LsBlkNode(TypedDict):
 
 
 class LsBlk:
-    """The complete block device tree, as a list of [`LsBlkNode`][reemote.modules.hardware.hardware.LsBlkNode] dicts.
+    """The complete block device tree, as a list of ``LsBlkNode`` dicts.
 
     **Commands:**
 
@@ -1281,7 +1291,12 @@ class LsBlk:
 
     **Returns:**
 
-    `list[`[`LsBlkNode`][reemote.modules.hardware.hardware.LsBlkNode]`]`
+    ``list[LsBlkNode]``
+
+    ::: reemote.modules.hardware.hardware.LsBlkNode
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1607,11 +1622,11 @@ class Ipv4Address(TypedDict):
         broadcast (str | None): The broadcast address, or None when the listing
             carried none.
         additional_ips (list['Ipv4Address']): The alias addresses, as further
-            [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address] entries in listing order; absent when the interface carries only one
+            ``Ipv4Address`` entries in listing order; absent when the interface carries only one
             IPv4 address.
 
     Note: Implementation details
-        The ``ipv4`` block of a [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] (and of each of its ``additional_ips`` aliases), as a
+        The ``ipv4`` block of a ``NetworkDevice`` (and of each of its ``additional_ips`` aliases), as a
           plain dict.
 
         ``mask_bits``/``netmask`` are NotRequired because the JSON branch only attaches them
@@ -1648,14 +1663,14 @@ class Ipv6Address(TypedDict):
         mask_bits (int): The prefix length in bits, when the listing carried a mask
             token; the key may be omitted when the value is absent.
         additional_ips (list['Ipv6Address']): The alias addresses, as further
-            [`Ipv6Address`][reemote.modules.hardware.hardware.Ipv6Address] entries in listing order; absent when the interface carries only one
+            ``Ipv6Address`` entries in listing order; absent when the interface carries only one
             IPv6 address.
 
     Note: Implementation details
-        The ``ipv6`` block of a [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] (and of each of its ``additional_ips`` aliases), as a
+        The ``ipv6`` block of a ``NetworkDevice`` (and of each of its ``additional_ips`` aliases), as a
           plain dict.
 
-        The IPv6 sibling of [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address] without the IPv4-only ``netmask``/``broadcast`` fields;
+        The IPv6 sibling of ``Ipv4Address`` without the IPv4-only ``netmask``/``broadcast`` fields;
           ``mask_bits`` is NotRequired for the same prefixlen-less JSON addr entries.
 
         A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
@@ -1697,10 +1712,10 @@ class NetworkDevice(TypedDict):
     Note: Implementation details
         One network interface's details ([`NetworkDevices`][reemote.modules.hardware.hardware.NetworkDevices]' entry), as a plain dict.
 
-        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+        A TypedDict rather than a class instance, like ``BlockDevice``: entries are ordinary
           dicts, so equality against a literal dict works and ``json.dumps`` serializes them
           directly. Only ``state`` is always present; the ether/mtu details and the
-          per-family [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address]/[`Ipv6Address`][reemote.modules.hardware.hardware.Ipv6Address] blocks are NotRequired because a listing may carry
+          per-family ``Ipv4Address``/``Ipv6Address`` blocks are NotRequired because a listing may carry
           none of them.
 
         A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
@@ -1729,7 +1744,7 @@ class NetworkDevice(TypedDict):
 
 
 class NetworkDevices:
-    """The network devices, as a dict of interface -> [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] dict.
+    """The network devices, as a dict of interface -> ``NetworkDevice`` dict.
 
     **Commands:**
 
@@ -1739,7 +1754,12 @@ class NetworkDevices:
 
     **Returns:**
 
-    `dict[str, `[`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice]`]`
+    ``dict[str, NetworkDevice]``
+
+    ::: reemote.modules.hardware.hardware.NetworkDevice
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1748,9 +1768,9 @@ class NetworkDevices:
 
     Note: Implementation details
         ``ip -j addr show`` (JSON) or, failing that, ``ip addr show`` / ``ifconfig -a`` (text) lists the
-          interfaces, and each maps to its [`NetworkDevice`][reemote.modules.hardware.hardware.NetworkDevice] entry -- the ``state``
+          interfaces, and each maps to its ``NetworkDevice`` entry -- the ``state``
           (``UP``/``DOWN``/``UNKNOWN``), the optional ``ether`` MAC and ``mtu``, and an
-          [`Ipv4Address`][reemote.modules.hardware.hardware.Ipv4Address]/[`Ipv6Address`][reemote.modules.hardware.hardware.Ipv6Address] block per address family carrying the primary ``address`` plus,
+          ``Ipv4Address``/``Ipv6Address`` block per address family carrying the primary ``address`` plus,
           when present, ``mask_bits``, ``netmask`` (IPv4 only), ``broadcast`` (IPv4 only, possibly
           None) and any further addresses under ``additional_ips``, for example::
         { "enp1s0": { "ether": "12:34:56:78:9A:BC", "mtu": 1500, "state": "UP",
@@ -1868,7 +1888,7 @@ class DefaultIpv4AddressInfo(TypedDict):
     Note: Implementation details
         The single record [`DefaultIpv4Address`][reemote.modules.hardware.hardware.DefaultIpv4Address] returns, as a plain dict.
 
-        A TypedDict rather than a class instance, like [`BlockDevice`][reemote.modules.hardware.hardware.BlockDevice]: entries are ordinary
+        A TypedDict rather than a class instance, like ``BlockDevice``: entries are ordinary
           dicts, so equality against a literal dict works and ``json.dumps`` serializes them
           directly. ``address`` and ``gateway`` are always present but may be None; ``mask_bits`` is
           NotRequired because it only rides along when an address was found and the
@@ -1909,7 +1929,12 @@ class DefaultIpv4Address:
 
     **Returns:**
 
-    [`DefaultIpv4AddressInfo`][reemote.modules.hardware.hardware.DefaultIpv4AddressInfo] | None
+    ``DefaultIpv4AddressInfo`` | None
+
+    ::: reemote.modules.hardware.hardware.DefaultIpv4AddressInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.

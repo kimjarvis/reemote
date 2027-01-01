@@ -12,7 +12,6 @@ operations, and compose other namespaces for services and software.
       members:
         - Directory
         - DirectoryEntries
-        - DirectoryEntry
         - File
         - FileContents
         - FileExists
@@ -24,7 +23,6 @@ operations, and compose other namespaces for services and software.
         - FindInFile
         - FindInFiles
         - FindLinks
-        - FoundFile
         - Link
         - Md5File
         - RemoteFileSha1

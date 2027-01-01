@@ -16,10 +16,8 @@ both the fact reads and the builds use the same Docker identity.
       members:
         - BuildxActiveBuilder
         - BuildxAvailable
-        - BuildxBuilder
         - BuildxBuilders
         - BuildxDiskUsage
-        - BuildxDiskUsageInfo
         - build
         - builder
         - prune

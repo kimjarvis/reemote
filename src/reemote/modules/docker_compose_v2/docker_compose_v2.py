@@ -316,10 +316,17 @@ class ComposeProjects(_ComposeFact):
 class ComposeProjectServices(_ComposeFact):
     """Service containers in one Docker Compose project.
 
-    Pass ``project_directory`` (``str``), ``files`` (``str | tuple[str, ...] | None``), default ``None``, ``project_name`` (``str | None``),
-      default ``None`` and ``compose_command`` (``str``), default ``'docker compose'`` to ``process``.
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project_directory` | `str` | Path to the Compose project directory, passed as `--project-directory`; relative `files` entries are resolved against it and an empty value is rejected. | <em>required</em> |
+    | `files` | <code>str &#124; tuple[str, ...] &#124; None</code> | One compose file path or a tuple of compose file paths, each passed as `-f`; relative names are rebased onto `project_directory`, and `None` leaves Compose's default file discovery in place. | `None` |
+    | `project_name` | <code>str &#124; None</code> | Optional Compose project name, passed as `--project-name`; `None` or an empty string lets Compose derive it from the project directory. | `None` |
+    | `compose_command` | `str` | Compose CLI prefix used to build the command, such as `docker compose` or `docker-compose`; shlex-normalized before use and must not be empty. | `'docker compose'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -401,10 +408,17 @@ class ComposeProjectServices(_ComposeFact):
 class ComposeRenderedConfig(_ComposeFact):
     """Resolved Compose YAML after interpolation and overlay merging.
 
-    Pass ``project_directory`` (``str``), ``files`` (``str | tuple[str, ...] | None``), default ``None``, ``project_name`` (``str | None``),
-      default ``None`` and ``compose_command`` (``str``), default ``'docker compose'`` to ``process``.
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project_directory` | `str` | Path to the Compose project directory, passed as `--project-directory`; relative `files` entries are resolved against it and an empty value is rejected. | <em>required</em> |
+    | `files` | <code>str &#124; tuple[str, ...] &#124; None</code> | One compose file path or a tuple of compose file paths, each passed as `-f`; relative names are rebased onto `project_directory`, and `None` leaves Compose's default file discovery in place. | `None` |
+    | `project_name` | <code>str &#124; None</code> | Optional Compose project name, passed as `--project-name`; `None` or an empty string lets Compose derive it from the project directory. | `None` |
+    | `compose_command` | `str` | Compose CLI prefix used to build the command, such as `docker compose` or `docker-compose`; shlex-normalized before use and must not be empty. | `'docker compose'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -485,9 +499,14 @@ class ComposeRenderedConfig(_ComposeFact):
 class ComposeVersion(_ComposeFact):
     """The installed Docker Compose CLI version, or None when unavailable.
 
-    Pass ``compose_command`` to ``process`` (``ctx.facts.get(ComposeVersion, <compose_command>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `compose_command` | `str` | Compose CLI prefix used to build the command, such as `docker compose` or `docker-compose`; shlex-normalized before use and must not be empty. | `'docker compose'` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 

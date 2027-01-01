@@ -325,7 +325,13 @@ class QemuVm(TypedDict):
 class QemuVms:
     """Every virtual machine in the cluster this node belongs to.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -336,6 +342,11 @@ class QemuVms:
     **Returns:**
 
     ``dict[int, QemuVm]``
+
+    ::: reemote.modules.qm.qm.QemuVm
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -388,7 +399,13 @@ class QemuVms:
 class QemuLocalNode:
     """The cluster node this host is, as ``pvesh get /cluster/status`` reports it.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -442,9 +459,14 @@ class QemuLocalNode:
 class QemuVmStatus:
     """The runtime status of one virtual machine, as ``qm status`` reports it.
 
-    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmStatus, <vmid>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `vmid` | `int` | Proxmox VMID of the virtual machine, validated as an integer in 100..999999999. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -500,9 +522,14 @@ class QemuVmStatus:
 class QemuVmConfig:
     """The effective configuration of one virtual machine, as ``qm config`` prints it.
 
-    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmConfig, <vmid>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `vmid` | `int` | Proxmox VMID of the virtual machine, validated as an integer in 100..999999999. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -563,9 +590,14 @@ class QemuVmConfig:
 class QemuVmLock:
     """The lock one virtual machine holds, as ``qm config`` prints it.
 
-    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmLock, <vmid>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `vmid` | `int` | Proxmox VMID of the virtual machine, validated as an integer in 100..999999999. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -621,9 +653,14 @@ class QemuVmLock:
 class QemuVmSnapshots:
     """The snapshot names of one virtual machine, as ``qm listsnapshot`` prints them.
 
-    Pass ``vmid`` to ``process`` (``ctx.facts.get(QemuVmSnapshots, <vmid>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `vmid` | `int` | Proxmox VMID of the virtual machine, validated as an integer in 100..999999999. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -633,7 +670,7 @@ class QemuVmSnapshots:
 
     **Returns:**
 
-    `list[```str```]` | None
+    ``list[str]`` | None
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -688,7 +725,13 @@ class QemuVmSnapshots:
 class QemuNextVmId:
     """The next free VMID the cluster would hand out.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 

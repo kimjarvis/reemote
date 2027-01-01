@@ -14,9 +14,7 @@ manage `tailscaled`; compose package-manager and `systemd.service` (or
         - TailscaleIPs
         - TailscalePeerCount
         - TailscalePrefs
-        - TailscalePrefsInfo
         - TailscaleStatus
-        - TailscaleStatusInfo
         - configure_ip_forwarding
         - configure_node
         - ensure_authenticated

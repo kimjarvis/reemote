@@ -82,9 +82,13 @@ class PackageInfo(TypedDict):
 
 
 class Packages:
-    """The Python packages in uv's environment, as [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] entries.
+    """The Python packages in uv's environment, as ``PackageInfo`` entries.
 
-    Pass ``venv`` to ``process`` (``ctx.facts.get(Packages, <venv>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `venv` | <code>str &#124; None</code> | Optional environment to list, passed as `--python <venv>` (a virtualenv root directory, interpreter path or version request); `None` lets uv resolve the environment itself. | `None` |
 
     **Commands:**
 
@@ -95,7 +99,12 @@ class Packages:
 
     **Returns:**
 
-    `list[`[`PackageInfo`][reemote.modules.uv.uv.PackageInfo]`]`
+    ``list[PackageInfo]``
+
+    ::: reemote.modules.uv.uv.PackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -174,7 +183,7 @@ class Packages:
 
         The JSON document is the text from the first ``[`` onwards, so any leading noise
           is discarded, and unparsable output -- or a document that is not a list -- reads
-          as ``[]``. Each mapping row contributes a [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] of its string ``name`` and
+          as ``[]``. Each mapping row contributes a ``PackageInfo`` of its string ``name`` and
           ``version`` verbatim; any other row contributes nothing. A repeated name collapses
           into the entry seen last, and the result is sorted by name. Empty output -- a bare
           environment, or uv failing to resolve one (the error text is stderr, so stdout
@@ -279,7 +288,10 @@ class Info:
 
     **Returns:**
 
-    [`InstallInfo`][reemote.modules.uv.uv.InstallInfo]
+    ::: reemote.modules.uv.uv.InstallInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -414,7 +426,7 @@ class ToolInfo(TypedDict):
         One uv-installed tool -- the entry of the [`Tools`][reemote.modules.uv.uv.Tools] fact. A TypedDict rather
           than a class instance: the answer is an ordinary record of strings, so
           equality against a literal dict works and ``json.dumps`` serializes it directly --
-          the [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] convention of this module.
+          the ``PackageInfo`` convention of this module.
 
         A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
           serialize directly with ``json.dumps`` when their field values do. ``process`` of the
@@ -434,7 +446,7 @@ class ToolInfo(TypedDict):
 
 
 class Tools:
-    """The isolated CLI tools uv has installed, as [`ToolInfo`][reemote.modules.uv.uv.ToolInfo] entries.
+    """The isolated CLI tools uv has installed, as ``ToolInfo`` entries.
 
     **Commands:**
 
@@ -444,7 +456,12 @@ class Tools:
 
     **Returns:**
 
-    `list[`[`ToolInfo`][reemote.modules.uv.uv.ToolInfo]`]`
+    ``list[ToolInfo]``
+
+    ::: reemote.modules.uv.uv.ToolInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -562,7 +579,7 @@ class PythonInfo(TypedDict):
         One interpreter present on the host -- the entry of the [`Pythons`][reemote.modules.uv.uv.Pythons] fact. A
           TypedDict rather than a class instance: the answer is an ordinary record of
           strings and a flag, so equality against a literal dict works and ``json.dumps``
-          serializes it directly -- the [`PackageInfo`][reemote.modules.uv.uv.PackageInfo] convention of this module.
+          serializes it directly -- the ``PackageInfo`` convention of this module.
 
         A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
           serialize directly with ``json.dumps`` when their field values do. ``process`` of the
@@ -585,7 +602,7 @@ class PythonInfo(TypedDict):
 
 
 class Pythons:
-    """The Python interpreters present on the host, as [`PythonInfo`][reemote.modules.uv.uv.PythonInfo] entries.
+    """The Python interpreters present on the host, as ``PythonInfo`` entries.
 
     **Commands:**
 
@@ -595,7 +612,12 @@ class Pythons:
 
     **Returns:**
 
-    `list[`[`PythonInfo`][reemote.modules.uv.uv.PythonInfo]`]`
+    ``list[PythonInfo]``
+
+    ::: reemote.modules.uv.uv.PythonInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -664,7 +686,7 @@ class Pythons:
           paths hang off, and the text from the first ``[`` onwards the JSON array --
           leading noise is discarded, and unparsable output or a document that is not a list
           reads as ``[]``. Each mapping row holding string ``key``, ``implementation``, ``version`` and
-          ``path`` becomes a [`PythonInfo`][reemote.modules.uv.uv.PythonInfo]: a relative path -- how uv prints a managed download
+          ``path`` becomes a ``PythonInfo``: a relative path -- how uv prints a managed download
           found under the working directory -- is anchored on that ``pwd`` and normalized to
           absolute, and ``managed`` then asks whether the resolved path sits under the printed
           directory; any other row contributes nothing. Entries are unique on ``(key, path)`` -- uv
@@ -755,7 +777,7 @@ class AvailablePythonInfo(TypedDict):
         version (str): The available interpreter version (``"3.13.5"``, ``"3.15.0a5"``).
 
     Note: Implementation details
-        One downloadable interpreter in uv's catalogue. Unlike [`PythonInfo`][reemote.modules.uv.uv.PythonInfo], this record
+        One downloadable interpreter in uv's catalogue. Unlike ``PythonInfo``, this record
           has no path or managed flag: an available release need not be installed
           anywhere on the host.
 
@@ -776,7 +798,7 @@ class AvailablePythonInfo(TypedDict):
 
 
 class AvailablePythons:
-    """The Python interpreters uv can download, as [`AvailablePythonInfo`][reemote.modules.uv.uv.AvailablePythonInfo] entries.
+    """The Python interpreters uv can download, as ``AvailablePythonInfo`` entries.
 
     **Commands:**
 
@@ -786,7 +808,12 @@ class AvailablePythons:
 
     **Returns:**
 
-    `list[`[`AvailablePythonInfo`][reemote.modules.uv.uv.AvailablePythonInfo]`]`
+    ``list[AvailablePythonInfo]``
+
+    ::: reemote.modules.uv.uv.AvailablePythonInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1893,7 +1920,11 @@ class _ToolDirConfigured:
 
     """Read the ``_ToolDirConfigured`` host fact.
 
-    Pass ``tool_bin_dir`` to ``process`` (``ctx.facts.get(_ToolDirConfigured, <tool_bin_dir>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `tool_bin_dir` | `str` | uv tool bin directory whose mention in both `$HOME/.profile` and `$HOME/.bashrc` is probed. | <em>required</em> |
 
     **Returns:**
 
@@ -2069,7 +2100,11 @@ class _VenvExists:
 
     """Read the ``_VenvExists`` host fact.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(_VenvExists, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Directory whose `bin/activate` file is tested for existence. | <em>required</em> |
 
     **Returns:**
 

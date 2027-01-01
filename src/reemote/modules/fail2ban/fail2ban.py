@@ -98,7 +98,13 @@ class _Fail2banFact:
 class Fail2banJails(_Fail2banFact):
     """The active fail2ban jail names.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -109,7 +115,7 @@ class Fail2banJails(_Fail2banFact):
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -163,9 +169,14 @@ class Fail2banJails(_Fail2banFact):
 class Fail2banBannedIps(_Fail2banFact):
     """The IP addresses currently banned in a fail2ban jail.
 
-    Pass ``jail`` to ``process`` (``ctx.facts.get(Fail2banBannedIps, <jail>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `jail` | `str` | Name of the fail2ban jail to query. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -176,7 +187,7 @@ class Fail2banBannedIps(_Fail2banFact):
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -228,9 +239,14 @@ class Fail2banBannedIps(_Fail2banFact):
 class Fail2banJailStatus(_Fail2banFact):
     """The status counters and banned IP addresses of a fail2ban jail.
 
-    Pass ``jail`` to ``process`` (``ctx.facts.get(Fail2banJailStatus, <jail>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `jail` | `str` | Name of the fail2ban jail to query. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -241,7 +257,10 @@ class Fail2banJailStatus(_Fail2banFact):
 
     **Returns:**
 
-    [`Fail2banJailStatusInfo`][reemote.modules.fail2ban.fail2ban.Fail2banJailStatusInfo]
+    ::: reemote.modules.fail2ban.fail2ban.Fail2banJailStatusInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

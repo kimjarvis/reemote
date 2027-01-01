@@ -226,7 +226,7 @@ _GO_BINDIR_GUARD = (
 
 
 class GoPackages:
-    """The ``go install`` binaries, as [`GoPackageInfo`][reemote.modules.go.go.GoPackageInfo] entries.
+    """The ``go install`` binaries, as ``GoPackageInfo`` entries.
 
     **Commands:**
 
@@ -236,7 +236,12 @@ class GoPackages:
 
     **Returns:**
 
-    `list[`[`GoPackageInfo`][reemote.modules.go.go.GoPackageInfo]`]`
+    ``list[GoPackageInfo]``
+
+    ::: reemote.modules.go.go.GoPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -355,7 +360,11 @@ class GoPackages:
 class GoLatestVersion:
     """The latest published version of a Go module in its registry.
 
-    Pass ``module`` to ``process`` (``ctx.facts.get(GoLatestVersion, <module>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `module` | `str` | Go module path to query at `@latest`. | <em>required</em> |
 
     **Commands:**
 
@@ -424,7 +433,7 @@ class GoVersionInfo(TypedDict):
 
     Note: Implementation details
         The answer shape of the [`GoVersion`][reemote.modules.go.go.GoVersion] fact -- one toolchain, four fields. A
-          TypedDict rather than a class instance, the [`GoPackageInfo`][reemote.modules.go.go.GoPackageInfo] convention: the answer is
+          TypedDict rather than a class instance, the ``GoPackageInfo`` convention: the answer is
           an ordinary field bag, so equality against a literal dict works and ``json.dumps``
           serializes it directly.
 
@@ -457,7 +466,12 @@ class GoVersion:
 
     **Returns:**
 
-    [`GoVersionInfo`][reemote.modules.go.go.GoVersionInfo] | None
+    ``GoVersionInfo`` | None
+
+    ::: reemote.modules.go.go.GoVersionInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -544,7 +558,11 @@ class GoVersion:
 class GoEnv:
     """The effective ``go env`` configuration, as a KEY -> value mapping.
 
-    Pass ``keys`` to ``process`` (``ctx.facts.get(GoEnv, <keys>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `keys` | <code>Sequence[str] &#124; None</code> | Optional sequence of `go env` variable names to return in the requested order, dropping unknown keys; `None` returns the whole `go env` mapping. | `None` |
 
     **Commands:**
 
@@ -554,7 +572,7 @@ class GoEnv:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -642,7 +660,11 @@ class GoEnv:
 class GoInstalledSDKs:
     """Side-by-side installed Go SDKs, as version -> binary path.
 
-    Pass ``search_dirs`` to ``process`` (``ctx.facts.get(GoInstalledSDKs, <search_dirs>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `search_dirs` | `Sequence[str]` | Directories searched for side-by-side Go SDKs, each scanned for `go*/bin/go` and `*/bin/go`; defaults to `('/usr/local', '/opt')`. | `('/usr/local', '/opt')` |
 
     **Commands:**
 
@@ -652,7 +674,7 @@ class GoInstalledSDKs:
 
     **Returns:**
 
-    `dict[str, ```str```]`
+    ``dict[str, str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -790,7 +812,11 @@ class GoModInfo(TypedDict):
 class GoModuleInfo:
     """The go.mod metadata of a module directory on the host.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(GoModuleInfo, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the module directory containing `go.mod`. | <em>required</em> |
 
     **Commands:**
 
@@ -800,7 +826,12 @@ class GoModuleInfo:
 
     **Returns:**
 
-    [`GoModInfo`][reemote.modules.go.go.GoModInfo] | None
+    ``GoModInfo`` | None
+
+    ::: reemote.modules.go.go.GoModInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -918,7 +949,7 @@ class GoBuildInfo(TypedDict):
 
     Note: Implementation details
         The answer shape of the [`GoBinaryBuildInfo`][reemote.modules.go.go.GoBinaryBuildInfo] fact. The ``mod`` row is split into ``module_path``/``module_version`` -- the
-          [`GoPackageInfo`][reemote.modules.go.go.GoPackageInfo] vocabulary the module already uses -- and does not model the row's
+          ``GoPackageInfo`` vocabulary the module already uses -- and does not model the row's
           checksum half.
 
         A ``TypedDict`` value, so entries are ordinary dicts that compare by value and
@@ -943,7 +974,11 @@ class GoBuildInfo(TypedDict):
 class GoBinaryBuildInfo:
     """The build metadata embedded in a compiled Go binary.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(GoBinaryBuildInfo, <path>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the compiled Go binary. | <em>required</em> |
 
     **Commands:**
 
@@ -953,7 +988,12 @@ class GoBinaryBuildInfo:
 
     **Returns:**
 
-    [`GoBuildInfo`][reemote.modules.go.go.GoBuildInfo] | None
+    ``GoBuildInfo`` | None
+
+    ::: reemote.modules.go.go.GoBuildInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

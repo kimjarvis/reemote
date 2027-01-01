@@ -11,7 +11,6 @@ the tool and [`files`](files.md) for its configuration.
       show_root_heading: false
       members:
         - FlatpakPackage
-        - FlatpakPackageInfo
         - FlatpakPackages
         - FlatpakUpdates
         - latest

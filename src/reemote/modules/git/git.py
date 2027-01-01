@@ -109,7 +109,11 @@ def _normalize_config_key(key: str) -> str:
 class GitBranch:
     """The branch a repository is on, according to ``git describe --all``.
 
-    Pass ``repo`` to ``process`` (``ctx.facts.get(GitBranch, <repo>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
 
     **Commands:**
 
@@ -223,8 +227,12 @@ class GitConfigItem(TypedDict):
 class GitConfig:
     """The git configuration items, as a list of key/values entries.
 
-    Pass ``repo`` (``str | None``), default ``None`` and ``system`` (``bool``), default ``False`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | <code>str &#124; None</code> | Target-host path to the git repository whose local config is read; `None` reads the global or system scope selected by `system`. | `None` |
+    | `system` | `bool` | Read the system configuration (`--system`) instead of the global configuration (`--global`); only used when `repo` is `None`. | `False` |
 
     **Commands:**
 
@@ -234,13 +242,18 @@ class GitConfig:
 
     **Returns:**
 
-    `list[`[`GitConfigItem`][reemote.modules.git.git.GitConfigItem]`]`
+    ``list[GitConfigItem]``
+
+    ::: reemote.modules.git.git.GitConfigItem
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
-        [`git.GitConfig`][reemote.modules.git.git.GitConfig]: ``git config -l`` prints ``key=value`` rows and the rows fold into one [`GitConfigItem`][reemote.modules.git.git.GitConfigItem] per
+        [`git.GitConfig`][reemote.modules.git.git.GitConfig]: ``git config -l`` prints ``key=value`` rows and the rows fold into one ``GitConfigItem`` per
           key, in first-appearance order -- a multi-valued key (``safe.directory``) keeps every
           value in its ``values`` list in listing order -- for example::
         [{"key": "user.email", "values": ["nick@gmail.com"]}]
@@ -332,7 +345,11 @@ class GitConfig:
 class GitHeadDetached:
     """Whether the repository's ``HEAD`` is detached, or None if undetermined.
 
-    Pass ``repo`` to ``process`` (``ctx.facts.get(GitHeadDetached, <repo>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
 
     **Commands:**
 
@@ -433,7 +450,11 @@ class GitHeadDetached:
 class GitIsRepo:
     """Whether a directory is a valid git working-tree repository.
 
-    Pass ``repo`` to ``process`` (``ctx.facts.get(GitIsRepo, <repo>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
 
     **Commands:**
 
@@ -527,7 +548,12 @@ class GitIsRepo:
 class GitLocalCommit:
     """The SHA of a local ref (default ``HEAD``) in a repository, or None.
 
-    Pass ``repo`` (``str``) and ``ref`` (``str``), default ``'HEAD'`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
+    | `ref` | `str` | Local ref or revision resolved by `git rev-parse`. | `'HEAD'` |
 
     **Commands:**
 
@@ -611,8 +637,13 @@ class GitLocalCommit:
 class GitRemoteBranchCommit:
     """The tip SHA of a branch on a remote, via ``git ls-remote``, or None.
 
-    Pass ``repo`` (``str``), ``remote`` (``str``), default ``'origin'`` and ``branch`` (``str | None``),
-      default ``None`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
+    | `remote` | `str` | Name of the remote to query. | `'origin'` |
+    | `branch` | <code>str &#124; None</code> | Remote branch name to query; `None` or an empty string asks for the remote's `HEAD`. | `None` |
 
     **Commands:**
 
@@ -709,8 +740,13 @@ class GitRemoteBranchCommit:
 class GitRemoteUrl:
     """A remote's fetch (or push) URL, or None when it cannot be resolved.
 
-    Pass ``repo`` (``str``), ``remote`` (``str``), default ``'origin'`` and ``push`` (``bool``),
-      default ``False`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
+    | `remote` | `str` | Name of the remote to query. | `'origin'` |
+    | `push` | `bool` | Read the push URL (`--push`) instead of the fetch URL. | `False` |
 
     **Commands:**
 
@@ -805,8 +841,13 @@ class GitRemoteUrl:
 class GitSshKeyConfigured:
     """Whether ``ssh -T`` authenticates the user to a git remote host.
 
-    Pass ``remote_host`` (``str``), ``user`` (``str``), default ``'git'`` and ``timeout`` (``int``),
-      default ``10`` to ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `remote_host` | `str` | Host name of the git remote to test SSH authentication against. | <em>required</em> |
+    | `user` | `str` | SSH user name used to connect to `remote_host`. | `'git'` |
+    | `timeout` | `int` | SSH connection timeout in seconds (`ConnectTimeout`). | `10` |
 
     **Commands:**
 
@@ -951,7 +992,11 @@ class GitStatusSummary(TypedDict):
 class GitStatus:
     """The working tree's staged, unstaged and untracked changes.
 
-    Pass ``repo`` to ``process`` (``ctx.facts.get(GitStatus, <repo>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
 
     **Commands:**
 
@@ -961,7 +1006,10 @@ class GitStatus:
 
     **Returns:**
 
-    [`GitStatusSummary`][reemote.modules.git.git.GitStatusSummary]
+    ::: reemote.modules.git.git.GitStatusSummary
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -971,7 +1019,7 @@ class GitStatus:
     Note: Implementation details
         ``git status --porcelain`` prints one row per
           changed path as two status columns (index, then work tree) plus the path, and
-          ``??`` marks an untracked file; the rows are folded into a [`GitStatusSummary`][reemote.modules.git.git.GitStatusSummary], for
+          ``??`` marks an untracked file; the rows are folded into a ``GitStatusSummary``, for
           example::
         {"dirty": True, "staged": [], "unstaged": ["app.py"], "untracked": []}
         A row whose index column is not a space is staged, one whose work-tree column
@@ -1102,7 +1150,11 @@ class GitSubmoduleStatus(TypedDict):
 class GitSubmodule:
     """The repository's submodules and their synchronization state.
 
-    Pass ``repo`` to ``process`` (``ctx.facts.get(GitSubmodule, <repo>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
 
     **Commands:**
 
@@ -1112,7 +1164,12 @@ class GitSubmodule:
 
     **Returns:**
 
-    `list[`[`GitSubmoduleStatus`][reemote.modules.git.git.GitSubmoduleStatus]`]`
+    ``list[GitSubmoduleStatus]``
+
+    ::: reemote.modules.git.git.GitSubmoduleStatus
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1123,7 +1180,7 @@ class GitSubmodule:
         ``git submodule status`` prints one row per
           submodule as a leading state character, the recorded SHA, the path and -- for
           an initialized submodule -- a ``git describe`` detail in parentheses; the rows fold
-          into a list of [`GitSubmoduleStatus`][reemote.modules.git.git.GitSubmoduleStatus] dicts, for example::
+          into a list of ``GitSubmoduleStatus`` dicts, for example::
         [{"path": "vendor/lib", "sha": "1a2b...", "state": "synced", "describe":
           "heads/main"}]
         The leading character maps through ``_SUBMODULE_STATES``: a space is ``synced`` (initialized,
@@ -1240,9 +1297,13 @@ class GitTagInfo(TypedDict):
 
 
 class GitTag:
-    """The repository's tags, as [`GitTagInfo`][reemote.modules.git.git.GitTagInfo] entries in ``git tag`` order.
+    """The repository's tags, as ``GitTagInfo`` entries in ``git tag`` order.
 
-    Pass ``repo`` to ``process`` (``ctx.facts.get(GitTag, <repo>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
 
     **Commands:**
 
@@ -1252,7 +1313,12 @@ class GitTag:
 
     **Returns:**
 
-    `list[`[`GitTagInfo`][reemote.modules.git.git.GitTagInfo]`]`
+    ``list[GitTagInfo]``
+
+    ::: reemote.modules.git.git.GitTagInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -1261,7 +1327,7 @@ class GitTag:
 
     Note: Implementation details
         [`git.GitTag`][reemote.modules.git.git.GitTag]: ``git tag`` lists one tag per line, sorted by name, and each line becomes
-          one [`GitTagInfo`][reemote.modules.git.git.GitTagInfo] entry, in listing order, for example::
+          one ``GitTagInfo`` entry, in listing order, for example::
         [{"name": "v1.0.0"}, {"name": "v1.0.1"}]
         The entry list is a deliberate shape deviation from the bare name list (the
           TypedDict-entry guideline). A missing repository directory short-circuits the
@@ -1317,7 +1383,11 @@ class GitTag:
 class GitTrackingBranch:
     """The upstream tracking branch of the checked-out branch, or None.
 
-    Pass ``repo`` to ``process`` (``ctx.facts.get(GitTrackingBranch, <repo>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `repo` | `str` | Target-host path to the git repository. | <em>required</em> |
 
     **Commands:**
 
@@ -1403,6 +1473,12 @@ class GitTrackingBranch:
 class _DirectoryExists:
     """Whether a directory exists at the path (git-local [`files.Directory`][reemote.modules.files.files.Directory]).
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Target-host path of the directory whose existence is checked. | <em>required</em> |
+
     A private, in-namespace stand-in for [`files.Directory`][reemote.modules.files.files.Directory]: [`git.worktree`][reemote.modules.git.git.worktree] must learn whether the
       worktree directory (and the source repository's ``.git``) exist, but the
       zero-cross-module-import invariant forbids reaching into the ``files`` namespace for
@@ -1413,8 +1489,6 @@ class _DirectoryExists:
       or is absent (no key), reads ``False``. On the real transport it runs ``test -d``,
       whose non-zero exit on a missing or non-directory path maps to ``False`` exactly
       like the seam.
-
-    Pass ``path`` to ``process`` (``ctx.facts.get(_DirectoryExists, <path>)``).
 
     **Returns:**
 

@@ -16,7 +16,6 @@ supported installer (`uv`, `pipx`, or `pip`) for `ruff.installed`.
       members:
         - RuffCheckIssues
         - RuffFormatDiff
-        - RuffIssue
         - RuffPath
         - RuffVersion
         - check

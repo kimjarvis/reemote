@@ -12,15 +12,10 @@ keys.
       members:
         - GpgKey
         - GpgKeyDetails
-        - GpgKeyInfo
-        - GpgKeyMetadata
-        - GpgKeyring
         - GpgKeyrings
         - GpgKeys
-        - GpgKeyTrust
         - GpgSecretKeys
         - GpgTrust
-        - GpgVerification
         - GpgVerify
         - dearmor
         - delete_key

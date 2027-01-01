@@ -22,6 +22,10 @@ operations and their typed command descriptors,
 ``CargoPackageInfo`` entry type), ``CargoAvailableVersion`` and ``CargoConfig``
 facts beside the ``packages`` operation and the
 ``CargoInstallCommand``/``CargoRemoveCommand`` descriptors it yields,
+``modules/core/core.py`` holds the ``Shell`` fact (with its ``ShellResponse``
+entry type) that runs one read-only shell command -- optionally behind a
+shell-quoted ``env K=V ...`` prefix from its ``env`` mapping -- and returns
+its exit status, stdout and stderr,
 ``modules/crontab/crontab.py`` holds the ``Crontab`` whole-table fact and
 its structured ``CrontabEntries`` companion beside the ``crontab``
 entry-management operation and the typed command descriptors it yields,
@@ -258,8 +262,8 @@ operations and their typed command descriptors, and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose_v2, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, qm, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, sysctl_d, systemd, systemd_journald, systemd_networkd, tailscale, ufw, uv, wireguard, zfs, server``
-and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose_v2.ComposeProjects`` / ``docker_compose_v2.compose`` / ``fail2ban.Fail2banJails`` / ``fluent_bit.FluentBitVersion`` / ``fluent_bit.configure`` / ``lxc.LxcContainers`` / ``pam_u2f.PamU2fInstalled`` / ``ruff.RuffVersion`` / ``ruff.installed`` / ``sysctl_d.SysctlDropInConfig`` / ``systemd_journald.JournaldConfig`` / ``dnf.packages`` /
+``from reemote.modules import apk, apt, buildx, caddy, cargo, core, crowdsec, crontab, dnf, docker_compose_v2, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, qm, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, sysctl_d, systemd, systemd_journald, systemd_networkd, tailscale, ufw, uv, wireguard, zfs, server``
+and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``core.Shell`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose_v2.ComposeProjects`` / ``docker_compose_v2.compose`` / ``fail2ban.Fail2banJails`` / ``fluent_bit.FluentBitVersion`` / ``fluent_bit.configure`` / ``lxc.LxcContainers`` / ``pam_u2f.PamU2fInstalled`` / ``ruff.RuffVersion`` / ``ruff.installed`` / ``sysctl_d.SysctlDropInConfig`` / ``systemd_journald.JournaldConfig`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``qm.QemuVms`` / ``qm.QemuLocalNode`` / ``qm.disk`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``server.wait_service``.
@@ -271,6 +275,7 @@ from . import (
     buildx,
     caddy,
     cargo,
+    core,
     crontab,
     crowdsec,
     dnf,
@@ -326,6 +331,7 @@ __all__ = [
     "buildx",
     "caddy",
     "cargo",
+    "core",
     "crontab",
     "crowdsec",
     "dnf",

@@ -111,10 +111,12 @@ class FlatpakPackageInfo(TypedDict):
 class FlatpakPackage:
     """Detailed information about one installed Flatpak application.
 
-    ``method="system"`` (the default) queries the system installation; ``method="user"`` queries the
-      invoking login user's installation.
+    **Parameters:**
 
-    Pass ``package`` (``str``) and ``method`` (``Literal['system', 'user']``), default ``'system'`` to ``process``.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | Application ID of the installed Flatpak package. | <em>required</em> |
+    | `method` | `Literal['system', 'user']` | Which Flatpak installation to query: `'system'` selects the system installation and excludes user installs, `'user'` reads the invoking login user's installation. | `'system'` |
 
     **Commands:**
 
@@ -125,14 +127,19 @@ class FlatpakPackage:
 
     **Returns:**
 
-    [`FlatpakPackageInfo`][reemote.modules.flatpak.flatpak.FlatpakPackageInfo] | None
+    ``FlatpakPackageInfo`` | None
+
+    ::: reemote.modules.flatpak.flatpak.FlatpakPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
 
     Note: Implementation details
         ``flatpak info <package>`` prints a block of label rows; the three tracked ones (``ID:``, ``Ref:``
-          and ``Version:``) become one [`FlatpakPackageInfo`][reemote.modules.flatpak.flatpak.FlatpakPackageInfo] (for example ``{"id": "org.videolan.VLC", "ref": "app/org.videolan.VLC/x86_64/stable", "version": "3.0.21"}``). The regexes are applied
+          and ``Version:``) become one ``FlatpakPackageInfo`` (for example ``{"id": "org.videolan.VLC", "ref": "app/org.videolan.VLC/x86_64/stable", "version": "3.0.21"}``). The regexes are applied
           to the raw line (``re.match``), and each anchors on the row's leading indentation,
           so only the indented label rows are read: the unindented title line, the blank
           separators and every other label (``Arch``, ``Branch``, ``License``, ``Origin``,
@@ -209,7 +216,7 @@ class FlatpakPackage:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> FlatpakPackageInfo | None:
-        """Parse ``flatpak info`` rows into a [`FlatpakPackageInfo`][reemote.modules.flatpak.flatpak.FlatpakPackageInfo].
+        """Parse ``flatpak info`` rows into a ``FlatpakPackageInfo``.
 
         Each raw line is matched against every tracked regex; a match writes its capture
           group into the corresponding field (the ``version`` group is the narrowed version
@@ -256,10 +263,11 @@ class FlatpakPackage:
 class FlatpakPackages:
     """The application IDs installed in the selected Flatpak installation.
 
-    ``method="system"`` (the default) excludes user installs and runtimes; ``method="user"`` reads only the
-      invoking login user's applications.
+    **Parameters:**
 
-    Pass ``method`` to ``process`` (``ctx.facts.get(FlatpakPackages, <method>)``).
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `method` | `Literal['system', 'user']` | Which Flatpak installation to query: `'system'` selects the system installation and excludes user installs, `'user'` reads the invoking login user's installation. | `'system'` |
 
     **Commands:**
 
@@ -270,7 +278,7 @@ class FlatpakPackages:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -371,10 +379,11 @@ class FlatpakPackages:
 class FlatpakUpdates:
     """Application IDs with a pending update, as ``list[str]``.
 
-    ``method="system"`` (the default) and ``method="user"`` select the installation whose configured remotes
-      are checked.
+    **Parameters:**
 
-    Pass ``method`` to ``process`` (``ctx.facts.get(FlatpakUpdates, <method>)``).
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `method` | `Literal['system', 'user']` | Which Flatpak installation to query: `'system'` selects the system installation and excludes user installs, `'user'` reads the invoking login user's installation. | `'system'` |
 
     **Commands:**
 
@@ -385,7 +394,7 @@ class FlatpakUpdates:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.

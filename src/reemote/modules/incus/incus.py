@@ -184,9 +184,14 @@ class IncusProfile(TypedDict, total=False):
 class _IncusJsonFact:
     """Shared seam-first transport for Incus JSON list facts.
 
-    Pass ``project`` to ``process`` (``ctx.facts.get(_IncusJsonFact, <project>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project` | <code>str &#124; None</code> | Incus project to scope the listing to (`--project`); `None` or an empty string uses the daemon's default project. | `None` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Returns:**
 
@@ -253,6 +258,15 @@ class _IncusJsonFact:
 class IncusInstances(_IncusJsonFact):
     """All Incus instances (containers and virtual machines), keyed by name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project` | <code>str &#124; None</code> | Incus project to scope the listing to (`--project`); `None` or an empty string uses the daemon's default project. | `None` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     **Commands:**
 
     ```bash
@@ -261,7 +275,12 @@ class IncusInstances(_IncusJsonFact):
 
     **Returns:**
 
-    `dict[str, `[`IncusInstance`][reemote.modules.incus.incus.IncusInstance]`]`
+    ``dict[str, IncusInstance]``
+
+    ::: reemote.modules.incus.incus.IncusInstance
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -293,6 +312,15 @@ class IncusInstances(_IncusJsonFact):
 class IncusStoragePools(_IncusJsonFact):
     """All Incus storage pools, keyed by pool name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project` | <code>str &#124; None</code> | Incus project to scope the listing to (`--project`); `None` or an empty string uses the daemon's default project. | `None` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     **Commands:**
 
     ```bash
@@ -301,7 +329,12 @@ class IncusStoragePools(_IncusJsonFact):
 
     **Returns:**
 
-    `dict[str, `[`IncusStoragePool`][reemote.modules.incus.incus.IncusStoragePool]`]`
+    ``dict[str, IncusStoragePool]``
+
+    ::: reemote.modules.incus.incus.IncusStoragePool
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -332,6 +365,15 @@ class IncusStoragePools(_IncusJsonFact):
 class IncusNetworks(_IncusJsonFact):
     """All Incus networks, keyed by network name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project` | <code>str &#124; None</code> | Incus project to scope the listing to (`--project`); `None` or an empty string uses the daemon's default project. | `None` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     **Commands:**
 
     ```bash
@@ -340,7 +382,12 @@ class IncusNetworks(_IncusJsonFact):
 
     **Returns:**
 
-    `dict[str, `[`IncusNetwork`][reemote.modules.incus.incus.IncusNetwork]`]`
+    ``dict[str, IncusNetwork]``
+
+    ::: reemote.modules.incus.incus.IncusNetwork
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -369,6 +416,15 @@ class IncusNetworks(_IncusJsonFact):
 class IncusProfiles(_IncusJsonFact):
     """All Incus profiles with their config and devices, keyed by name.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `project` | <code>str &#124; None</code> | Incus project to scope the listing to (`--project`); `None` or an empty string uses the daemon's default project. | `None` |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
+
     **Commands:**
 
     ```bash
@@ -377,7 +433,12 @@ class IncusProfiles(_IncusJsonFact):
 
     **Returns:**
 
-    `dict[str, `[`IncusProfile`][reemote.modules.incus.incus.IncusProfile]`]`
+    ``dict[str, IncusProfile]``
+
+    ::: reemote.modules.incus.incus.IncusProfile
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

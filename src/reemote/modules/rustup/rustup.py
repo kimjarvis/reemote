@@ -156,9 +156,13 @@ class RustupToolchainInfo(TypedDict):
 
 
 class RustupToolchains:
-    """The installed rustup toolchains, as toolchain name -> [`RustupToolchainInfo`][reemote.modules.rustup.rustup.RustupToolchainInfo].
+    """The installed rustup toolchains, as toolchain name -> ``RustupToolchainInfo``.
 
-    Pass ``rustup_home`` to ``process`` (``ctx.facts.get(RustupToolchains, <rustup_home>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `rustup_home` | <code>str &#124; None</code> | Optional rustup home directory passed as a quoted `RUSTUP_HOME=` environment prefix; `None` uses the host default. | `None` |
 
     **Commands:**
 
@@ -168,7 +172,12 @@ class RustupToolchains:
 
     **Returns:**
 
-    `dict[str, `[`RustupToolchainInfo`][reemote.modules.rustup.rustup.RustupToolchainInfo]`]`
+    ``dict[str, RustupToolchainInfo]``
+
+    ::: reemote.modules.rustup.rustup.RustupToolchainInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -286,7 +295,11 @@ class RustupToolchains:
 class RustupDefaultToolchain:
     """The name of the default rustup toolchain, or ``None`` when none is set.
 
-    Pass ``rustup_home`` to ``process`` (``ctx.facts.get(RustupDefaultToolchain, <rustup_home>)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `rustup_home` | <code>str &#124; None</code> | Optional rustup home directory passed as a quoted `RUSTUP_HOME=` environment prefix; `None` uses the host default. | `None` |
 
     **Commands:**
 
@@ -346,8 +359,12 @@ class RustupDefaultToolchain:
 class RustupTargets:
     """The target triples installed for one rustup toolchain.
 
-    Pass ``toolchain`` (``str | None``), default ``None`` and ``rustup_home`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `toolchain` | <code>str &#124; None</code> | Optional toolchain name passed as a `+<toolchain>` selector before the subcommand; `None` queries the active toolchain. | `None` |
+    | `rustup_home` | <code>str &#124; None</code> | Optional rustup home directory passed as a quoted `RUSTUP_HOME=` environment prefix; `None` uses the host default. | `None` |
 
     **Commands:**
 
@@ -357,7 +374,7 @@ class RustupTargets:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -448,8 +465,12 @@ class RustupTargets:
 class RustupComponents:
     """The components installed for one rustup toolchain.
 
-    Pass ``toolchain`` (``str | None``), default ``None`` and ``rustup_home`` (``str | None``), default ``None`` to
-      ``process``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `toolchain` | <code>str &#124; None</code> | Optional toolchain name passed as a `+<toolchain>` selector before the subcommand; `None` queries the active toolchain. | `None` |
+    | `rustup_home` | <code>str &#124; None</code> | Optional rustup home directory passed as a quoted `RUSTUP_HOME=` environment prefix; `None` uses the host default. | `None` |
 
     **Commands:**
 
@@ -459,7 +480,7 @@ class RustupComponents:
 
     **Returns:**
 
-    `list[```str```]`
+    ``list[str]``
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

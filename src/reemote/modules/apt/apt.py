@@ -147,7 +147,12 @@ class AptBrokenPackages:
 
     **Returns:**
 
-    `list[`[AptBrokenPackage][reemote.modules.apt.apt.AptBrokenPackage]`]`
+    ``list[AptBrokenPackage]``
+
+    ::: reemote.modules.apt.apt.AptBrokenPackage
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``dpkg-query`` is not found on the host (exit status 127).
@@ -259,7 +264,7 @@ class AptBrokenDependencies:
 
 
 class AptAutoremovable:
-    """Packages ``apt autoremove`` would remove, as a list of [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] dicts.
+    """Packages ``apt autoremove`` would remove, as a list of ``AptPackageInfo`` dicts.
 
     Read-only simulation via ``apt-get --just-print autoremove``; the fact
     never removes anything. Unlike [`AptPackages`][reemote.modules.apt.apt.AptPackages] (all installed packages),
@@ -274,7 +279,12 @@ class AptAutoremovable:
 
     **Returns:**
 
-    `list[`[AptPackageInfo][reemote.modules.apt.apt.AptPackageInfo]`]`
+    ``list[AptPackageInfo]``
+
+    ::: reemote.modules.apt.apt.AptPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
@@ -422,7 +432,7 @@ class AptAutocleanPending:
 
 
 class AptHeldPackages:
-    """Packages marked as held with ``apt-mark hold``, as a sorted list of [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] dicts.
+    """Packages marked as held with ``apt-mark hold``, as a sorted list of ``AptPackageInfo`` dicts.
 
     Read-only; only hold marks are reported (not ``apt-mark auto``/``manual``
     marks). To set or clear holds, yield [`apt.mark`][reemote.modules.apt.apt.mark] explicitly.
@@ -435,7 +445,12 @@ class AptHeldPackages:
 
     **Returns:**
 
-    `list[`[AptPackageInfo][reemote.modules.apt.apt.AptPackageInfo]`]`
+    ``list[AptPackageInfo]``
+
+    ::: reemote.modules.apt.apt.AptPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``apt-mark`` is not found on the host (exit status 127).
@@ -508,7 +523,7 @@ class AptKey(TypedDict):
             attached one.
         uid (str): The user id string (name, comment and email), when a
             ``uid`` record attached one.
-        subkeys (list[AptKey]): Subkey entries as further [`AptKey`][reemote.modules.apt.apt.AptKey] dicts (at most one per
+        subkeys (list[AptKey]): Subkey entries as further ``AptKey`` dicts (at most one per
             primary key, the last ``sub`` record seen); present on primary
             keys (possibly ``[]``), absent on subkey entries.
 
@@ -529,13 +544,13 @@ class AptKey(TypedDict):
 
 
 def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
-    """Parse one keyring's ``gpg --with-colons`` records into [`AptKey`][reemote.modules.apt.apt.AptKey] dicts.
+    """Parse one keyring's ``gpg --with-colons`` records into ``AptKey`` dicts.
 
     Pure helper (see GnuPG's ``doc/DETAILS`` for colon field positions).
 
     Note: Implementation details
         A ``pub`` record flushes any pending subkey and previous primary key
-        and starts a new [`AptKey`][reemote.modules.apt.apt.AptKey] (``validity=bits[1]``, ``length=int(bits[2])``,
+        and starts a new ``AptKey`` (``validity=bits[1]``, ``length=int(bits[2])``,
         ``id=bits[4]``, ``subkeys=[]``). A ``sub`` record overwrites
         ``current_subkey`` with a fresh dict, so at most one subkey (the last
         ``sub`` seen for that primary key) survives and is appended to
@@ -610,7 +625,13 @@ def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
 
 
 class AptKeys:
-    r"""The GPG keys available to APT, as a list of [`AptKey`][reemote.modules.apt.apt.AptKey] dicts.
+    r"""The GPG keys available to APT, as a list of ``AptKey`` dicts.
+
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `directories` | <code>str &#124; list[str] &#124; None</code> | Optional path or list of paths to search for keyring files; `None` uses `DIRECTORIES` (`/etc/apt/trusted.gpg.d`, `/etc/apt/keyrings` and `/usr/share/keyrings`). | `None` |
 
     **Commands:**
 
@@ -618,17 +639,18 @@ class AptKeys:
     find "/etc/apt/trusted.gpg.d" "/etc/apt/keyrings" "/usr/share/keyrings" -type f \( -name '*.gpg' -o -name '*.kbx' \) 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true' _ {} \; ; find "/etc/apt/trusted.gpg.d" "/etc/apt/keyrings" "/usr/share/keyrings" -type f -name '*.asc' 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --with-colons "$1" 2>/dev/null || true' _ {} \;
     ```
 
-    Pass an optional ``directories`` argument to ``process`` (a path string or
-    list of paths, defaulting to ``DIRECTORIES``: ``/etc/apt/trusted.gpg.d``,
-    ``/etc/apt/keyrings`` and ``/usr/share/keyrings``), e.g.
-    ``ctx.facts.get(AptKeys)``. Uses ``gpg`` directly rather than the
-    deprecated ``apt-key`` tool. A missing ``gpg`` or unreadable keyring file
-    contributes no keys (masked by ``|| true``), while a missing ``find``
-    raises ``CommandNotFoundError``.
+    Uses ``gpg`` directly rather than the deprecated ``apt-key`` tool. A
+    missing ``gpg`` or unreadable keyring file contributes no keys (masked by
+    ``|| true``), while a missing ``find`` raises ``CommandNotFoundError``.
 
     **Returns:**
 
-    `list[`[AptKey][reemote.modules.apt.apt.AptKey]`]`
+    ``list[AptKey]``
+
+    ::: reemote.modules.apt.apt.AptKey
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``find`` is not found on the host (exit status 127).
@@ -763,7 +785,7 @@ class AptKeys:
 
 
 class AptPackages:
-    """Installed apt packages, as a sorted list of [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] dicts.
+    """Installed apt packages, as a sorted list of ``AptPackageInfo`` dicts.
 
     Lists installed packages by exact package name (architecture suffixes
     such as ``libc6:i386`` intact). Virtual ``Provides:`` capabilities are not
@@ -780,7 +802,12 @@ class AptPackages:
 
     **Returns:**
 
-    `list[`[AptPackageInfo][reemote.modules.apt.apt.AptPackageInfo]`]`
+    ``list[AptPackageInfo]``
+
+    ::: reemote.modules.apt.apt.AptPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``apt`` is not found on the host (exit status 127).
@@ -854,7 +881,13 @@ class AptPackages:
 
 
 class _AptProvide(TypedDict):
-    """One provided virtual capability row from ``_AptProvides`` (private)."""
+    """One provided virtual capability row from ``_AptProvides`` (private).
+
+    Attributes:
+        capability (str): Virtual capability name declared by the package.
+        name (str): Name of the installed package providing the capability.
+        version (str): ``=``-pinned provide version, or ``""`` when unversioned.
+    """
 
     capability: str
     name: str
@@ -879,6 +912,11 @@ class _AptProvides:
     **Returns:**
 
     ``list[_AptProvide]``: Rows of ``capability``, provider ``name`` and ``=``-pinned ``version`` (or ``""``).
+
+    ::: reemote.modules.apt.apt._AptProvide
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``dpkg-query`` is not found on the host (exit status 127).
@@ -993,7 +1031,7 @@ class AptPackagePolicy(TypedDict):
         candidate (str | None): The version ``apt install <package>`` would pick right
             now, or None when apt prints ``(none)`` (no installable
             version, e.g. every offering pinned below zero).
-        versions (list[AptPolicyVersion]): The version table as [`AptPolicyVersion`][reemote.modules.apt.apt.AptPolicyVersion] dicts, in the
+        versions (list[AptPolicyVersion]): The version table as ``AptPolicyVersion`` dicts, in the
             order apt prints them (highest-priority offering first).
 
     Note: Implementation details
@@ -1007,14 +1045,19 @@ class AptPackagePolicy(TypedDict):
 
 
 class AptPolicy:
-    """One package's install candidate and repository origins, as an [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy] dict or ``None``.
+    """One package's install candidate and repository origins, as an ``AptPackagePolicy`` dict or ``None``.
 
-    Pass the package name to ``process`` (``ctx.facts.get(AptPolicy, "curl")``).
-    Unlike [`AptPackages`][reemote.modules.apt.apt.AptPackages] (installed versions only), this also reports which
-    version ``apt install`` would select and which repositories offer it.
-    Returns ``None`` for an unknown package (``apt-cache`` writes "Unable to
-    locate package" to stderr, leaving stdout empty); a known but uninstalled
-    package returns ``installed=None``.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | Name of the package to query. | <em>required</em> |
+
+    Unlike [`AptPackages`][reemote.modules.apt.apt.AptPackages] (installed
+    versions only), this also reports which version ``apt install`` would
+    select and which repositories offer it. Returns ``None`` for an unknown
+    package (``apt-cache`` writes "Unable to locate package" to stderr, leaving
+    stdout empty); a known but uninstalled package returns ``installed=None``.
 
     **Commands:**
 
@@ -1024,7 +1067,12 @@ class AptPolicy:
 
     **Returns:**
 
-    [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy] or ``None``.
+    ``AptPackagePolicy`` or ``None``.
+
+    ::: reemote.modules.apt.apt.AptPackagePolicy
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``apt-cache`` is not found on the host (exit status 127).
@@ -1081,7 +1129,7 @@ class AptPolicy:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> AptPackagePolicy | None:
-        """Parse ``apt-cache policy`` output into an [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy].
+        """Parse ``apt-cache policy`` output into an ``AptPackagePolicy``.
 
         The ``Installed:`` and ``Candidate:`` header values map ``(none)``
         to None; after the ``Version table:`` line each version row
@@ -1194,7 +1242,7 @@ class AptSource(TypedDict):
 
 
 class AptSources:
-    """The configured apt sources, as a list of [`AptSource`][reemote.modules.apt.apt.AptSource] dicts.
+    """The configured apt sources, as a list of ``AptSource`` dicts.
 
     **Commands:**
 
@@ -1207,7 +1255,12 @@ class AptSources:
 
     **Returns:**
 
-    `list[`[AptSource][reemote.modules.apt.apt.AptSource]`]`
+    ``list[AptSource]``
+
+    ::: reemote.modules.apt.apt.AptSource
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``cat`` is not found on the host (exit status 127).
@@ -1442,12 +1495,19 @@ class AptSources:
 class AptSourcesFile:
     """The raw text of one apt sources file, or ``None`` when the file is absent.
 
-    Pass the file path to ``process`` (``ctx.facts.get(AptSourcesFile, path)``).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the `.list` or `.sources` file to read. | <em>required</em> |
+
     Reports the unparsed content of a single ``.list`` or ``.sources`` file,
-    whereas [`AptSources`][reemote.modules.apt.apt.AptSources] parses all repositories into [`AptSource`][reemote.modules.apt.apt.AptSource] dicts.
+    whereas [`AptSources`][reemote.modules.apt.apt.AptSources] parses all
+    repositories into ``AptSource`` dicts.
     An existing but empty file returns ``""`` (distinct from ``None`` for a
     missing file), which lets ``apt.sources_file(present=False)`` remove an
-    empty leftover and [`apt.repo`][reemote.modules.apt.apt.repo] compute file edits.
+    empty leftover and [`apt.repo`][reemote.modules.apt.apt.repo] compute file
+    edits.
 
     **Commands:**
 
@@ -1605,7 +1665,7 @@ class AptPackageUpgrade(TypedDict):
 
     Note: Implementation details
         Plain ``TypedDict`` dicts. The ``installed`` and ``candidate`` key
-        names match [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy] so the two facts' answers line up.
+        names match ``AptPackagePolicy`` so the two facts' answers line up.
     """
 
     name: str
@@ -1614,7 +1674,7 @@ class AptPackageUpgrade(TypedDict):
 
 
 class AptUpgradable:
-    """Packages with a pending upgrade, as a sorted list of [`AptPackageUpgrade`][reemote.modules.apt.apt.AptPackageUpgrade] dicts.
+    """Packages with a pending upgrade, as a sorted list of ``AptPackageUpgrade`` dicts.
 
     Lists every package ``apt upgrade`` would move, with both ends of each
     version jump. Unlike [`AptPackages`][reemote.modules.apt.apt.AptPackages] (installed only) or [`AptPolicy`][reemote.modules.apt.apt.AptPolicy]
@@ -1629,7 +1689,12 @@ class AptUpgradable:
 
     **Returns:**
 
-    `list[`[AptPackageUpgrade][reemote.modules.apt.apt.AptPackageUpgrade]`]`
+    ``list[AptPackageUpgrade]``
+
+    ::: reemote.modules.apt.apt.AptPackageUpgrade
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``apt`` is not found on the host (exit status 127).
@@ -1726,12 +1791,18 @@ class DebPackageInfo(TypedDict):
 class DebPackage:
     """The name and version of a ``.deb`` file or an installed package, or ``None``.
 
-    Pass a target-host ``.deb`` path or package name to ``process``
-    (``ctx.facts.get(DebPackage, "/tmp/pkg.deb")``). If ``package`` is an
-    existing file ending in ``.deb``, its archive metadata is read; otherwise
-    the installed package database is queried. Returns ``None`` when neither
-    answers (or when ``dpkg`` is missing, which ``|| true`` masks).
-    [`apt.deb`][reemote.modules.apt.apt.deb] reads this for file metadata and compares against [`AptPackages`][reemote.modules.apt.apt.AptPackages].
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | A target-host path to a `.deb` file or the name of an installed package. | <em>required</em> |
+
+    If ``package`` is an existing file ending in ``.deb``, its archive metadata
+    is read; otherwise the installed package database is queried. Returns
+    ``None`` when neither answers (or when ``dpkg`` is missing, which
+    ``|| true`` masks). [`apt.deb`][reemote.modules.apt.apt.deb] reads this for
+    file metadata and compares against
+    [`AptPackages`][reemote.modules.apt.apt.AptPackages].
 
     **Commands:**
 
@@ -1741,7 +1812,12 @@ class DebPackage:
 
     **Returns:**
 
-    [`DebPackageInfo`][reemote.modules.apt.apt.DebPackageInfo] or ``None``.
+    ``DebPackageInfo`` or ``None``.
+
+    ::: reemote.modules.apt.apt.DebPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1789,7 +1865,7 @@ class DebPackage:
     def parse(cls, output: Iterable[str]) -> DebPackageInfo | None:
         """Parse ``dpkg``'s ``Package:``/``Version:`` control fields.
 
-        Returns a [`DebPackageInfo`][reemote.modules.apt.apt.DebPackageInfo] from the matching lines (each line
+        Returns a ``DebPackageInfo`` from the matching lines (each line
         stripped first, so ``dpkg -I``'s tab-indented fields parse), or
         None when either field is missing -- an unknown name or an absent
         ``.deb`` file. Pure and testable.
@@ -1853,15 +1929,16 @@ class AptSimulationDict(TypedDict):
 class SimulateOperationWillChange:
     """Proposed change counts of a simulated ``apt-get`` operation, or ``None``.
 
-    Pass an ``apt-get`` subcommand phrase such as ``"dist-upgrade"`` to
-    ``process`` (``ctx.facts.get(SimulateOperationWillChange, "dist-upgrade")``).
-    Runs the phrase with ``--dry-run``; nothing is changed and no root is
-    required. Returns ``None`` when no summary line appears (including when
-    the dry-run fails with a non-127 exit status, whose non-zero exit
-    ``run_shell`` tolerates by default).
+    **Parameters:**
 
-    ``command`` is interpolated **verbatim** as a shell phrase (subcommand
-    plus any flags), not as a single shell-quoted argument.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `command` | `str` | The `apt-get` subcommand phrase to simulate, such as `dist-upgrade` (subcommand plus any flags), interpolated **verbatim** as a shell phrase rather than as a single shell-quoted argument. | <em>required</em> |
+
+    Runs the phrase with ``--dry-run``; nothing is changed and no root is
+    required. Returns ``None`` when no summary line appears (including when the
+    dry-run fails with a non-127 exit status, whose non-zero exit ``run_shell``
+    tolerates by default).
 
     **Commands:**
 
@@ -1871,7 +1948,12 @@ class SimulateOperationWillChange:
 
     **Returns:**
 
-    [`AptSimulationDict`][reemote.modules.apt.apt.AptSimulationDict] or ``None``.
+    ``AptSimulationDict`` or ``None``.
+
+    ::: reemote.modules.apt.apt.AptSimulationDict
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
@@ -2435,7 +2517,7 @@ async def auto_remove(
 
     Note: Implementation details
         [`AptAutoremovable`][reemote.modules.apt.apt.AptAutoremovable] simulates ``apt-get --just-print autoremove`` and
-        returns sorted [`AptPackageInfo`][reemote.modules.apt.apt.AptPackageInfo] entries; a non-empty list yields
+        returns sorted ``AptPackageInfo`` entries; a non-empty list yields
         ``AptAutoRemoveCommand(wait_for_lock=wait_for_lock)`` with the sorted
         package names joined into ``ctx.reason`` (deterministic across phases),
         and an empty list sets ``ctx.reason = "no autoremovable packages"``.
@@ -4123,7 +4205,7 @@ def _remove_repo_line(content: str | None, line: str) -> str:
 
 
 def _same_repository(a: AptSource, b: AptSource) -> bool:
-    """Whether two [`AptSource`][reemote.modules.apt.apt.AptSource] entries name the same repository.
+    """Whether two ``AptSource`` entries name the same repository.
 
     Compares the five semantic keys (``type``, ``url``, ``distribution``,
     ``components``, ``options``) and ignores ``filename`` (which file the
@@ -4696,7 +4778,7 @@ async def sources_file(
 
     Note: Implementation details
         Normalizes multi-value arguments through ``_as_list`` and expands
-        ``type`` x ``uri`` x ``suite`` into [`AptSource`][reemote.modules.apt.apt.AptSource] dicts compared with
+        ``type`` x ``uri`` x ``suite`` into ``AptSource`` dicts compared with
         ``_same_repository`` over [`AptSources`][reemote.modules.apt.apt.AptSources] (so ``filename`` differences
         and extra ``.sources`` stanzas do not count as drift). ``present=True``
         validates ``uris_list`` and ``suites_list`` before fetching a URL key

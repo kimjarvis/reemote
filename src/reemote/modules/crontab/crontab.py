@@ -373,7 +373,13 @@ def _edit_crontab(
 class Crontab:
     """The raw text of the invoking user's crontab (``""`` when they have none).
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -558,7 +564,13 @@ EMPTY_ENTRY: CrontabEntry = {
 class CrontabEntries:
     """The invoking user's crontab, parsed into one entry per line.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -569,7 +581,12 @@ class CrontabEntries:
 
     **Returns:**
 
-    `list[`[`CrontabEntry`][reemote.modules.crontab.crontab.CrontabEntry]`]`
+    ``list[CrontabEntry]``
+
+    ::: reemote.modules.crontab.crontab.CrontabEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -728,9 +745,14 @@ EMPTY_CRON_FILE_ENTRY: CronFileEntry = {
 class CronFile:
     """The raw text of one system cron file, or None when it is absent.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(CronFile, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the system cron file to read. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -809,9 +831,14 @@ class CronFile:
 class CronFileEntries:
     """One system cron file parsed into structured entries with user fields.
 
-    Pass ``path`` to ``process`` (``ctx.facts.get(CronFileEntries, <path>)``).
+    **Parameters:**
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the system cron file to parse. | <em>required</em> |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -822,7 +849,12 @@ class CronFileEntries:
 
     **Returns:**
 
-    `list[`[`CronFileEntry`][reemote.modules.crontab.crontab.CronFileEntry]`]`
+    ``list[CronFileEntry]``
+
+    ::: reemote.modules.crontab.crontab.CronFileEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit
@@ -902,7 +934,13 @@ class CronFileEntries:
 class CronFiles:
     """Every non-hidden regular file directly under ``/etc/cron.d``, parsed by path.
 
-    Set ``sudo=True``, ``su=True`` or ``doas=True`` on ``process`` to read with elevated privileges.
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `sudo` | `bool` | Run the read command with `sudo` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `su` | `bool` | Run the read command with `su` elevation, using the host inventory's `privilege` settings for the run-as user and any password. | `False` |
+    | `doas` | `bool` | Run the read command with passwordless `doas` elevation, using the host inventory's `privilege` settings for the run-as user. | `False` |
 
     **Commands:**
 
@@ -914,6 +952,11 @@ class CronFiles:
     **Returns:**
 
     ``dict[str, list[CronFileEntry]]``
+
+    ::: reemote.modules.crontab.crontab.CronFileEntry
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a required command is not found on the host (exit

@@ -12,8 +12,6 @@ compose a package manager (or tooling such as a version manager) for the runtime
       members:
         - PnpmModulesUpToDate
         - PnpmOutdated
-        - PnpmOutdatedInfo
-        - PnpmPackageInfo
         - PnpmPackages
         - PnpmVersion
         - install

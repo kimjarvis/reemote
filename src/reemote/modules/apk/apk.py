@@ -244,7 +244,12 @@ class ApkAutoremovablePackages:
 
     **Returns:**
 
-    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
+    ``list[ApkPackageVersion]``
+
+    ::: reemote.modules.apk.apk.ApkPackageVersion
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a command run on the host is not found (exit status 127).
@@ -306,7 +311,7 @@ class ApkAutoremovablePackages:
         """Parse ``apk add --purge --simulate`` rows into sorted, unique entries.
 
         Only lines matching ``PURGE_REGEX`` contribute one
-        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] dict naming their package and its
+        ``ApkPackageVersion`` dict naming their package and its
         version-and-release; every other line -- the summary count, the
         ``OK:`` footer, progress output, blank lines -- is skipped. A name
         repeated across rows collapses into the one entry seen last (apk's
@@ -344,7 +349,12 @@ class ApkExplicitPackages:
 
     **Returns:**
 
-    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
+    ``list[ApkPackageVersion]``
+
+    ::: reemote.modules.apk.apk.ApkPackageVersion
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -372,7 +382,7 @@ class ApkExplicitPackages:
         naming packages that must not be installed), blank lines, and lines
         with an empty name after splitting are skipped.
 
-        Entries share the [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] shape with
+        Entries share the ``ApkPackageVersion`` shape with
         [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] so callers can compare their ``name`` sets
         to separate explicitly requested packages from pulled-in
         dependencies. Which installed names the solver would actually drop
@@ -407,7 +417,7 @@ class ApkExplicitPackages:
         Comments (``#``) and blank lines are skipped; so is a conflict
         constraint (a line starting with ``!``), which names a package that
         must not be installed. Each remaining line contributes an
-        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] whose ``name`` is the bare package name (the
+        ``ApkPackageVersion`` whose ``name`` is the bare package name (the
         text up to the first tag or version-boundary character, stripped)
         and whose ``version`` is the line's version constraint verbatim,
         operator included -- ``""`` when the line carries none; the ``@tag``
@@ -450,7 +460,12 @@ class ApkHeldPackages:
 
     **Returns:**
 
-    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
+    ``list[ApkPackageVersion]``
+
+    ::: reemote.modules.apk.apk.ApkPackageVersion
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -459,7 +474,7 @@ class ApkHeldPackages:
         apk has no hold verb; it keeps packages out of upgrades by pinning a
         version constraint in ``/etc/apk/world``. A held package is therefore
         a world line with a non-empty constraint, reported as an
-        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] whose ``version`` is the constraint verbatim,
+        ``ApkPackageVersion`` whose ``version`` is the constraint verbatim,
         operator included:
 
         ```python
@@ -543,6 +558,14 @@ class ApkHeldPackages:
 
 
 class _ApkProvide(TypedDict):
+    """One provided virtual capability row from ``_ApkProvides`` (private).
+
+    Attributes:
+        capability (str): Virtual capability name declared by the package.
+        name (str): Name of the installed package providing the capability.
+        version (str): ``=``-pinned provide version, or ``""`` when unversioned.
+    """
+
     capability: str
     name: str
     version: str
@@ -557,8 +580,16 @@ class _ApkProvides:
     printf '#reemote-apk-provides\n'; awk -v RS='' -v FS='\n' ... /lib/apk/db/installed
     ```
 
-    Returns ``_ApkProvide`` rows (``capability``, provider ``name`` and the
-    ``=``-pinned provide ``version`` or ``""`` for unversioned provides).
+    **Returns:**
+
+    ``list[_ApkProvide]``: Rows of ``capability``, provider ``name`` and the
+    ``=``-pinned provide ``version`` or ``""`` for unversioned provides.
+
+    ::: reemote.modules.apk.apk._ApkProvide
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
+
     Internal companion to [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] for [`apk.packages`][reemote.modules.apk.apk.packages]:
     ``apk list --installed`` lists real package names only, while APK's ``p:``
     installed-DB lines declare virtual provides (such as Alpine 3.25's
@@ -643,7 +674,12 @@ class ApkInstalledPackages:
 
     **Returns:**
 
-    `list[`[ApkPackageVersion][reemote.modules.apk.apk.ApkPackageVersion]`]`
+    ``list[ApkPackageVersion]``
+
+    ::: reemote.modules.apk.apk.ApkPackageVersion
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a command run on the host is not found (exit status 127).
@@ -702,7 +738,7 @@ class ApkInstalledPackages:
         as ``(name, version)`` pairs); non-matching lines -- the ``WARNING:``
         index noise, blank lines, rows without
         the ``{origin} (license)`` tail -- are skipped. One
-        [`ApkPackageVersion`][reemote.modules.apk.apk.ApkPackageVersion] per installed name-and-version pair is
+        ``ApkPackageVersion`` per installed name-and-version pair is
         returned, sorted by name, then version. Pure and testable.
         """
         pairs: set[tuple[str, str]] = set()
@@ -777,10 +813,15 @@ class ApkPackageInfo(TypedDict):
 class ApkPackage:
     """Detailed metadata for one apk package.
 
-    Pass the package name to ``process`` (for example
-    ``ctx.facts.get(ApkPackage, "curl")``). Returns ``None`` when the package
-    is absent or the host does not provide ``apk``, and reports package
-    metadata only (``apk info -a`` prints no originating repository field).
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `package` | `str` | Name of the package to inspect. | <em>required</em> |
+
+    Returns ``None`` when the package is absent or the host does not provide
+    ``apk``, and reports package metadata only (``apk info -a`` prints no
+    originating repository field).
 
     **Commands:**
 
@@ -790,7 +831,12 @@ class ApkPackage:
 
     **Returns:**
 
-    [`ApkPackageInfo`][reemote.modules.apk.apk.ApkPackageInfo] | None
+    ``ApkPackageInfo`` | None
+
+    ::: reemote.modules.apk.apk.ApkPackageInfo
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -876,7 +922,7 @@ class ApkPackage:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> ApkPackageInfo | None:
-        """Parse ``apk info -a`` field sections into an [`ApkPackageInfo`][reemote.modules.apk.apk.ApkPackageInfo].
+        """Parse ``apk info -a`` field sections into an ``ApkPackageInfo``.
 
         Any line matching ``HEADER_REGEX`` closes the field being collected and
         supplies the ``name``/``version`` from its header token (every header of
@@ -971,7 +1017,7 @@ class ApkRepository(TypedDict):
 
 
 class ApkRepositories:
-    """The configured apk repositories, as a list of [`ApkRepository`][reemote.modules.apk.apk.ApkRepository] dicts.
+    """The configured apk repositories, as a list of ``ApkRepository`` dicts.
 
     **Commands:**
 
@@ -981,7 +1027,12 @@ class ApkRepositories:
 
     **Returns:**
 
-    `list[`[ApkRepository][reemote.modules.apk.apk.ApkRepository]`]`
+    ``list[ApkRepository]``
+
+    ::: reemote.modules.apk.apk.ApkRepository
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         HostConnectionError: When the SSH connection to the host fails.
@@ -1022,7 +1073,7 @@ class ApkRepositories:
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[ApkRepository]:
-        """Parse ``/etc/apk/repositories`` lines into [`ApkRepository`][reemote.modules.apk.apk.ApkRepository] entries.
+        """Parse ``/etc/apk/repositories`` lines into ``ApkRepository`` entries.
 
         ``#`` comments and blank lines are skipped; a bare URL line gets
         ``tag`` ``""`` and a ``@tag URL`` line gets the tag without its
@@ -1062,6 +1113,12 @@ class ApkRepositories:
 class ApkRepositoriesFile:
     """The current content of the apk repositories file, or None when it is absent.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the repositories file to read; [`apk.repository`][reemote.modules.apk.apk.repository] passes `ApkRepositories.PATH` (`/etc/apk/repositories`). | <em>required</em> |
+
     **Commands:**
 
     ```bash
@@ -1071,9 +1128,6 @@ class ApkRepositoriesFile:
     **Returns:**
 
     ``str | None``
-
-    Pass the file path as ``path`` to ``process`` ([`apk.repository`][reemote.modules.apk.apk.repository] passes
-    ``ApkRepositories.PATH``).
 
     Raises:
         CommandNotFoundError: When a command run on the host is not found (exit status 127).
@@ -1139,14 +1193,20 @@ class ApkRepositoriesFile:
 class ApkUpgradable:
     """Packages a whole-system apk upgrade would change.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `available` | `bool` | Permit apk to replace, downgrade or remove packages whose installed versions are no longer available (`--available`), mirroring [`apk.upgrade`][reemote.modules.apk.apk.upgrade]. | `False` |
+    | `no_cache` | `bool` | Bypass the local package cache (`--no-cache`), mirroring [`apk.upgrade`][reemote.modules.apk.apk.upgrade]. | `False` |
+    | `no_scripts` | `bool` | Skip post-install triggers and scriptlets (`--no-scripts`), mirroring [`apk.upgrade`][reemote.modules.apk.apk.upgrade]. | `False` |
+
     The read-only ``apk upgrade [flags] --simulate`` plan is parsed into a list
-    of [`ApkPackageUpgrade`][reemote.modules.apk.apk.ApkPackageUpgrade] entries. An empty list means the system is
-    converged; ``None`` means the simulation output had no ``OK:`` footer or
-    contained an unrecognized counter-prefixed action and could not be trusted
-    as a complete plan. The fact never mutates the host and needs no root. The
-    optional ``available``, ``no_cache`` and ``no_scripts`` flags mirror
-    [`apk.upgrade`][reemote.modules.apk.apk.upgrade]: they permit replacements, downgrades and removals, bypass
-    the local package cache, and skip post-install triggers respectively.
+    of ``ApkPackageUpgrade``
+    entries. An empty list means the system is converged; ``None`` means the
+    simulation output had no ``OK:`` footer or contained an unrecognized
+    counter-prefixed action and could not be trusted as a complete plan. The
+    fact never mutates the host and needs no root.
 
     **Commands:**
 
@@ -1156,7 +1216,12 @@ class ApkUpgradable:
 
     **Returns:**
 
-    `list[`[ApkPackageUpgrade][reemote.modules.apk.apk.ApkPackageUpgrade]`] | None
+    ``list[ApkPackageUpgrade]`` | None
+
+    ::: reemote.modules.apk.apk.ApkPackageUpgrade
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
 
     Raises:
         CommandNotFoundError: When a command run on the host is not found (exit status 127).
