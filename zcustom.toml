@@ -24,6 +24,9 @@ docs_dir = "zcustom_docs"
 site_dir = "site_zcustom"
 dev_addr = "localhost:8000"
 watch = [
+  "src/reemote/actions.py",
+  "src/reemote/drivers.py",
+  "src/reemote/handlers.py",
   "src/reemote/modules/apk/apk.py",
   "src/reemote/modules/apt/apt.py",
   "src/reemote/modules/buildx/buildx.py",
@@ -85,6 +88,8 @@ nav = [
   { "Overview" = "index.md" },
   { "Core" = [
       { "Actions" = "actions.md" },
+      { "Drivers" = "drivers.md" },
+      { "Handlers" = "handlers.md" },
   ]},
   { "Modules" = [
     { "apk" = [

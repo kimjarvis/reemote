@@ -314,22 +314,26 @@ JSON, see the [plan](plan.md) page and
       show_root_heading: false
       show_root_toc_entry: false
       members:
-        - run
-        - run_prepare
-        - run_apply
-        - run_waves
-        - materialize
-        - gather_fact
+        - ApplyReport
+        - DeterminismError
+        - LogEntry
+        - PlannedOperation
+        - StageRecord
+        - WaveReport
         - command_shell
-        - send_command
-        - format_plan
         - format_log
+        - format_plan
         - format_results
         - format_table
         - format_waves
-        - ApplyReport
-        - WaveReport
-        - StageRecord
-        - PlannedOperation
-        - LogEntry
-        - DeterminismError
+        - gather_fact
+        - materialize
+        - run
+        - run_apply
+        - run_prepare
+        - run_waves
+        - send_command
+      # The classes document their fields in the docstring Attributes table;
+      # methods and attribute members are not rendered as separate sections.
+      filters:
+        - "!^"

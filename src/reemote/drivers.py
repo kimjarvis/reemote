@@ -1,32 +1,29 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Drivers (design doc section 8).
-
-The prepare phase collects the request sequence per host and materializes
-each operation to compute ``(changed, reason)`` for plan/``--dry`` output.
-
-The apply phase advances one generator per host in lockstep, recreating
-each host's ``FactCache`` at every step so generator-body fact reads see
-the effects of prior operations. Operations and facts never inspect a
-phase flag; only the driver changes behavior between phases.
-
-Within each phase the per-host work is independent (each host owns its own
-connection, generator and ``FactCache``), so it is issued concurrently across
-hosts with ``asyncio.gather``: ``run_prepare`` gathers each host's whole
-prepare, and ``run_apply`` gathers step 2 (materialize + send) for all active
-hosts. The gather join is the barrier that preserves cross-host lockstep
-ordering, and ``asyncio.gather`` returns results in input order so plans and
-the run log stay deterministic. Commands within a single host still run
-sequentially, since some command sequences are order-dependent.
-
-Command execution is asynchronous: ``send_command`` (and therefore
-``run_apply`` and ``run``) are coroutines, preparing the apply path for a
-real asyncssh-based transport. Fact gathering is asynchronous for the same
-reason: a fact's ``process`` will run over asyncssh, so ``FactCache.get``,
-the operations that await it, and ``materialize`` are coroutines too. The
-whole prepare/apply path is therefore awaited end to end.
-"""
+# Drivers: prepare/apply execution, the wave loop and report formatters.
+#
+# The prepare phase collects each host's request sequence and materializes
+# every operation to compute (changed, reason) for plan/--dry output. The
+# apply phase advances one generator per host in lockstep, recreating each
+# host's FactCache at every step so generator-body fact reads see the effects
+# of prior operations. Operations and facts never inspect a phase flag; only
+# the driver changes behavior between phases.
+#
+# Within each phase the per-host work is independent (each host owns its own
+# connection, generator and FactCache), so it is issued concurrently across
+# hosts with asyncio.gather: run_prepare gathers each host's whole prepare,
+# and run_apply gathers step 2 (materialize + send) for all active hosts. The
+# gather join is the barrier that preserves cross-host lockstep ordering, and
+# asyncio.gather returns results in input order so plans and the run log stay
+# deterministic. Commands within a single host still run sequentially, since
+# some command sequences are order-dependent.
+#
+# Command execution is asynchronous: send_command (and therefore run_apply
+# and run) are coroutines. Fact gathering is asynchronous for the same
+# reason: a fact's process will run over asyncssh, so FactCache.get, the
+# operations that await it, and materialize are coroutines too. The whole
+# prepare/apply path is therefore awaited end to end.
 
 import asyncio
 import inspect
@@ -124,13 +121,19 @@ class DeterminismError(RuntimeError):
     """Raised when the apply-phase request sequence diverges from the plan.
 
     If a generator body branches on a mutable fact, the prepare and apply
-    phases may produce different request sequences, breaking lockstep
-    pairing (design doc section 11.1). The driver treats this as a hard
-    error. The same applies to request *values*: a ``when`` predicate (or
-    any other argument) constructed fresh on each phase invocation -- e.g.
-    an inline ``lambda`` in a deploy body -- compares unequal across phases
-    even when semantically identical, so guards must be stable function
-    objects defined at module or composition level.
+    phases may produce different request sequences, breaking lockstep pairing.
+    The driver treats this as a hard error and stops before sending that step's
+    commands. The same applies to request *values*: a ``when`` predicate (or
+    any other argument) constructed fresh on each phase invocation -- e.g. an
+    inline ``lambda`` in a deploy body -- compares unequal across phases even
+    when semantically identical, so guards must be stable function objects
+    defined at module or composition level.
+
+    Note: Implementation details
+        [`run_apply`][reemote.drivers.run_apply] compares each request pulled
+        from a host's apply-phase generator with the corresponding plan entry
+        by value before executing the step; a longer sequence or any unequal
+        request raises this error naming the host.
     """
 
 
@@ -138,10 +141,30 @@ class DeterminismError(RuntimeError):
 class PlannedOperation:
     """One materialized request in a host's plan.
 
-    A ``skipped`` entry was not materialized at all: the request's ``when``
-    guard failed on this host, so no facts were read and no commands were
-    generated. ``changed`` is ``False`` and ``reason`` names the failing
-    predicate.
+    Built by the prepare phase for each request in a host's generator; a
+    skipped entry records a ``when`` guard failure without materializing the
+    request.
+
+    Attributes:
+        request (OperationRequest): The request being planned, carrying the
+            operation callable, arguments, scope and privilege flags.
+        changed (bool): Whether the operation reported a change for this host;
+            always ``False`` for a skipped entry.
+        reason (str): The operation's reason for its outcome; for a skipped
+            entry, the failing ``when`` guard's name.
+        commands (tuple[Command, ...]): The command descriptors the operation
+            materialized, in yield order; empty for a skipped entry or an
+            operation that produced none.
+        skipped (bool): ``True`` when the request's ``when`` guard failed on
+            this host, so the request was not materialized. Defaults to
+            ``False``.
+
+    Note: Implementation details
+        A frozen dataclass, so plans are value-equal across the prepare and
+        apply phases and can be compared for determinism. A skipped entry is
+        never materialized at all: no facts are read, no commands are
+        generated, ``changed`` is ``False`` and ``reason`` names the failing
+        predicate rather than the request.
     """
 
     request: OperationRequest
@@ -153,13 +176,56 @@ class PlannedOperation:
 
 @dataclass(frozen=True)
 class LogEntry:
-    """One executed (or skipped) operation in the apply-phase run log.
+    """One executed or skipped operation in the apply-phase run log.
 
-    ``skipped`` marks an entry whose ``when`` guard failed on this host: it
-    was neither materialized nor sent, ``changed`` is ``False`` and the
-    privilege fields stay at their inert defaults (nothing ran, so nothing
-    was elevated). This is a third outcome alongside ``changed`` and
-    "no change": ineligible regardless of state, versus nothing to do.
+    ``skipped`` marks an entry whose ``when`` guard failed on this host: it was
+    neither materialized nor sent, ``changed`` is ``False`` and the privilege
+    fields stay at their inert defaults (nothing ran, so nothing was elevated).
+    This is a third outcome alongside ``changed`` and "no change": ineligible
+    regardless of state, versus nothing to do.
+
+    Attributes:
+        host (str): Name of the host the operation ran on.
+        name (str): The request's plan/log name -- its explicit ``name`` or
+            the operation function's ``__name__``.
+        changed (bool): Whether the operation changed the host.
+        reason (str): The operation's reason for its outcome; for a skipped
+            entry, the failing ``when`` guard's name.
+        commands (tuple[Command, ...]): The command descriptors actually sent,
+            in order; empty when nothing ran (unchanged or skipped).
+        sudo (bool): Whether the operation's commands were sent with ``sudo``
+            elevation. Defaults to ``False``.
+        sudo_user (str | None): The run-as user from the host's inventory
+            ``privilege`` data when ``sudo`` is set, else ``None``. Defaults
+            to ``None``.
+        su (bool): Whether the operation's commands were run via ``su``.
+            Defaults to ``False``.
+        su_user (str | None): The ``su`` target user from the host's
+            inventory ``privilege`` data when ``su`` is set, else ``None``.
+            Defaults to ``None``.
+        doas (bool): Whether the operation's commands were run via ``doas``.
+            Defaults to ``False``.
+        doas_user (str | None): The ``doas`` target user from the host's
+            inventory ``privilege`` data when ``doas`` is set, else ``None``.
+            Defaults to ``None``.
+        env (tuple[tuple[str, str], ...]): Environment overrides from the
+            request in its normalized sorted-pair form; ``format_log``
+            renders them as the same ``env K=V ...`` prefix the transport
+            ran. Empty when the request set none. Defaults to ``()``.
+        skipped (bool): ``True`` when the request's ``when`` guard failed on
+            this host, so nothing was materialized or sent. Defaults to
+            ``False``.
+        scope (tuple[str, ...]): The report path stamped by driver scoping for
+            wave and checkpoint grouping; empty on the barrier-free ``run()``
+            path. Defaults to ``()``.
+
+    Note: Implementation details
+        A frozen dataclass. ``scope`` never reaches a host: it is read only by
+        ``format_waves``, ``format_results`` and checkpoint slicing to group
+        entries under their role, and stays empty on the barrier-free
+        ``run()`` path which never scopes an entry. The privilege fields and
+        ``env`` are snapshots of the request and host data used for the step,
+        so the log line renders the exact prefix the transport received.
     """
 
     host: str
@@ -187,6 +253,25 @@ class LogEntry:
 
 @dataclass
 class ApplyReport:
+    """The run log of an apply pass: one entry per executed or skipped operation.
+
+    Returned by [`run`][reemote.drivers.run] and
+    [`run_apply`][reemote.drivers.run_apply], and folded from a
+    [`WaveReport`][reemote.drivers.WaveReport] through ``merged()`` or a
+    checkpoint slice through ``apply_report()``. ``changed`` is ``True`` when
+    at least one entry in ``log`` changed its host.
+
+    Attributes:
+        log (list[LogEntry]): The operations the driver stepped, in report
+            order (host order within each lockstep step); entries include
+            unchanged and guard-skipped operations as well as changed ones.
+
+    Note: Implementation details
+        A plain mutable dataclass whose ``changed`` property derives
+        ``any(entry.changed for entry in self.log)`` without caching; the list
+        is populated by the driver in gather input order.
+    """
+
     log: list[LogEntry] = field(default_factory=list)
 
     @property
@@ -235,23 +320,46 @@ class StageRecord:
     kinds carry the ``wave`` number and the ``scope`` path so ``format_waves``
     can group them and ``apply_report`` can slice a checkpoint's wave.
 
-    ``host`` is the host the record belongs to. It is redundant for a step that
-    applied (its ``LogEntry`` already names the host) but is the only host name
-    available for a dry plan line, where ``log`` is ``None`` -- so it is kept on
-    every record for a uniform render.
+    Attributes:
+        wave (int): Zero-based wave number; incremented at each barrier
+            rendezvous.
+        scope (tuple[str, ...]): Scope path of the request or barrier, used to
+            group records under their role; empty at the root.
+        host (str): The host the record belongs to. Kept on every record for a
+            uniform render: a dry plan line has no ``LogEntry`` to name it.
+            Defaults to ``""``.
+        planned (PlannedOperation | None): The materialized plan for a step
+            record; ``None`` for a barrier record. Defaults to ``None``.
+        log (LogEntry | None): The applied log entry for a step record;
+            ``None`` in dry mode and for a barrier record. Defaults to
+            ``None``.
+        barrier (Barrier | None): The barrier for a barrier record; ``None``
+            for a step record. Defaults to ``None``.
+        outcome (Any): The barrier's result for a resolved barrier record;
+            ``None`` for a step record or an unresolved barrier. Defaults to
+            ``None``.
+        unknown (bool): ``True`` when dry mode parked on the barrier but never
+            ran it -- a conservative one-wave preview stops at the first
+            barrier, and a full preview marks an unresolvable action or control
+            barrier unknown per host. Defaults to ``False``.
+        assumed (bool): ``True`` when the barrier's outcome was derived or
+            synthesized rather than observed (an action/control stand-in or a
+            derived checkpoint) in a full dry preview. Defaults to ``False``.
+        estimated (bool): ``True`` on a step or barrier record reached
+            downstream of an earlier assumed barrier on the same host.
+            Defaults to ``False``.
+        truncated (str): On a terminal record carrying no ``planned``/``log``/
+            ``barrier``, the flattened ``TypeName: message`` reason a host's
+            full preview stopped after an assumption; empty otherwise.
+            Defaults to ``""``.
 
-    ``unknown`` marks a barrier dry mode parked on but never ran; it is a flag
-    rather than a sentinel ``outcome`` because a fact or control callable may
-    legitimately return ``None`` (design doc section 6.3).
-
-    The pass-through preview (design doc section 6) adds three markers, all
-    inert outside a ``preview_barriers`` dry run: ``assumed`` is set on a
-    barrier record whose outcome was derived or synthesized rather than
-    observed (an action/control stand-in, or a derived checkpoint); ``estimated``
-    is set on a step or barrier record reached downstream of an earlier assumed
-    barrier on the same host; ``truncated`` names, on a terminal record carrying
-    no ``planned``/``log``/``barrier``, why that host's preview stopped after an
-    assumption.
+    Note: Implementation details
+        A frozen dataclass. ``unknown`` is a flag rather than a sentinel
+        ``outcome`` because a fact or control callable may legitimately return
+        ``None``. The ``assumed``/``estimated``/``truncated`` markers are inert
+        outside a ``preview_barriers`` dry run; ``estimated`` comes from the
+        host's assumed state captured at the start of the rendezvous, so the
+        first assumed barrier on a host is ``assumed`` but not ``estimated``.
     """
 
     wave: int
@@ -271,15 +379,36 @@ class StageRecord:
 class WaveReport:
     """Per-wave plan/log records plus the merged ``ApplyReport`` of every wave.
 
-    ``records`` is the flat execution log of the run (steps then barriers,
-    wave by wave); ``wave_ids`` lists the waves that actually recorded
-    something, so an empty role emits nothing (design doc section 5.7).
-    ``dry`` and ``preview_barriers`` record how the report was produced, both
-    set by ``run_waves``: ``preview_barriers`` is true only for a full dry
-    preview (``dry and preview_barriers``), so an apply report is never
-    mislabelled. ``merged()`` folds every applied entry back into a plain
-    ``ApplyReport`` -- the analogue of ``run()``'s report -- so
-    ``changed_hosts`` and any existing consumer work unchanged.
+    ``tree(show_outcomes=True, show_commands=False)`` renders the scope/wave
+    tree via ``format_waves``; ``results()`` renders the apply-phase results
+    summary table via ``format_results`` (or the empty string when nothing
+    applied, such as in a dry preview); ``merged()`` folds every applied entry
+    back into a plain ``ApplyReport`` -- the analogue of ``run()``'s report --
+    so existing consumers work
+    unchanged. ``apply_report(wave, scope)`` slices one wave's applied entries
+    to a scope prefix -- the value a checkpoint sends back -- and synthesizes
+    [`LogEntry`][reemote.drivers.LogEntry] values from dry step plans so a
+    preview checkpoint sees the same changed hosts an apply pass would produce.
+
+    Attributes:
+        records (list[StageRecord]): The flat execution log, steps then
+            barriers, in wave order.
+        wave_ids (list[int]): The waves that recorded at least one stage
+            record; an empty role appends nothing.
+        dry (bool): Whether the report came from a dry preview. Defaults to
+            ``False``.
+        preview_barriers (bool): Whether the dry preview was a full
+            barrier-resolving preview (``dry`` and ``preview_barriers``);
+            ``False`` for an apply report. Defaults to ``False``.
+
+    Note: Implementation details
+        ``close_wave`` appends a wave to ``wave_ids`` only when the wave
+        produced a record; ``mark_unknown`` records every parked barrier of a
+        stopped conservative preview as unknown. Both are driver-internal
+        bookkeeping and hidden from the rendered class. Synthesized dry
+        ``LogEntry`` values live only in the value ``apply_report`` returns;
+        they are never appended to ``records``, so ``merged()`` and
+        ``results()`` stay free of applied entries for a dry report.
     """
 
     records: list[StageRecord] = field(default_factory=list)
@@ -288,7 +417,11 @@ class WaveReport:
     preview_barriers: bool = False
 
     def close_wave(self, wave: int) -> None:
-        """Record ``wave`` as closed, but only if it produced any record."""
+        """Record ``wave`` as closed, but only if it produced any record.
+
+        An empty role records nothing, so its wave is omitted from
+        ``wave_ids``.
+        """
         if any(record.wave == wave for record in self.records):
             self.wave_ids.append(wave)
 
@@ -363,13 +496,13 @@ class WaveReport:
     def tree(
         self, *, show_outcomes: bool = True, show_commands: bool = False
     ) -> str:
-        """The scope/wave tree; a method alias for ``format_waves`` (section 7.2).
+        """The scope/wave tree; a method alias for ``format_waves``.
 
-        ``show_outcomes`` is forwarded to :func:`format_waves`; passing
-        ``False`` keeps barrier lines to their labels (an unresolved dry-preview
-        barrier still shows ``unknown until run``). ``show_commands=True``
-        includes the indented ``$ command`` lines under applied steps; the
-        default omits them.
+        ``show_outcomes`` is forwarded to ``format_waves``; passing ``False``
+        keeps barrier lines to their labels (an unresolved dry-preview barrier
+        still shows ``unknown until run``). ``show_commands=True`` includes the
+        indented ``$ command`` lines under applied steps; the default omits
+        them.
         """
         return format_waves(
             self, show_outcomes=show_outcomes, show_commands=show_commands
@@ -380,9 +513,8 @@ class WaveReport:
 
         A dry preview applies nothing: every step record carries a
         ``PlannedOperation`` and no ``LogEntry``, so ``merged()`` is empty and
-        the empty string is returned (design doc section 6, F1). Only an applied
-        report produces a table. The table itself is rendered by
-        :func:`format_results` from :meth:`merged`.
+        the empty string is returned. Only an applied report produces a table.
+        The table itself is rendered by ``format_results`` from ``merged()``.
         """
         return format_results(self.merged())
 
@@ -392,20 +524,20 @@ async def materialize(
 ):
     """Fully materialize an operation's async command generator.
 
-    Returns ``(ctx, commands)``. Materializing computes ``ctx.changed``
-    (design doc section 6.3, cost of approach C); it is a coroutine because
-    the operation awaits facts, which gather their values asynchronously.
+    Returns ``(ctx, commands)``. Materializing computes ``ctx.changed``; it is
+    a coroutine because the operation awaits facts, which gather their values
+    asynchronously.
 
     ``planning`` is threaded onto the ``OpContext`` for the phases that read
-    state and never send a command -- a dry prepare, a ``dry=True`` wave step
-    (issue #73). It is ``False`` by default, so an operation's missing-input
-    check stays strict everywhere a materialization is followed by
-    ``send_command``: only a preview may trade a ``ValueError`` for a plan line
-    naming the input it could not see.
+    state and never send a command -- a dry prepare, a ``dry=True`` wave step.
+    It is ``False`` by default, so an operation's missing-input check stays
+    strict everywhere a materialization is followed by ``send_command``: only
+    a preview may trade a ``ValueError`` for a plan line naming the input it
+    could not see.
 
-    The request's resolved escalation decisions ride along (issue #86), because
-    the identity a *read* must run as is a property of the request and not of
-    the operation: ``crontab.crontab`` edits the invoking user's table, so an
+    The request's resolved escalation decisions ride along, because the
+    identity a *read* must run as is a property of the request and not of the
+    operation: ``crontab.crontab`` edits the invoking user's table, so an
     elevated request has to read the same table its ``crontab <spool>`` install
     writes. ``Privilege.elevates()`` is the very projection ``send_command``,
     ``command_shell`` and ``LogEntry`` are handed, so an operation's read and
@@ -511,8 +643,8 @@ def command_shell(
 
     The escalations combine in the fixed order ``doas`` then ``sudo`` then
     ``su``: ``doas`` is the outermost prefix and ``su`` the innermost, so a
-    request flagged all three renders as ``doas -n [-u <doas_user>] sudo
-    [-u <sudo_user>] su <su_user> -c '<shell>'``.
+    request flagged all three renders as ``doas -n [-u <doas_user>]``,
+    ``sudo [-u <sudo_user>]``, then ``su <su_user> -c '<shell>'``.
 
     ``sudo_user``/``su_user``/``doas_user`` are the run-as users taken from the
     host's inventory ``privilege`` section (never from the operation).
@@ -641,8 +773,8 @@ async def send_command(
       seam; when present it applies the command's simulated effect (so
       subsequent fact reads observe the change) and nothing is sent anywhere.
       ``env`` is irrelevant here -- the simulation runs no shell, so there is no
-      environment to set -- but ``sudo``/``su``/``doas`` *are* forwarded
-      (issue #86): a descriptor that acts on the *invoking identity* has to
+      environment to set -- but ``sudo``/``su``/``doas`` *are* forwarded: a
+      descriptor that acts on the *invoking identity* has to
       mutate the state that identity owns, and the simulator is the only place
       that state lives. ``CrontabInstallCommand`` is exactly that descriptor --
       unforwarded flags are what let an elevated crontab write and a
@@ -761,8 +893,8 @@ async def _prepare_host(
 
     ``planning`` marks a prepare that will never be applied -- the prepare of a
     ``dry=True`` ``run()`` -- and reaches every operation through
-    ``materialize`` (issue #73). The prepare of a *full* run stays strict, so a
-    missing input still fails before a single command is sent.
+    ``materialize``. The prepare of a *full* run stays strict, so a missing
+    input still fails before a single command is sent.
 
     A request whose ``when`` guard fails on this host is *not* materialized:
     the plan records a ``skipped`` entry without reading any facts (the
@@ -847,8 +979,8 @@ async def run_prepare(
 
     ``planning`` is forwarded to every ``_prepare_host`` and so to every
     operation, which lets an operation report a plan line for an input the
-    deploy itself has not produced yet instead of raising (issue #73).
-    ``run()`` passes it only for ``dry=True``.
+    deploy itself has not produced yet instead of raising. ``run()`` passes it
+    only for ``dry=True``.
 
     The ``_deploy_phase`` wrapper holds the in-deploy guard for the whole
     phase: a ``gather_action`` call from a deploy generator raises
@@ -1078,8 +1210,8 @@ def format_log(report: ApplyReport, *, show_commands: bool = False) -> str:
     ``command_shell`` rendering the transport was handed, so the privilege
     prefixes and the request's ``env K=V ...`` prefix appear exactly as
     executed. That is deliberate and it is why an ``env`` value is *not*
-    redacted here: like the actions' ``env`` (issue #4) it is ordinary command
-    text, whereas a credential is never command text -- ``sudo``/``su``
+    redacted here: like the actions' ``env`` it is ordinary command text,
+    whereas a credential is never command text -- ``sudo``/``su``
     passwords stay in the askpass plumbing that this rendering deliberately
     does not see. With ``show_commands=False`` (the default) only the per-host
     outcome lines are rendered.
@@ -1112,9 +1244,9 @@ def format_table(
 ) -> str:
     """Render ``rows`` as a plain fixed-width table under ``headers``.
 
-    Every column is padded to its widest cell plus four trailing spaces (the
-    pyinfra table spacing), and the last column's padding is stripped so lines
-    have no trailing whitespace. No colour or ANSI escapes are emitted.
+    Every column is padded to its widest cell plus four trailing spaces, and
+    the last column's padding is stripped so lines have no trailing whitespace.
+    No colour or ANSI escapes are emitted.
     """
     all_rows = [list(headers)] + [list(row) for row in rows]
     widths = [0] * len(headers)
@@ -1261,10 +1393,10 @@ async def run(
     the plan) and the apply phase (which executes commands via the async
     ``send_command``) are awaited.
 
-    ``dry=True`` prepares in planning mode (issue #73): because nothing will
-    be applied, an operation whose input a later request of the same deploy
-    creates reports a plan line rather than raising. A full ``run()`` keeps its
-    strict prepare, so a mistyped input still fails before anything mutates.
+    ``dry=True`` prepares in planning mode: because nothing will be applied,
+    an operation whose input a later request of the same deploy creates
+    reports a plan line rather than raising. A full ``run()`` keeps its strict
+    prepare, so a mistyped input still fails before anything mutates.
     """
     # Fail fast on a malformed inventory before materializing -- and
     # potentially connecting -- any host. The default factory validates each
@@ -1335,8 +1467,8 @@ async def run_waves(
     errors stay fatal, and a step's ``PrivilegeError`` is collected and
     aggregated across hosts (design doc section 6, F4-F6).
 
-    The same reason makes a dry step a *planning* materialization (issue #73):
-    an operation whose input an earlier request of this deploy stages reports
+    The same reason makes a dry step a *planning* materialization: an
+    operation whose input an earlier request of this deploy stages reports
     a plan line instead of raising on the host that does not have it yet, so
     a spool-then-extract deploy previews in one wave. A ``dry=False`` step
     stays strict, and on the wave path the strict read is not a problem for
@@ -1348,7 +1480,7 @@ async def run_waves(
     host state. A coroutine: steps send commands and barriers gather facts,
     run actions and await control-side IO, all asynchronously.
 
-    When a trace callback is installed with :func:`reemote.trace_events`, the
+    When a trace callback is installed with ``reemote.trace_events``, the
     driver also emits stage progress events around every step
     (``StepStartTrace``/``StepTrace``), barrier rendezvous
     (``BarrierStartTrace``/``BarrierTrace``), preview truncation
@@ -1731,7 +1863,7 @@ def _account_stage(
 
     The wave counterpart of ``core._account_request`` (design doc section 5.8):
     it accepts the widened union -- an ``OperationRequest`` or any
-    :data:`~reemote.stages.Barrier` -- and charges ``counter.yielded`` for
+    ``Barrier`` -- and charges ``counter.yielded`` for
     either, so ``counter.unyielded`` keeps meaning what it means today and a
     body that builds a request (or a barrier) with a constructor and then drops
     it is still caught when the generator runs out. ``counter`` is ``None`` for
@@ -1783,7 +1915,7 @@ async def _step(
     omitted, and never queues a handler. In ``dry`` mode the request is planned
     but not applied, so the log entry is ``None`` -- and the operation is
     materialized in planning mode, which is what lets a preview read an input a
-    previous request of the same deploy would have created (issue #73).
+    previous request of the same deploy would have created.
     """
     request = rt.pulled
     guard = request.when_failure(rt.host)
@@ -2150,8 +2282,8 @@ def format_waves(
     results out of the default output; an unresolved dry-preview barrier still
     shows ``unknown until run`` because that marks where the preview stopped.
     A pass-through preview appends ``(assumed)``/``(estimated)`` markers and a
-    truncation line (design doc section 6, F8); those markers, like ``unknown
-    until run``, are never hidden by ``show_outcomes=False``. With
+    truncation line (design doc section 6, F8); those markers, like
+    ``unknown until run``, are never hidden by ``show_outcomes=False``. With
     ``show_commands=True`` the indented ``$ command`` lines under applied steps
     are included; the default omits them while keeping the per-host
     outcome lines.
@@ -2263,11 +2395,11 @@ def _barrier_outcome(record: StageRecord) -> str:
     """The right-hand side of a barrier line: its result, or a dry-mode note.
 
     A pass-through preview describes an assumed barrier instead of a bare value
-    (design doc section 6, F8): a derived checkpoint reads ``would notify N
-    host(s) (assumed)``, a ``Shell``/``Script`` stand-in (a ``Result`` mapping)
-    reads ``assumed exit <code> (not run)``, and any other assumed action or
-    control stand-in reads ``assumed <repr> (not run)``. A resolved barrier
-    keeps the existing formatting.
+    (design doc section 6, F8): a derived checkpoint reads
+    ``would notify N host(s) (assumed)``, a ``Shell``/``Script`` stand-in (a
+    ``Result`` mapping) reads ``assumed exit <code> (not run)``, and any other
+    assumed action or control stand-in reads ``assumed <repr> (not run)``. A
+    resolved barrier keeps the existing formatting.
     """
     if record.unknown:
         return "unknown until run"

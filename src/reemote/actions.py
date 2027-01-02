@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# """Actions: immediate execution, deliberately outside the deploy model.
+# Actions: immediate execution, deliberately outside the deploy model.
 #
 # An action acts on the target servers *now* and hands back what happened. It
 # exists for the pragmatic cases the library cannot serve: software on the
@@ -65,7 +65,6 @@
 # discards any cached connection up front (a pre-reboot one is stale), and the
 # fan-out's teardown means the next deploy re-connects to the freshly booted
 # hosts rather than inheriting the wait's sockets.
-# """
 
 import asyncio
 import shlex
@@ -120,16 +119,25 @@ class ActionInDeployError(RuntimeError):
     """Raised when an action is called while a deploy is running.
 
     Actions execute immediately and cannot be replayed, so they have no place
-    in a deploy generator: prepare must never send, the generator runs once
-    per phase, and the determinism guard pairs requests by value. The error is
-    raised synchronously at the ``gather_action`` call site -- before any
+    in a deploy generator: prepare must never send, a deploy generator runs
+    once per phase, and the determinism guard pairs requests by value. The
+    error is raised synchronously at the
+    [`gather_action`][reemote.actions.gather_action] call site -- before any
     coroutine is created -- so the misuse is reported where it happens, not
     silently swallowed as a never-awaited coroutine.
+
+    Note: Implementation details
+        The flag behind the check is the ``_deploy_active`` ``ContextVar``,
+        set only by the drivers: ``_deploy_phase`` wraps ``run_prepare`` and
+        ``run_apply``, and the wave driver's ``_stage_pull`` wraps each single
+        generator pull through the shared ``_deploy_guard`` context manager,
+        so the guard cannot drift between the two drive paths.
     """
 
 
 class ConnectionTimeoutError(RuntimeError):
-    """Raised when ``WaitForConnection`` exhausts its timeout on a host.
+    """Raised when [`WaitForConnection`][reemote.actions.WaitForConnection]
+    exhausts its timeout on a host.
 
     Fatal by design: the wait exists to guarantee every selected host is
     reachable before the next deploy starts, so a host that never came back
@@ -139,11 +147,18 @@ class ConnectionTimeoutError(RuntimeError):
     (and per host in ``failures``) for diagnosis.
 
     Because hosts are waited for concurrently, several may time out at once:
-    ``gather_action`` merges the per-host errors into one aggregate via
-    ``aggregate``, the same treatment ``run_prepare`` gives
-    ``HostConnectionError``.
+    [`gather_action`][reemote.actions.gather_action] merges the per-host errors
+    into one aggregate, the same treatment ``run_prepare`` gives
+    ``HostConnectionError``. ``failures`` is a tuple of
+    ``(host_name, timeout_seconds, cause)`` triples; ``host_names`` returns
+    just the timed-out host names.
 
-    ``failures`` is a tuple of ``(host_name, timeout_seconds, cause)`` triples.
+    Note: Implementation details
+        ``aggregate`` flattens every collected error's ``failures`` into one
+        instance and sets ``__cause__`` to the first non-``None`` underlying
+        connection error. ``failures``, ``host_names`` and ``aggregate`` are
+        hidden from the rendered page by its member filters; their contract is
+        described here instead.
     """
 
     def __init__(
@@ -182,14 +197,30 @@ class ConnectionTimeoutError(RuntimeError):
 
 
 class Result(TypedDict):
-    """
+    """``Result`` (``TypedDict``) outcome fields.
+
     Attributes:
-        exit_status: The command's own exit code (``None`` when the transport
-            reports none). Success is ``exit_status == 0``; a non-zero exit
-            -- including 127, command not found -- is data here, not an
-            exception.
-        stdout: Captured standard output as text (bytes are decoded UTF-8).
-        stderr: Captured standard error as text (bytes are decoded UTF-8).
+        exit_status (int | None): The command's own exit code (``None`` when
+            the transport reports none). Success is ``exit_status == 0``; a
+            non-zero exit -- including 127, command not found -- is data here,
+            not an exception.
+        stdout (str): Captured standard output as text (bytes are decoded
+            UTF-8, with replacement characters on invalid byte sequences).
+        stderr (str): Captured standard error as text (bytes are decoded
+            UTF-8, with replacement characters on invalid byte sequences).
+
+    Note: Implementation details
+        A library-owned ``TypedDict`` copy of the transport's completion
+        record (asyncssh's ``SSHCompletedProcess``): no asyncssh type leaks
+        into the public API, and the test framework can produce a ``Result``
+        without importing asyncssh. Fields are read by key
+        (``result["exit_status"]``, ``result["stdout"]``,
+        ``result["stderr"]``), and the value is an ordinary dict that compares
+        by value and serializes with ``json.dumps``. Its fields mirror
+        ``reemote.modules.core.core.ShellResponse`` exactly, so a fact outcome
+        and an action outcome compare equal when their fields match; the two
+        types stay separate so a fact result never imports the actions
+        namespace.
     """
 
     # A library-owned ``TypedDict`` copy of the transport's completion record
@@ -237,43 +268,83 @@ def _env_prefix(
 class Shell:
     """Run an arbitrary shell command on a host and return its ``Result``.
 
-    Other Parameters:
-        host (Host): The host to run on, supplied per host by
-            ``gather_action``'s fan-out.
-        command (str): The shell command text, sent verbatim -- nothing is
-            interpreted or escaped.
-        env (Mapping[str, str] | None, optional): Environment variables to
-            set for the command, rendered as a shell-quoted ``env K=V ...``
-            prefix. Each key and value is quoted individually. ``None`` or an
-            empty mapping leaves the command unchanged. Defaults to None.
-        sudo (bool, optional): Elevate with ``sudo``, using the run-as user
-            and password from the host's inventory ``privilege`` section.
-            Defaults to False.
-        su (bool, optional): Elevate with ``su``, using the run-as user and
-            password from the host's inventory ``privilege`` section.
-            Defaults to False.
-        doas (bool, optional): Elevate with ``doas`` (passwordless ``doas
-            -n``). The escalations combine in the fixed order ``doas`` then
-            ``sudo`` then ``su``. Defaults to False.
+    **Parameters:**
 
-    command:
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `command` | `str` | The shell command text, sent verbatim -- nothing is interpreted or escaped. | <em>required</em> |
+    | `env` | <code>Mapping[str, str] &#124; None</code> | Environment variables to set for the command, rendered as a shell-quoted `env K=V ...` prefix directly before the command. Each key and value is quoted individually. `None` or an empty mapping leaves the command unchanged. | `None` |
+    | `sudo` | `bool` | Elevate with `sudo`, using the run-as user and password from the host's inventory `privilege` section. | `False` |
+    | `su` | `bool` | Elevate with `su`, using the run-as user and password from the host's inventory `privilege` section. | `False` |
+    | `doas` | `bool` | Elevate with `doas` (passwordless `doas -n`). The escalations combine in the fixed order `doas` then `sudo` then `su`. | `False` |
+
+    An action: it acts on the host immediately, outside the deploy model, and
+    is driven by [`gather_action`][reemote.actions.gather_action], which runs
+    it on the selected hosts concurrently and maps each host name to its
+    ``Result``. The command is sent verbatim -- nothing is interpreted or
+    escaped beyond the optional ``env`` prefix -- and the outcome travels back
+    whole: a non-zero exit status, including 127 (command not found), is data
+    in the ``Result``, never an exception. The caller, not the library,
+    decides what the command's failure means. Library-level failures still
+    raise (see ``Raises`` below). The run-as users and passwords for
+    ``doas``/``sudo``/``su`` come from the host's inventory ``privilege``
+    section, never from the call, and a rejected credential raises
+    ``PrivilegeError`` rather than travelling back as an exit status.
+
+    **Commands:**
 
     ```bash
     [env K=V ... ]<command>
     ```
 
-    return:
+    With ``doas``, ``sudo`` and/or ``su`` the command is wrapped in the
+    escalation in the fixed order ``doas`` then ``sudo`` then ``su``; a
+    password is supplied through an askpass helper and never reaches the
+    returned ``Result`` or a log.
 
-    ```python
-    Result
-    ```
+    **Returns:**
+
+    ::: reemote.actions.Result
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When sudo's, su's or doas's own authentication is rejected -- a wrong or missing password, a denied doas rule, or a forbidden run-as user.
 
     Examples:
         Examples can be found in ``examples/core/actions/action_shell.py`` and
         ``examples/core/actions/action_shell_sudo.py``.
+
+    Note: Implementation details
+        ``process`` mirrors a fact's single-host signature so
+        [`gather_action`][reemote.actions.gather_action] can fan it out
+        identically, but unlike a fact it interprets nothing: the command text
+        is sent verbatim and the outcome comes back whole. It rides the
+        raw-result transport seams (``run_shell_result`` /
+        ``run_shell_privileged_result``), so no exit status is interpreted on
+        the way out; library-level connection and privilege failures still
+        raise.
+
+        ``env`` renders a shell-quoted ``env K=V ...`` prefix through the
+        shared ``_env_prefix`` helper -- the same helper the deploy path
+        (``command_shell``) renders an environment through -- so the action
+        path and the deploy path cannot drift apart on quoting. ``doas``,
+        ``sudo`` and ``su`` ask for elevation with the host's inventory
+        privilege data (run-as users, passwords via askpass helpers, fixed
+        ``doas`` then ``sudo`` then ``su`` order, doas passwordless); a
+        rejected credential raises ``PrivilegeError`` rather than travelling
+        back as an exit status.
+
+        ``preview_result`` is the synchronous, pure, host-free hook
+        ``run_waves`` calls when a ``preview_barriers=True`` dry preview
+        crosses an ``act(Shell, ...)`` barrier: it returns
+        ``Result(exit_status=0, stdout="", stderr="")`` and never calls
+        ``process``.
     """
 
-    # The parameters are documented as ``Other Parameters`` rather than
+    # The parameters are documented as a ``**Parameters:**`` table rather than
     # ``Args``: they are ``process``'s keywords (forwarded by
     # ``gather_action``), not constructor arguments, and griffe cross-checks
     # an ``Args`` section against the class signature -- which has none.
@@ -330,12 +401,11 @@ class Shell:
     ) -> Result:
         """Return the stand-in ``Result`` a full preview assumes for this command.
 
-        A synchronous, pure, host-free hook called by
-        :func:`~reemote.drivers.run_waves` when a ``preview_barriers=True``
-        dry preview crosses an ``act(Shell, ...)`` barrier. Nothing connects to
-        a host, no command is sent, and :meth:`process` is never called. The
-        signature mirrors :meth:`process` without ``host`` so a barrier's
-        arguments are accepted verbatim and ignored.
+        A synchronous, pure, host-free hook called by ``run_waves`` when a
+        ``preview_barriers=True`` dry preview crosses an ``act(Shell, ...)``
+        barrier. Nothing connects to a host, no command is sent, and
+        ``process`` is never called. The signature mirrors ``process`` without
+        ``host`` so a barrier's arguments are accepted verbatim and ignored.
 
         Returns:
             ``Result(exit_status=0, stdout="", stderr="")`` -- an assumed
@@ -352,58 +422,83 @@ class Shell:
 class Script:
     """Run an existing script file on a host and return its ``Result``.
 
+    **Parameters:**
+
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `path` | `str` | Path of the script file on the host, used as given -- an absolute path is recommended, since a bare name would be looked up in `PATH` when the file is executed directly. | <em>required</em> |
+    | `args` | `Iterable[str]` | Arguments passed to the script, each shell-quoted individually. A single string is rejected -- pass a sequence of arguments, not one joined string. | `()` |
+    | `interpreter` | <code>str &#124; None</code> | Explicit interpreter command, e.g. `"bash"` or `"python3 -u"` (split into words, each shell-quoted), run as `<interpreter> <path> <args>` regardless of the file's executable bit. `None` chooses per file: an executable file runs directly (the kernel honours its shebang), a non-executable file runs through `sh`. | `None` |
+    | `env` | <code>Mapping[str, str] &#124; None</code> | Environment variables to set for the script, rendered as a shell-quoted `env K=V ...` prefix on the `sh -c` carrier. Each key and value is quoted individually. `None` or an empty mapping leaves the command unchanged. | `None` |
+    | `sudo` | `bool` | Elevate with `sudo`, using the run-as user and password from the host's inventory `privilege` section. | `False` |
+    | `su` | `bool` | Elevate with `su`, using the run-as user and password from the host's inventory `privilege` section. | `False` |
+    | `doas` | `bool` | Elevate with `doas` (passwordless `doas -n`). The escalations combine in the fixed order `doas` then `sudo` then `su`. | `False` |
+
     The file must already be on the host -- ``Script`` never transfers it;
     stage it with ``files.put`` in a deploy first. A missing file is an error
-    RESULT, not an exception: the wrapper exits 127 with a
-    ``server.script: no such file`` message on stderr, read from the ``Result``
-    like any other non-zero exit. Also reachable as ``server.script`` -- an
-    alias in the ``server`` namespace for this same action class.
+    ``Result``, not an exception: the wrapper exits 127 with a
+    ``server.script: no such file: <path>`` message on stderr, read from the
+    ``Result`` like any other non-zero exit. Also reachable as
+    ``server.script`` -- an alias in the ``server`` namespace for this same
+    action class. An action: it acts on the host immediately, outside the
+    deploy model, and is driven by
+    [`gather_action`][reemote.actions.gather_action].
 
-    Other Parameters:
-        host (Host): The host to run on, supplied per host by
-            ``gather_action``'s fan-out.
-        path (str): Path of the script file on the host, used as given -- an
-            absolute path is recommended, since a bare name would be looked
-            up in ``PATH`` when the file is executed directly.
-        args (Iterable[str], optional): Arguments passed to the script, each
-            shell-quoted individually. A single string is rejected -- pass a
-            sequence of arguments, not one joined string. Defaults to ().
-        interpreter (str | None, optional): Explicit interpreter command,
-            e.g. ``"bash"`` or ``"python3 -u"`` (split into words, each
-            shell-quoted), run as ``<interpreter> <path> <args>`` regardless
-            of the file's executable bit. The default ``None`` chooses per
-            file: an executable file runs directly (the kernel honours its
-            shebang), a non-executable file runs through ``sh``. Defaults
-            to None.
-        env (Mapping[str, str] | None, optional): Environment variables to
-            set for the script, rendered as a shell-quoted ``env K=V ...``
-            prefix on the ``sh -c`` carrier. Each key and value is quoted
-            individually. ``None`` or an empty mapping leaves the command
-            unchanged. Defaults to None.
-        sudo (bool, optional): Elevate with ``sudo``, using the run-as user
-            and password from the host's inventory ``privilege`` section.
-            Defaults to False.
-        su (bool, optional): Elevate with ``su``, using the run-as user and
-            password from the host's inventory ``privilege`` section.
-            Defaults to False.
-        doas (bool, optional): Elevate with ``doas`` (passwordless ``doas
-            -n``). The escalations combine in the fixed order ``doas`` then
-            ``sudo`` then ``su``. Defaults to False.
+    How the file is executed depends on its executable bit, tested per run:
+    an executable file runs directly, so the kernel honours its shebang; a
+    non-executable file runs through ``sh``, which needs only read
+    permission; an explicit ``interpreter`` overrides both branches and runs
+    ``<interpreter> <path> <args>`` whatever the bit says. Each argument in
+    ``args`` is shell-quoted individually, and the ``env`` prefix lands on the
+    ``sh -c`` carrier so the variables reach the script's process. Elevation
+    works exactly as for [`Shell`][reemote.actions.Shell].
 
-    command:
+    **Commands:**
 
     ```bash
     [env K=V ... ]sh -c 'if [ ! -f <path> ]; then echo "server.script: no such file: <path>" >&2; exit 127; fi; if [ -x <path> ]; then <path> <args>; else sh <path> <args>; fi'
     ```
 
-    return:
+    With an explicit ``interpreter`` the ``-x`` branch is replaced by
+    ``<interpreter> <path> <args>``.
 
-    ```python
-    Result
-    ```
+    **Returns:**
+
+    ::: reemote.actions.Result
+        options:
+          show_root_heading: false
+          show_root_toc_entry: false
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
+        PrivilegeError: When sudo's, su's or doas's own authentication is rejected.
+        TypeError: When ``args`` is a single string rather than an iterable of strings.
+        ValueError: When ``interpreter`` is given but empty.
 
     Examples:
         Examples can be found in ``examples/core/actions/action_script.py``.
+
+    Note: Implementation details
+        The existence check, the executable-bit branch and the invocation are
+        one compound shell wrapper so a single round-trip decides everything.
+        The wrapper always rides an explicit ``sh -c``: sudo and doas exec
+        their command directly rather than through a shell, so a bare
+        ``sudo if ...`` would fail -- the ``sh -c`` carrier keeps the rendering
+        identical unprivileged and under any escalation. ``env`` renders a
+        shell-quoted ``env K=V ...`` prefix on the carrier so environment
+        variables reach the script. Execution itself delegates to
+        ``Shell.process``, so the raw-result seams, privilege handling and the
+        ``Result`` copy are shared, never duplicated.
+
+        The path, each argument and each interpreter word are quoted with
+        ``shlex.quote``; ``interpreter`` is split with ``shlex.split`` and an
+        empty result raises ``ValueError``. The missing-file message is quoted
+        into the wrapper and written to stderr before ``exit 127``.
+        ``preview_result`` is the synchronous, pure, host-free hook
+        ``run_waves`` calls when a ``preview_barriers=True`` dry preview
+        crosses an ``act(Script, ...)`` barrier: it returns
+        ``Result(exit_status=0, stdout="", stderr="")`` and never calls
+        ``process``.
     """
 
     # The ``server.script`` action: no transfer, no plan-phase counterpart,
@@ -485,13 +580,12 @@ class Script:
     ) -> Result:
         """Return the stand-in ``Result`` a full preview assumes for this script.
 
-        A synchronous, pure, host-free hook called by
-        :func:`~reemote.drivers.run_waves` when a ``preview_barriers=True``
-        dry preview crosses an ``act(Script, ...)`` barrier. Nothing connects
-        to a host, the script file is not inspected or executed, and
-        :meth:`process` is never called. The signature mirrors :meth:`process`
-        without ``host`` so a barrier's arguments are accepted verbatim and
-        ignored.
+        A synchronous, pure, host-free hook called by ``run_waves`` when a
+        ``preview_barriers=True`` dry preview crosses an ``act(Script, ...)``
+        barrier. Nothing connects to a host, the script file is not inspected
+        or executed, and ``process`` is never called. The signature mirrors
+        ``process`` without ``host`` so a barrier's arguments are accepted
+        verbatim and ignored.
 
         Returns:
             ``Result(exit_status=0, stdout="", stderr="")`` -- an assumed
@@ -508,31 +602,66 @@ class Script:
 class WaitForConnection:
     """Wait until a host accepts an SSH connection again, or time out fatally.
 
-    Other Parameters:
-        host (Host): The host to wait for, supplied per host by
-            ``gather_action``'s fan-out.
-        timeout (float, optional): Overall wait budget in seconds (must be
-            positive). Each host gets its own budget, started when its wait
-            begins; exhausting it raises the fatal ``ConnectionTimeoutError``.
-            Defaults to 300.0.
-        retry (float, optional): Pause in seconds between failed attempts
-            (must be positive). The final pause is clamped so the wait never
-            sleeps past its deadline. Defaults to 5.0.
+    **Parameters:**
 
-    command:
+    | Name | Type | Description | Default |
+    | --- | --- | --- | --- |
+    | `timeout` | `float` | Overall wait budget in seconds (must be positive). Each host gets its own budget, started when its wait begins; exhausting it raises the fatal `ConnectionTimeoutError`. | `300.0` |
+    | `retry` | `float` | Pause in seconds between failed attempts (must be positive). The final pause is clamped so the wait never sleeps past its deadline. | `5.0` |
+
+    The reboot companion to [`Shell`][reemote.actions.Shell]: after a deploy
+    configures hosts and a ``Shell`` action reboots them, it waits for every
+    selected host to accept an SSH connection again before the next deploy
+    starts. An action, driven by
+    [`gather_action`][reemote.actions.gather_action]: the hosts are waited for
+    concurrently and the awaited gather is the barrier -- it returns only once
+    every selected host has connected.
+
+    Each attempt is a full ``Host.connect`` -- the SSH handshake and
+    authentication, not a bare TCP probe -- and is bounded by the time
+    remaining, so a hanging handshake cannot outlive the timeout. Any cached
+    connection is discarded first: a pre-reboot one is stale, and ``connect``
+    would hand it back without touching the network. A host that never comes
+    back raises the fatal ``ConnectionTimeoutError``; across hosts the per-host
+    errors merge into one aggregate naming every timed-out host, with the last
+    connection failure chained as its cause.
+
+    **Commands:**
 
     ```bash
     # none -- each attempt is a full SSH connection (Host.connect), no command runs
     ```
 
-    return:
+    **Returns:**
 
-    ```python
-    None
-    ```
+    ``None`` -- the host's key in the mapping
+    [`gather_action`][reemote.actions.gather_action] resolves to is the success
+    signal; no command is run.
+
+    Raises:
+        ConnectionTimeoutError: When no attempt succeeded within the timeout; the last connection failure is chained as its cause.
+        ValueError: When ``timeout`` or ``retry`` is not positive.
 
     Examples:
         Examples can be found in ``examples/core/actions/action_wait_for_connection.py``.
+
+    Note: Implementation details
+        ``process`` mirrors a fact's single-host signature so
+        [`gather_action`][reemote.actions.gather_action] fans it out
+        identically. Before polling it awaits ``host.aclose()`` when the host
+        exposes one, discarding the cached pre-reboot connection (``connect``
+        would otherwise hand it back without touching the network). The
+        deadline is measured with the event loop clock and each attempt runs
+        inside ``asyncio.timeout(remaining)`` so a hanging handshake cannot
+        outlive the overall timeout; ``HostConnectionError`` and
+        ``TimeoutError`` are retried after ``min(retry, remaining)`` seconds
+        until no time remains, when it raises
+        ``ConnectionTimeoutError([(host.name, timeout, last_error)])`` chained
+        from the last error for ``_aggregate_action_errors`` to merge across
+        hosts. ``preview_result`` returns ``None`` -- the same value a
+        successful ``process`` returns -- for an
+        ``act(WaitForConnection, ...)`` barrier in a ``preview_barriers=True``
+        dry preview.
     """
 
     # The reboot companion to ``Shell``: after a deploy configures hosts and a
@@ -565,12 +694,12 @@ class WaitForConnection:
         """Poll ``host.connect`` until it succeeds or ``timeout`` seconds elapse.
 
         Args:
-            host: The host to wait for.
-            timeout: Overall wait budget in seconds (must be positive). Each
-                host gets its own budget, started when its wait begins.
-            retry: Pause in seconds between failed attempts (must be
-                positive). The final pause is clamped so the wait never
-                sleeps past its deadline.
+            host (Host): The host to wait for.
+            timeout (float): Overall wait budget in seconds (must be positive).
+                Each host gets its own budget, started when its wait begins.
+            retry (float): Pause in seconds between failed attempts (must be
+                positive). The final pause is clamped so the wait never sleeps
+                past its deadline.
 
         Raises:
             ValueError: If ``timeout`` or ``retry`` is not positive.
@@ -615,16 +744,15 @@ class WaitForConnection:
     ) -> None:
         """Return the stand-in outcome a full preview assumes for this wait.
 
-        A synchronous, pure, host-free hook called by
-        :func:`~reemote.drivers.run_waves` when a ``preview_barriers=True``
-        dry preview crosses an ``act(WaitForConnection, ...)`` barrier. Nothing
-        connects to a host and :meth:`process` is never called. The signature
-        mirrors :meth:`process` without ``host`` so a barrier's arguments are
-        accepted verbatim and ignored.
+        A synchronous, pure, host-free hook called by ``run_waves`` when a
+        ``preview_barriers=True`` dry preview crosses an
+        ``act(WaitForConnection, ...)`` barrier. Nothing connects to a host and
+        ``process`` is never called. The signature mirrors ``process`` without
+        ``host`` so a barrier's arguments are accepted verbatim and ignored.
 
         Returns:
-            ``None`` -- the same value a successful :meth:`process` returns,
-            so the preview assumes the host came back reachable. At ``-v``
+            ``None`` -- the same value a successful ``process`` returns, so
+            the preview assumes the host came back reachable. At ``-v``
             (``show_outcomes=True``), custom ``control`` ``preview=`` values
             and custom action stand-ins render as ``assumed <repr> (not run)``
             (``assumed exit <code> (not run)`` when ``exit_status`` is present),
@@ -656,34 +784,73 @@ def gather_action(
     """Run one action across the selected hosts concurrently; await the dict.
 
     The action counterpart of ``gather_fact``: ``action_cls.process`` runs for
-    every selected host at once via ``asyncio.gather`` and the awaited result
-    maps ``host.name`` to that host's outcome, in input order -- a ``Result``
-    for ``Shell``, ``None`` for ``WaitForConnection`` (the key's presence is
-    the success signal). ``args``/``kwargs`` are forwarded verbatim
-    (``command=``, ``env=``, ``sudo=``, ``su=``, ``doas=`` for ``Shell``;
-    ``path=``, ``args=``, ``interpreter=``, ``env=``, ``sudo=``, ``su=``,
-    ``doas=`` for ``Script``; ``timeout=``, ``retry=`` for
-    ``WaitForConnection``).
-    The gather join is the barrier: every host's action has completed before
-    the caller's next deploy or fact read begins.
+    every selected host at once via ``asyncio.gather``, and the coroutine this
+    call returns resolves to a mapping of ``host.name`` to that host's outcome
+    in input order -- a ``Result`` per host for
+    [`Shell`][reemote.actions.Shell] and [`Script`][reemote.actions.Script],
+    ``None`` for [`WaitForConnection`][reemote.actions.WaitForConnection] (the
+    key's presence is the success signal). The gather join is the barrier:
+    every host's action has completed before the caller's next deploy or fact
+    read begins.
 
-    ``tags`` selects which hosts run, from the inventory's static classifier:
-    it keeps hosts carrying EVERY listed tag. ``None`` (the default) means no
-    filter; an empty selection runs nothing and returns an empty mapping. The
-    filter is consumed here, never forwarded to ``process``.
+    Users call actions **before, between and after deploys -- never inside
+    one**. Every ``gather_action`` call re-connects: the fan-out closes every
+    host's connection when it finishes, so the next call -- action or fact --
+    opens a fresh one.
 
-    This function is deliberately SYNCHRONOUS and returns the coroutine to
-    await: the in-deploy check runs at call time, so calling it inside a deploy
-    generator raises ``ActionInDeployError`` immediately -- even though a sync
-    generator could never have awaited the coroutine anyway.
+    Args:
+        hosts (Iterable[Host]): Hosts to run the action on; only those
+            selected by ``tags`` run.
+        action_cls (type): The action class exposing an
+            ``async def process(host, ...)`` classmethod -- ``Shell``,
+            ``Script`` (also ``server.script``) or ``WaitForConnection``, or a
+            custom action class.
+        *args: Positional arguments forwarded verbatim to
+            ``action_cls.process``.
+        tags (Iterable[str] | None, optional): Keep hosts carrying EVERY
+            listed tag, from the inventory's static classifier. ``None`` means
+            no filter; an empty selection runs nothing and returns an empty
+            mapping. The filter is consumed here, never forwarded to
+            ``process``. Defaults to None.
+        **kwargs: Keyword arguments forwarded verbatim to
+            ``action_cls.process`` (``command=``, ``env=``, ``sudo=``,
+            ``su=``, ``doas=`` for ``Shell``; ``path=``, ``args=``,
+            ``interpreter=``, ``env=``, ``sudo=``, ``su=``, ``doas=`` for
+            ``Script``; ``timeout=``, ``retry=`` for ``WaitForConnection``).
 
-    Because hosts run concurrently, several may fail at once. Per-host
-    ``HostConnectionError``, ``ConnectionTimeoutError`` and ``PrivilegeError``
-    instances are collected and merged into one aggregate naming every
-    affected host (connection failures reported first, mirroring
-    ``run_prepare``); any other exception propagates unchanged. Every host's
-    connection is closed when the call finishes -- each ``gather_action``
-    call re-connects.
+    **Returns:**
+
+    A coroutine that resolves to a ``dict[str, Any]`` mapping each selected
+    host's name to that host's outcome, in input order.
+
+    Raises:
+        ActionInDeployError: When called while a deploy is being prepared or applied.
+        ConnectionTimeoutError: When one or more hosts time out (``WaitForConnection``), merged into one error naming every affected host.
+        HostConnectionError: When one or more hosts cannot be reached, merged into one error naming every affected host (reported before timeouts and privilege failures).
+        PrivilegeError: When an escalation's credential is rejected on one or more hosts, merged into one error naming every affected host.
+
+    Examples:
+        Examples can be found in ``examples/core/actions/action_shell.py``,
+        ``examples/core/actions/action_script.py`` and
+        ``examples/core/actions/action_wait_for_connection.py``.
+
+    Note: Implementation details
+        The in-deploy check reads the ``_deploy_active`` ``ContextVar`` that
+        only the drivers set (``_deploy_guard`` wraps ``run_prepare``,
+        ``run_apply`` and every wave-driver pull), so a call inside a deploy
+        raises before any coroutine is created -- even in a sync generator
+        that could never await it. This function is deliberately synchronous
+        and returns the coroutine to await. ``_select_hosts`` filters with
+        ``frozenset(tags)`` (every tag must be present; ``None`` is no
+        filter). ``_gather_action`` awaits
+        ``asyncio.gather(..., return_exceptions=True)``, closes every selected
+        host in a ``finally`` block (a no-op for a host that never connected,
+        removing askpass helpers too), then ``_aggregate_action_errors`` merges
+        the three library-level failures across hosts -- ``HostConnectionError``,
+        then ``ConnectionTimeoutError``, then ``PrivilegeError``, in that
+        precedence -- raising one aggregate per class; any other exception is
+        re-raised unchanged. The wave driver's ``_collect_barriers`` shares
+        the same aggregation helper.
     """
     if _deploy_active.get():
         raise ActionInDeployError(
