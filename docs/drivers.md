@@ -303,9 +303,7 @@ reads `unknown until run`. Barrier failures reuse
 the action aggregator, so a connection, timeout or privilege error across
 several parked hosts merges into one aggregate naming every affected host.
 Fact failures after an assumed barrier in a full preview follow the
-containment rule above instead. To serialize the report as machine-readable
-JSON, see the [plan](plan.md) page and
-[`format_execution_plan`][reemote.plan.format_execution_plan].
+containment rule above instead.
 
 ## Reference
 
