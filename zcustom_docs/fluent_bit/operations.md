@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/fluent_bit/fluent_bit.py. -->
+<!-- Exported operation functions of src/reemote/modules/fluent_bit/fluent_bit.py. -->
 
 ::: reemote.modules.fluent_bit.fluent_bit
     options:

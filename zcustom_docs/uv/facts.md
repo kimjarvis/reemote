@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of uv. -->
+<!-- Exported fact classes of src/reemote/modules/uv/uv.py. -->
 
 ::: reemote.modules.uv.uv
     options:

@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of flatpak. -->
+<!-- Exported fact classes of src/reemote/modules/flatpak/flatpak.py. -->
 
 ::: reemote.modules.flatpak.flatpak
     options:

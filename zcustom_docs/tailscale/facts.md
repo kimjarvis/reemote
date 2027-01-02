@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of tailscale. -->
+<!-- Exported fact classes of src/reemote/modules/tailscale/tailscale.py. -->
 
 ::: reemote.modules.tailscale.tailscale
     options:

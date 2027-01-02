@@ -1,5 +1,4 @@
-<!-- The exported fact classes of src/reemote/modules/apt/apt.py. Keep this list
-     in sync with that module's ``__all__``. -->
+<!-- Exported fact classes of src/reemote/modules/apt/apt.py. -->
 
 ::: reemote.modules.apt.apt
     options:

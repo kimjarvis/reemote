@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of lxd. -->
+<!-- Exported fact classes of src/reemote/modules/lxd/lxd.py. -->
 
 ::: reemote.modules.lxd.lxd
     options:

@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/step_ca/step_ca.py. -->
+<!-- Exported operation functions of src/reemote/modules/step_ca/step_ca.py. -->
 
 ::: reemote.modules.step_ca.step_ca
     options:

@@ -85,3 +85,12 @@ mapping, so a set shared across every host cannot be mutated by one of them.
         - VarsSet
         - resolve_vars
         - RoleVarsError
+      # Fields are documented once in VarsSet's Attributes: table; keep the
+      # global exclusions too because local filters replace global ones.
+      filters:
+        - "!^_"
+        - "!^[A-Z][A-Z0-9_]*$"
+        - "!^(parse|parse_.+|process|command|shell|transfer|wait)$"
+        - "!^(name|group|args|kwargs)$"
+        - "!^(close_wave|mark_unknown)$"
+        - "!^(role|values)$"

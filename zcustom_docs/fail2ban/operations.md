@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/fail2ban/fail2ban.py. -->
+<!-- Exported operation functions of src/reemote/modules/fail2ban/fail2ban.py. -->
 
 ::: reemote.modules.fail2ban.fail2ban
     options:

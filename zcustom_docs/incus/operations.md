@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/incus/incus.py. -->
+<!-- Exported operation functions of src/reemote/modules/incus/incus.py. -->
 
 ::: reemote.modules.incus.incus
     options:

@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of server. -->
+<!-- Exported fact classes of src/reemote/modules/server/server.py. -->
 
 ::: reemote.modules.server.server
     options:

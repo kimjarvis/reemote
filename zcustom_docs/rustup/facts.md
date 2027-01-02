@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of rustup. -->
+<!-- Exported fact classes of src/reemote/modules/rustup/rustup.py. -->
 
 ::: reemote.modules.rustup.rustup
     options:

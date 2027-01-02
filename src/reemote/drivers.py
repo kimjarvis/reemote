@@ -120,20 +120,55 @@ _PREVIEW_FACT_FATAL_ERRORS = tuple(
 class DeterminismError(RuntimeError):
     """Raised when the apply-phase request sequence diverges from the plan.
 
-    If a generator body branches on a mutable fact, the prepare and apply
-    phases may produce different request sequences, breaking lockstep pairing.
-    The driver treats this as a hard error and stops before sending that step's
-    commands. The same applies to request *values*: a ``when`` predicate (or
-    any other argument) constructed fresh on each phase invocation -- e.g. an
-    inline ``lambda`` in a deploy body -- compares unequal across phases even
-    when semantically identical, so guards must be stable function objects
-    defined at module or composition level.
+        Subclasses ``RuntimeError``. If a generator body branches on a mutable
+        fact, the prepare and apply phases may produce different request
+        sequences, breaking lockstep pairing. The same applies to request
+        *values*: a ``when`` predicate (or any other argument) constructed fresh
+        on each phase invocation -- e.g. an inline ``lambda`` in a deploy body --
+        compares unequal across phases even when semantically identical.
 
-    Note: Implementation details
-        [`run_apply`][reemote.drivers.run_apply] compares each request pulled
-        from a host's apply-phase generator with the corresponding plan entry
-        by value before executing the step; a longer sequence or any unequal
-        request raises this error naming the host.
+        The driver treats this as a hard error and stops before sending that
+        step's commands; the message names the host whose sequence diverged.
+        Branch only on static inventory data or facts that cannot change between
+        phases, and define guard predicates as stable module- or composition-level
+        functions instead of inline ``lambda`` objects.
+
+        Examples:
+            ::: examples.core.waves.dry_one_wave.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_when.test_inline_lambda_guard_diverges_between_phases_and_raises
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            [`run_apply`][reemote.drivers.run_apply] compares each request pulled
+            from a host's apply-phase generator with the corresponding plan entry
+            by value before executing the step; a longer sequence or any unequal
+            request raises this error.
     """
 
 
@@ -141,30 +176,60 @@ class DeterminismError(RuntimeError):
 class PlannedOperation:
     """One materialized request in a host's plan.
 
-    Built by the prepare phase for each request in a host's generator; a
-    skipped entry records a ``when`` guard failure without materializing the
-    request.
+        Built by the prepare phase for each request in a host's generator; a
+        skipped entry records a ``when`` guard failure without materializing the
+        request.
 
-    Attributes:
-        request (OperationRequest): The request being planned, carrying the
-            operation callable, arguments, scope and privilege flags.
-        changed (bool): Whether the operation reported a change for this host;
-            always ``False`` for a skipped entry.
-        reason (str): The operation's reason for its outcome; for a skipped
-            entry, the failing ``when`` guard's name.
-        commands (tuple[Command, ...]): The command descriptors the operation
-            materialized, in yield order; empty for a skipped entry or an
-            operation that produced none.
-        skipped (bool): ``True`` when the request's ``when`` guard failed on
-            this host, so the request was not materialized. Defaults to
-            ``False``.
+        Attributes:
+            request (OperationRequest): The request being planned, carrying the
+                operation callable, arguments, scope and privilege flags.
+            changed (bool): Whether the operation reported a change for this host;
+                always ``False`` for a skipped entry.
+            reason (str): The operation's reason for its outcome; for a skipped
+                entry, the failing ``when`` guard's name.
+            commands (tuple[Command, ...]): The command descriptors the operation
+                materialized, in yield order; empty for a skipped entry or an
+                operation that produced none.
+            skipped (bool): ``True`` when the request's ``when`` guard failed on
+                this host, so the request was not materialized. Defaults to
+                ``False``.
 
-    Note: Implementation details
-        A frozen dataclass, so plans are value-equal across the prepare and
-        apply phases and can be compared for determinism. A skipped entry is
-        never materialized at all: no facts are read, no commands are
-        generated, ``changed`` is ``False`` and ``reason`` names the failing
-        predicate rather than the request.
+        Examples:
+            ::: examples.core.waves.dry_one_wave.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_files_download.test_download_dry_run_sends_nothing
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            A frozen dataclass, so plans are value-equal across the prepare and
+            apply phases and can be compared for determinism. Skipped entries
+            skip [`materialize`][reemote.drivers.materialize] entirely: no facts are read and no operation
+            body runs for them.
     """
 
     request: OperationRequest
@@ -178,54 +243,80 @@ class PlannedOperation:
 class LogEntry:
     """One executed or skipped operation in the apply-phase run log.
 
-    ``skipped`` marks an entry whose ``when`` guard failed on this host: it was
-    neither materialized nor sent, ``changed`` is ``False`` and the privilege
-    fields stay at their inert defaults (nothing ran, so nothing was elevated).
-    This is a third outcome alongside ``changed`` and "no change": ineligible
-    regardless of state, versus nothing to do.
+        Attributes:
+            host (str): Name of the host the operation ran on.
+            name (str): The request's plan/log name -- its explicit ``name`` or
+                the operation function's ``__name__``.
+            changed (bool): Whether the operation changed the host (always
+                ``False`` when ``skipped``).
+            reason (str): The operation's reason for its outcome; for a skipped
+                entry, the failing ``when`` guard's name.
+            commands (tuple[Command, ...]): The command descriptors actually sent,
+                in order; empty when nothing ran (unchanged or skipped).
+                Defaults to ``()``.
+            sudo (bool): Whether the operation's commands were sent with ``sudo``
+                elevation (``False`` on a skipped entry). Defaults to ``False``.
+            sudo_user (str | None): The run-as user from the host's inventory
+                ``privilege`` data when ``sudo`` is set, else ``None``. Defaults
+                to ``None``.
+            su (bool): Whether the operation's commands were run via ``su``.
+                Defaults to ``False``.
+            su_user (str | None): The ``su`` target user from the host's
+                inventory ``privilege`` data when ``su`` is set, else ``None``.
+                Defaults to ``None``.
+            doas (bool): Whether the operation's commands were run via ``doas``.
+                Defaults to ``False``.
+            doas_user (str | None): The ``doas`` target user from the host's
+                inventory ``privilege`` data when ``doas`` is set, else ``None``.
+                Defaults to ``None``.
+            env (tuple[tuple[str, str], ...]): Environment overrides from the
+                request in its normalized sorted-pair form; [`format_log`][reemote.drivers.format_log]
+                renders them as the same ``env K=V ...`` prefix the transport
+                ran. Empty when the request set none. Defaults to ``()``.
+            skipped (bool): ``True`` when the request's ``when`` guard failed on
+                this host, so nothing was materialized or sent -- a third
+                outcome ("ineligible") alongside ``changed`` and "no change".
+                Defaults to ``False``.
+            scope (tuple[str, ...]): The report path stamped by driver scoping for
+                wave and checkpoint grouping; never reaches a host. Empty on the
+                barrier-free [`run()`][reemote.drivers.run] path. Defaults to ``()``.
 
-    Attributes:
-        host (str): Name of the host the operation ran on.
-        name (str): The request's plan/log name -- its explicit ``name`` or
-            the operation function's ``__name__``.
-        changed (bool): Whether the operation changed the host.
-        reason (str): The operation's reason for its outcome; for a skipped
-            entry, the failing ``when`` guard's name.
-        commands (tuple[Command, ...]): The command descriptors actually sent,
-            in order; empty when nothing ran (unchanged or skipped).
-        sudo (bool): Whether the operation's commands were sent with ``sudo``
-            elevation. Defaults to ``False``.
-        sudo_user (str | None): The run-as user from the host's inventory
-            ``privilege`` data when ``sudo`` is set, else ``None``. Defaults
-            to ``None``.
-        su (bool): Whether the operation's commands were run via ``su``.
-            Defaults to ``False``.
-        su_user (str | None): The ``su`` target user from the host's
-            inventory ``privilege`` data when ``su`` is set, else ``None``.
-            Defaults to ``None``.
-        doas (bool): Whether the operation's commands were run via ``doas``.
-            Defaults to ``False``.
-        doas_user (str | None): The ``doas`` target user from the host's
-            inventory ``privilege`` data when ``doas`` is set, else ``None``.
-            Defaults to ``None``.
-        env (tuple[tuple[str, str], ...]): Environment overrides from the
-            request in its normalized sorted-pair form; ``format_log``
-            renders them as the same ``env K=V ...`` prefix the transport
-            ran. Empty when the request set none. Defaults to ``()``.
-        skipped (bool): ``True`` when the request's ``when`` guard failed on
-            this host, so nothing was materialized or sent. Defaults to
-            ``False``.
-        scope (tuple[str, ...]): The report path stamped by driver scoping for
-            wave and checkpoint grouping; empty on the barrier-free ``run()``
-            path. Defaults to ``()``.
+        Examples:
+            ::: examples.core.waves.run_waves_report.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
 
-    Note: Implementation details
-        A frozen dataclass. ``scope`` never reaches a host: it is read only by
-        ``format_waves``, ``format_results`` and checkpoint slicing to group
-        entries under their role, and stays empty on the barrier-free
-        ``run()`` path which never scopes an entry. The privilege fields and
-        ``env`` are snapshots of the request and host data used for the step,
-        so the log line renders the exact prefix the transport received.
+            ::: tests.core.test_env.test_format_log_renders_the_entry_env
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            A frozen dataclass. ``scope`` is read only by [`format_waves`][reemote.drivers.format_waves],
+            [`format_results`][reemote.drivers.format_results] and checkpoint slicing. The privilege fields and
+            ``env`` are snapshots of the request and host data used for the step,
+            so the log line renders the prefix the transport received.
     """
 
     host: str
@@ -255,27 +346,60 @@ class LogEntry:
 class ApplyReport:
     """The run log of an apply pass: one entry per executed or skipped operation.
 
-    Returned by [`run`][reemote.drivers.run] and
-    [`run_apply`][reemote.drivers.run_apply], and folded from a
-    [`WaveReport`][reemote.drivers.WaveReport] through ``merged()`` or a
-    checkpoint slice through ``apply_report()``. ``changed`` is ``True`` when
-    at least one entry in ``log`` changed its host.
+        Returned by [`run`][reemote.drivers.run] and
+        [`run_apply`][reemote.drivers.run_apply], and folded from a
+        [`WaveReport`][reemote.drivers.WaveReport] through ``merged()`` or a
+        checkpoint slice through ``apply_report()``. ``changed`` is ``True`` when
+        at least one entry in ``log`` changed its host.
 
-    Attributes:
-        log (list[LogEntry]): The operations the driver stepped, in report
-            order (host order within each lockstep step); entries include
-            unchanged and guard-skipped operations as well as changed ones.
+        Attributes:
+            log (list[LogEntry]): The operations the driver stepped, in report
+                order (host order within each lockstep step); entries include
+                unchanged and guard-skipped operations as well as changed ones.
+                Defaults to an empty list.
 
-    Note: Implementation details
-        A plain mutable dataclass whose ``changed`` property derives
-        ``any(entry.changed for entry in self.log)`` without caching; the list
-        is populated by the driver in gather input order.
+        Examples:
+            ::: examples.core.waves.dry_one_wave.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_merged_folds_every_applied_entry_in_wave_order
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            A plain mutable dataclass whose ``changed`` property derives
+            ``any(entry.changed for entry in self.log)`` without caching; the list
+            is populated by the driver in gather input order.
     """
 
     log: list[LogEntry] = field(default_factory=list)
 
     @property
     def changed(self) -> bool:
+        """``True`` when at least one entry in ``log`` changed its host."""
         return any(entry.changed for entry in self.log)
 
 
@@ -283,10 +407,10 @@ class ApplyReport:
 class WaveRuntime:
     """Per-host state for the wave loop: one generator, resumed many times.
 
-    Unlike ``HostRuntime`` (which the two-phase ``run()`` path drives), a
+    Unlike [`HostRuntime`][reemote.core.HostRuntime] (which the two-phase [`run()`][reemote.drivers.run] path drives), a
     ``WaveRuntime`` holds no separate prepare/apply cursors: the loop pulls one
-    item, and if it is a request materializes and applies it in the same step
-    (design doc section 5.4), so there is no second pass to compare. ``pulled``
+    item, and if it is a request materializes and applies it in the same step,
+    so there is no second pass to compare. ``pulled``
     is the request waiting to be stepped this iteration; ``parked`` is the
     barrier the generator yielded, held until every active host has parked and
     the rendezvous runs them all.
@@ -314,52 +438,83 @@ class WaveRuntime:
 class StageRecord:
     """One line of the wave report: a request step, or a barrier.
 
-    A step record carries the ``PlannedOperation`` it computed and the
-    ``LogEntry`` it produced (``None`` in dry mode, which plans but never
-    applies); a barrier record carries the barrier and its ``outcome``. Both
-    kinds carry the ``wave`` number and the ``scope`` path so ``format_waves``
-    can group them and ``apply_report`` can slice a checkpoint's wave.
+        A step record carries the [`PlannedOperation`][reemote.drivers.PlannedOperation] it computed and the
+        [`LogEntry`][reemote.drivers.LogEntry] it produced (``None`` in dry mode, which plans but never
+        applies); a barrier record carries the barrier and its ``outcome``. Both
+        kinds carry the ``wave`` number and the ``scope`` path so [`format_waves`][reemote.drivers.format_waves]
+        can group them and ``apply_report`` can slice a checkpoint's wave.
 
-    Attributes:
-        wave (int): Zero-based wave number; incremented at each barrier
-            rendezvous.
-        scope (tuple[str, ...]): Scope path of the request or barrier, used to
-            group records under their role; empty at the root.
-        host (str): The host the record belongs to. Kept on every record for a
-            uniform render: a dry plan line has no ``LogEntry`` to name it.
-            Defaults to ``""``.
-        planned (PlannedOperation | None): The materialized plan for a step
-            record; ``None`` for a barrier record. Defaults to ``None``.
-        log (LogEntry | None): The applied log entry for a step record;
-            ``None`` in dry mode and for a barrier record. Defaults to
-            ``None``.
-        barrier (Barrier | None): The barrier for a barrier record; ``None``
-            for a step record. Defaults to ``None``.
-        outcome (Any): The barrier's result for a resolved barrier record;
-            ``None`` for a step record or an unresolved barrier. Defaults to
-            ``None``.
-        unknown (bool): ``True`` when dry mode parked on the barrier but never
-            ran it -- a conservative one-wave preview stops at the first
-            barrier, and a full preview marks an unresolvable action or control
-            barrier unknown per host. Defaults to ``False``.
-        assumed (bool): ``True`` when the barrier's outcome was derived or
-            synthesized rather than observed (an action/control stand-in or a
-            derived checkpoint) in a full dry preview. Defaults to ``False``.
-        estimated (bool): ``True`` on a step or barrier record reached
-            downstream of an earlier assumed barrier on the same host.
-            Defaults to ``False``.
-        truncated (str): On a terminal record carrying no ``planned``/``log``/
-            ``barrier``, the flattened ``TypeName: message`` reason a host's
-            full preview stopped after an assumption; empty otherwise.
-            Defaults to ``""``.
+        Attributes:
+            wave (int): Zero-based wave number; incremented at each barrier
+                rendezvous.
+            scope (tuple[str, ...]): Scope path of the request or barrier, used to
+                group records under their role; empty at the root.
+            host (str): The host the record belongs to. Kept on every record for a
+                uniform render: a dry plan line has no [`LogEntry`][reemote.drivers.LogEntry] to name it.
+                Defaults to ``""``.
+            planned (PlannedOperation | None): The materialized plan for a step
+                record; ``None`` for a barrier record. Defaults to ``None``.
+            log (LogEntry | None): The applied log entry for a step record;
+                ``None`` in dry mode and for a barrier record. Defaults to
+                ``None``.
+            barrier (Barrier | None): The barrier for a barrier record; ``None``
+                for a step record. Defaults to ``None``.
+            outcome (Any): The barrier's result for a resolved barrier record;
+                ``None`` for a step record or an unresolved barrier. Defaults to
+                ``None``.
+            unknown (bool): ``True`` when dry mode parked on the barrier but never
+                ran it -- a conservative one-wave preview stops at the first
+                barrier, and a full preview marks an unresolvable action or control
+                barrier unknown per host. Defaults to ``False``.
+            assumed (bool): ``True`` when the barrier's outcome was derived or
+                synthesized rather than observed (an action/control stand-in or a
+                derived checkpoint) in a full dry preview. Defaults to ``False``.
+            estimated (bool): ``True`` on a step or barrier record reached
+                downstream of an earlier assumed barrier on the same host.
+                Defaults to ``False``.
+            truncated (str): On a terminal record carrying no ``planned``/``log``/
+                ``barrier``, the flattened ``TypeName: message`` reason a host's
+                full preview stopped after an assumption; empty otherwise.
+                Defaults to ``""``.
 
-    Note: Implementation details
-        A frozen dataclass. ``unknown`` is a flag rather than a sentinel
-        ``outcome`` because a fact or control callable may legitimately return
-        ``None``. The ``assumed``/``estimated``/``truncated`` markers are inert
-        outside a ``preview_barriers`` dry run; ``estimated`` comes from the
-        host's assumed state captured at the start of the rendezvous, so the
-        first assumed barrier on a host is ``assumed`` but not ``estimated``.
+        Examples:
+            ::: examples.core.waves.run_waves_report.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_new_stage_record_fields_default_to_unmarked
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            A frozen dataclass. ``unknown`` is a flag rather than a sentinel
+            ``outcome`` because a fact or control callable may legitimately return
+            ``None``. The ``assumed``/``estimated``/``truncated`` markers are inert
+            outside a ``preview_barriers`` dry run; ``estimated`` comes from the
+            host's assumed state captured at the start of the rendezvous, so the
+            first assumed barrier on a host is ``assumed`` but not ``estimated``.
     """
 
     wave: int
@@ -377,38 +532,68 @@ class StageRecord:
 
 @dataclass
 class WaveReport:
-    """Per-wave plan/log records plus the merged ``ApplyReport`` of every wave.
+    """Per-wave plan/log records plus the merged [`ApplyReport`][reemote.drivers.ApplyReport] of every wave.
 
-    ``tree(show_outcomes=True, show_commands=False)`` renders the scope/wave
-    tree via ``format_waves``; ``results()`` renders the apply-phase results
-    summary table via ``format_results`` (or the empty string when nothing
-    applied, such as in a dry preview); ``merged()`` folds every applied entry
-    back into a plain ``ApplyReport`` -- the analogue of ``run()``'s report --
-    so existing consumers work
-    unchanged. ``apply_report(wave, scope)`` slices one wave's applied entries
-    to a scope prefix -- the value a checkpoint sends back -- and synthesizes
-    [`LogEntry`][reemote.drivers.LogEntry] values from dry step plans so a
-    preview checkpoint sees the same changed hosts an apply pass would produce.
+        ``tree(show_outcomes=True, show_commands=False)`` renders the scope/wave
+        tree via [`format_waves`][reemote.drivers.format_waves]; ``results()``
+        renders the apply-phase results summary table via
+        [`format_results`][reemote.drivers.format_results] (or ``""`` when nothing applied);
+        ``merged()`` folds every applied entry into an [`ApplyReport`][reemote.drivers.ApplyReport] like
+        [`run()`][reemote.drivers.run]'s report. ``apply_report(wave, scope)`` slices one wave's
+        entries to a scope prefix (the value a checkpoint sends back) and
+        synthesizes [`LogEntry`][reemote.drivers.LogEntry] values from dry step plans so a preview
+        checkpoint sees the same changed hosts an apply pass would produce.
 
-    Attributes:
-        records (list[StageRecord]): The flat execution log, steps then
-            barriers, in wave order.
-        wave_ids (list[int]): The waves that recorded at least one stage
-            record; an empty role appends nothing.
-        dry (bool): Whether the report came from a dry preview. Defaults to
-            ``False``.
-        preview_barriers (bool): Whether the dry preview was a full
-            barrier-resolving preview (``dry`` and ``preview_barriers``);
-            ``False`` for an apply report. Defaults to ``False``.
+        Attributes:
+            records (list[StageRecord]): The flat execution log, steps then
+                barriers, in wave order. Defaults to an empty list.
+            wave_ids (list[int]): The waves that recorded at least one stage
+                record; an empty role appends nothing. Defaults to an empty list.
+            dry (bool): Whether the report came from a dry preview. Defaults to
+                ``False``.
+            preview_barriers (bool): Whether the dry preview was a full
+                barrier-resolving preview (``dry`` and ``preview_barriers``);
+                ``False`` for an apply report. Defaults to ``False``.
 
-    Note: Implementation details
-        ``close_wave`` appends a wave to ``wave_ids`` only when the wave
-        produced a record; ``mark_unknown`` records every parked barrier of a
-        stopped conservative preview as unknown. Both are driver-internal
-        bookkeeping and hidden from the rendered class. Synthesized dry
-        ``LogEntry`` values live only in the value ``apply_report`` returns;
-        they are never appended to ``records``, so ``merged()`` and
-        ``results()`` stay free of applied entries for a dry report.
+        Examples:
+            ::: examples.core.waves.run_waves_report.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_wave_report_flags_default_false
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``close_wave`` appends a wave to ``wave_ids`` only when the wave
+            produced a record; ``mark_unknown`` records every parked barrier of a
+            stopped conservative preview as unknown. Both are driver-internal
+            bookkeeping and hidden from the rendered class. Synthesized dry
+            [`LogEntry`][reemote.drivers.LogEntry] values live only in the value ``apply_report`` returns;
+            they are never appended to ``records``, so ``merged()`` and
+            ``results()`` stay free of applied entries for a dry report.
     """
 
     records: list[StageRecord] = field(default_factory=list)
@@ -430,8 +615,8 @@ class WaveReport:
 
         A conservative dry preview (``preview_barriers=False``) stops the loop
         at the first parked barrier, so that barrier and everything after it on
-        each host is unknowable (design doc section 6.3). A full preview still
-        records an act or control barrier ``unknown`` when it cannot resolve it
+        each host is unknowable. A full preview still records an act or
+        control barrier ``unknown`` when it cannot resolve it
         without IO, but does so per host through ``_resolve_preview_barriers``
         rather than stopping the whole loop.
         """
@@ -449,15 +634,15 @@ class WaveReport:
     def apply_report(self, wave: int, scope: tuple[str, ...]) -> ApplyReport:
         """The applied entries of one wave, filtered to a ``scope`` prefix.
 
-        This is the checkpoint-facing slice: a ``CheckpointRequest`` sends it
-        back as its barrier result, so ``changed_hosts`` reads only the entries
-        the checkpoint's own role emitted (design doc sections 4.3, 7.3).
+        This is the checkpoint-facing slice: a [`CheckpointRequest`][reemote.stages.CheckpointRequest] sends it
+        back as its barrier result, so [`changed_hosts`][reemote.handlers.changed_hosts] reads only the entries
+        the checkpoint's own role emitted.
 
         A dry preview applies nothing, so its step records carry a
-        ``PlannedOperation`` and no ``LogEntry``. To keep a preview checkpoint
-        seeing the same ``changed_hosts`` an apply pass would produce, a dry
-        step contributes a ``LogEntry`` synthesized from its planned operation
-        (including a ``when``-skipped one, design doc section 6, F1/F2). Those
+        [`PlannedOperation`][reemote.drivers.PlannedOperation] and no [`LogEntry`][reemote.drivers.LogEntry]. To keep a preview checkpoint
+        seeing the same [`changed_hosts`][reemote.handlers.changed_hosts] an apply pass would produce, a dry
+        step contributes a [`LogEntry`][reemote.drivers.LogEntry] synthesized from its planned operation
+        (including a ``when``-skipped one). Those
         synthesized entries live only in the value returned here; they are never
         appended to ``records``, so ``merged()`` and ``results()`` stay free of
         applied entries for a dry report. Barrier records (``planned`` is
@@ -496,9 +681,9 @@ class WaveReport:
     def tree(
         self, *, show_outcomes: bool = True, show_commands: bool = False
     ) -> str:
-        """The scope/wave tree; a method alias for ``format_waves``.
+        """The scope/wave tree; a method alias for [`format_waves`][reemote.drivers.format_waves].
 
-        ``show_outcomes`` is forwarded to ``format_waves``; passing ``False``
+        ``show_outcomes`` is forwarded to [`format_waves`][reemote.drivers.format_waves]; passing ``False``
         keeps barrier lines to their labels (an unresolved dry-preview barrier
         still shows ``unknown until run``). ``show_commands=True`` includes the
         indented ``$ command`` lines under applied steps; the default omits
@@ -512,41 +697,80 @@ class WaveReport:
         """The apply-phase results summary table, or ``""`` when nothing applied.
 
         A dry preview applies nothing: every step record carries a
-        ``PlannedOperation`` and no ``LogEntry``, so ``merged()`` is empty and
+        [`PlannedOperation`][reemote.drivers.PlannedOperation] and no [`LogEntry`][reemote.drivers.LogEntry], so ``merged()`` is empty and
         the empty string is returned. Only an applied report produces a table.
-        The table itself is rendered by ``format_results`` from ``merged()``.
+        The table itself is rendered by [`format_results`][reemote.drivers.format_results] from ``merged()``.
         """
         return format_results(self.merged())
 
 
 async def materialize(
-    host: Host, cache: FactCache, request: OperationRequest, *, planning: bool = False
-):
+    host: Host,
+    cache: FactCache,
+    request: OperationRequest,
+    *,
+    planning: bool = False,
+) -> tuple[OpContext, list[Command]]:
     """Fully materialize an operation's async command generator.
 
-    Returns ``(ctx, commands)``. Materializing computes ``ctx.changed``; it is
-    a coroutine because the operation awaits facts, which gather their values
-    asynchronously.
+        Materializing awaits the operation's fact reads and computes
+        ``ctx.changed``/``ctx.reason``; nothing is sent to the host here.
 
-    ``planning`` is threaded onto the ``OpContext`` for the phases that read
-    state and never send a command -- a dry prepare, a ``dry=True`` wave step.
-    It is ``False`` by default, so an operation's missing-input check stays
-    strict everywhere a materialization is followed by ``send_command``: only
-    a preview may trade a ``ValueError`` for a plan line naming the input it
-    could not see.
+        Args:
+            host (Host): Host the operation is materialized against.
+            cache (FactCache): Fact cache used for the operation's fact reads.
+            request (OperationRequest): Request to materialize; its resolved
+                ``elevates()`` booleans are copied onto the context so internal
+                reads run with the same identity as the writes they guard.
+            planning (bool, optional): Set ``ctx.planning`` so preview phases can
+                trade a missing-input ``ValueError`` for a plan line. Keep
+                ``False`` for any materialization followed by [`send_command`][reemote.drivers.send_command].
+                Defaults to ``False``.
 
-    The request's resolved escalation decisions ride along, because the
-    identity a *read* must run as is a property of the request and not of the
-    operation: ``crontab.crontab`` edits the invoking user's table, so an
-    elevated request has to read the same table its ``crontab <spool>`` install
-    writes. ``Privilege.elevates()`` is the very projection ``send_command``,
-    ``command_shell`` and ``LogEntry`` are handed, so an operation's read and
-    the write it guards can never disagree about who runs.
+        **Returns:**
 
-    An operation must be an async generator function. Anything else -- e.g.
-    an action class passed to ``op()`` -- raises ``OperationError`` here rather
-    than failing obscurely in the ``async for``: actions execute immediately
-    and cannot run inside a deploy (see ``reemote.actions``).
+        ``(ctx, commands)`` -- the [`OpContext`][reemote.core.OpContext] and the list of [`Command`][reemote.commands.Command]
+        descriptors yielded by the operation in yield order.
+
+        Raises:
+            OperationError: If ``request.func`` is not an async-generator
+                function (e.g. an action class passed to [`op()`][reemote.core.op]).
+
+        Examples:
+            ::: examples.core.waves.dry_one_wave.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_files_ini_option.test_ini_option_dry_run_sends_nothing
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Builds [`OpContext`][reemote.core.OpContext] with the resolved ``sudo``/``su``/``doas`` flags
+            and collects every yielded command descriptor in yield order via an
+            async list comprehension.
     """
     if not inspect.isasyncgenfunction(request.func):
         raise OperationError(
@@ -571,32 +795,58 @@ async def gather_fact(
 ) -> dict[str, Any]:
     """Gather one fact across all hosts concurrently.
 
-    The driver-level fan-out that ``FactCache.get`` performs for a single
-    host: it runs ``fact_cls.process`` for every host at once via
-    ``asyncio.gather`` and returns a host-aligned mapping of ``host.name`` to
-    that host's gathered value. Hosts are independent -- each owns its own
-    connection and (in tests) its own simulated state -- so the per-host reads
-    overlap on the network instead of running one host at a time.
+        Runs ``fact_cls.process(host, *args, **kwargs)`` on every host at once.
+        Any exception other than [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError] propagates unchanged.
 
-    ``asyncio.gather`` preserves input order in its result list, so zipping the
-    hosts with the gathered values keeps the mapping deterministic regardless
-    of the order in which individual hosts finish. A dict keyed by host name is
-    returned rather than a positional list so a caller can look a value up
-    without re-deriving the inventory order (the mapping is keyed by host
-    name, ``{host: value}``).
+        Args:
+            hosts (Iterable[Host]): Hosts to read the fact on.
+            fact_cls (type): Fact class exposing ``async def process(host, ...)``.
+            *args (Any): Positional arguments forwarded to ``process``.
+            **kwargs (Any): Keyword arguments forwarded to ``process``.
 
-    ``fact_cls`` is a fact class exposing an ``async def process(host, ...)``
-    classmethod (e.g. ``DnfRepositories``); ``args``/``kwargs`` are forwarded to
-    it verbatim, exactly as ``FactCache.get`` does. A coroutine, because each
-    fact's ``process`` gathers its value asynchronously.
+        **Returns:**
 
-    Because the hosts are read concurrently, several may lack the command the
-    fact runs at once. Per-host ``CommandNotFoundError`` instances (exit 127)
-    are therefore collected (via ``return_exceptions=True``) and merged into
-    a single aggregate naming every host missing the command -- the same
-    treatment ``run_prepare`` gives ``HostConnectionError`` -- rather than
-    reporting only the first to fail. Any other exception is a genuine error
-    and propagates unchanged.
+        ``dict[str, Any]`` mapping each ``host.name`` to its gathered value, in
+        input host order (coroutine result).
+
+        Raises:
+            CommandNotFoundError: Aggregate naming every host whose fact read
+                exited 127 (per-host errors merged via ``aggregate``).
+
+        Examples:
+            ::: examples.core.waves.barrier_fact.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_files_edit.test_gather_fact_reads_file_contents_across_hosts
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Uses ``asyncio.gather(..., return_exceptions=True)`` so concurrent
+            exit-127 failures are all collected before raising one aggregate.
     """
     async def _load(host: Host) -> Any:
         return await load_fact(fact_cls, host, *args, **kwargs)
@@ -627,49 +877,84 @@ def command_shell(
     doas_user: str | None = None,
     env: Mapping[str, str] | Iterable[tuple[str, str]] | None = None,
 ) -> str:
-    """Render the shell string a command descriptor runs as (the loggable form).
+    """Render the loggable shell string for a command descriptor.
 
-    Command descriptors stay dumb (design doc section 4.5); turning one into
-    shell text is the driver's job. With ``doas``, ``sudo`` and/or ``su`` this
-    is the elevated form the apply log shows; it is deliberately credential-free
-    -- when the host's ``privilege`` carries a password the real transport runs
-    it under an askpass helper (see ``Host.run_shell_privileged``), plumbing this
-    rendering never exposes so the password cannot leak into ``format_log``.
-    ``send_command`` also calls it with the flags off to get the plain
-    descriptor shell it hands to the transport. A ``TransferCommand`` is never
-    elevated -- it copies over the connection's scp channel as the login user --
-    so its rendering is returned without any ``doas``/``sudo``/``su`` prefix
-    even when the flags are set.
+        Deliberately credential-free: passwords never appear (real elevated
+        execution passes them via askpass plumbing), whereas ``env`` values are
+        ordinary command text and **do** appear in the output. Escalation wrappers
+        combine in the fixed order ``doas`` then ``sudo`` then ``su`` (``doas``
+        outermost, ``su`` innermost). Run-as users come from the host's inventory
+        ``privilege`` section, never from the operation.
 
-    The escalations combine in the fixed order ``doas`` then ``sudo`` then
-    ``su``: ``doas`` is the outermost prefix and ``su`` the innermost, so a
-    request flagged all three renders as ``doas -n [-u <doas_user>]``,
-    ``sudo [-u <sudo_user>]``, then ``su <su_user> -c '<shell>'``.
+        [`TransferCommand`][reemote.commands.TransferCommand] returns its plain ``shell()`` string before both
+        ``env`` and escalation prefixes (transfers always run unprivileged).
+        [`WaitCommand`][reemote.commands.WaitCommand] skips ``env`` here and in [`send_command`][reemote.drivers.send_command]; note that
+        [`command_shell`][reemote.drivers.command_shell] still adds ``doas``/``sudo``/``su`` prefixes to a
+        [`WaitCommand`][reemote.commands.WaitCommand]'s log string when the flags are set, whereas real waits
+        are never elevated by [`send_command`][reemote.drivers.send_command].
 
-    ``sudo_user``/``su_user``/``doas_user`` are the run-as users taken from the
-    host's inventory ``privilege`` section (never from the operation).
-    ``sudo_user`` is emitted as ``sudo -u <user>`` except that ``root`` --
-    sudo's own default target -- collapses to a bare ``sudo``. ``su_user`` is
-    emitted as ``su <user> -c`` except that ``None``/``root`` -- su's default
-    target -- collapses to a bare ``su -c``. ``doas_user`` is emitted as
-    ``doas -n -u <user>`` except that ``None``/``root`` collapses to a bare
-    ``doas -n`` (doas is passwordless, so no credential is ever rendered).
+        Args:
+            cmd (Command): Command descriptor to render (an object with
+                ``shell()``, or a plain string via ``str(cmd)``).
+            sudo (bool, optional): Prefix with ``sudo``. Defaults to ``False``.
+            sudo_user (str | None, optional): Run-as user for ``sudo -u <user>``;
+                ``"root"`` collapses to bare ``sudo``. Defaults to ``None``.
+            su (bool, optional): Wrap with ``su``. Defaults to ``False``.
+            su_user (str | None, optional): Target for ``su <user> -c``;
+                ``None``/``"root"`` collapses to ``su -c``. Defaults to ``None``.
+            doas (bool, optional): Prefix with ``doas -n`` (non-interactive,
+                passwordless). Defaults to ``False``.
+            doas_user (str | None, optional): Run-as user for
+                ``doas -n -u <user>``; ``None``/``"root"`` collapses to ``doas -n``.
+                Defaults to ``None``.
+            env (Mapping[str, str] | Iterable[tuple[str, str]] | None, optional):
+                Environment variables rendered by ``actions._env_prefix`` as a
+                shell-quoted ``env K=V ...`` prefix *innermost* (inside every
+                escalation wrapper), e.g. ``sudo env K=V cmd``; under ``su``
+                inside the quoted ``-c`` payload. Keep secrets out of ``env``
+                because values are logged. ``None`` or empty adds no prefix.
+                Defaults to ``None``.
 
-    ``env`` (a mapping or the normalized tuple of pairs an
-    ``OperationRequest`` stores) is rendered by ``actions._env_prefix`` -- the
-    same helper the ``Shell``/``Script`` actions use -- as a shell-quoted
-    ``env K=V ...`` prefix placed *innermost*: immediately around the
-    descriptor's own command text, inside every ``doas``/``sudo``/``su``
-    wrapper, so the variables reach the command that runs instead of the
-    outer shell (``sudo env http_proxy=<url> apt-get update``; under ``su``
-    they ride inside the quoted payload). Unlike a password they *are* command
-    text, so they appear in the log line -- which matches the actions' ``env``
-    behaviour and is why a secret belongs in the inventory's ``privilege``
-    section, never in ``env``. ``None``/empty adds no prefix. A descriptor that
-    runs no shell text has no environment to set: ``TransferCommand`` returns
-    before the prefix and ``WaitCommand`` (which polls a fact) skips it, so a
-    silently-ignored ``env`` on those two is the documented contract rather
-    than a rendering gap.
+        **Returns:**
+
+        Shell command text as shown in log output.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_commands.test_command_shell_renders_plain_and_elevated
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            [`send_command`][reemote.drivers.send_command] calls this once with escalation flags off and
+            ``env`` set to build the wire command (``env K=V <shell>``), then lets
+            [`Host.run_shell_privileged`][reemote.hosts.Host.run_shell_privileged] add the outer wrappers, keeping the
+            logged prefix and the executed command aligned.
     """
     shell = cmd.shell() if hasattr(cmd, "shell") else str(cmd)
     # A transfer rides the connection's scp channel as the login user; the
@@ -767,60 +1052,71 @@ async def send_command(
 ) -> None:
     """Execute one command descriptor on a host.
 
-    Two paths, chosen by the seams the host provides:
+        Dispatches by descriptor kind on real hosts: [`TransferCommand`][reemote.commands.TransferCommand] copies
+        via ``cmd.transfer(host)`` (scp) and [`WaitCommand`][reemote.commands.WaitCommand] awaits ``cmd.wait(host)``
+        -- both ignore ``sudo``/``su``/``doas`` and ``env``. Other commands run
+        through ``host.run_shell(check=True)`` or ``host.run_shell_privileged``
+        (elevation flags apply here).
 
-    - The test framework's ``SimulatedHost`` exposes an ``execute_command``
-      seam; when present it applies the command's simulated effect (so
-      subsequent fact reads observe the change) and nothing is sent anywhere.
-      ``env`` is irrelevant here -- the simulation runs no shell, so there is no
-      environment to set -- but ``sudo``/``su``/``doas`` *are* forwarded: a
-      descriptor that acts on the *invoking identity* has to
-      mutate the state that identity owns, and the simulator is the only place
-      that state lives. ``CrontabInstallCommand`` is exactly that descriptor --
-      unforwarded flags are what let an elevated crontab write and a
-      login-user crontab read agree in the simulation while both diverged on a
-      real host. This is the path pytest always takes.
-    - Any other host -- a plain library ``Host`` built from a real inventory
-      entry -- dispatches on the descriptor kind. A ``TransferCommand`` (e.g.
-      ``files.put``'s ``PutCommand``, ``files.get``'s ``GetCommand``) copies
-      over the connection's own transport via the descriptor's ``transfer``
-      (asyncssh's scp), never through a shell, so the ``sudo``/``su``/``doas``
-      escalation flags do not apply to it and are ignored. A ``WaitCommand``
-      (e.g. ``server.wait_service``'s ``WaitForFactCommand``) likewise runs
-      no shell: the driver awaits the descriptor's ``wait``, which polls the
-      host until its condition holds or raises ``WaitTimeoutError``; the
-      escalation flags are ignored for it too, and so is ``env``, for the same
-      reason -- no command runs whose environment could be set. Anything else
-      runs the command's shell over asyncssh, using the host's ``connection``
-      data. An elevated request
-      (``doas``, ``sudo`` and/or ``su``) goes
-      through ``host.run_shell_privileged``, which applies the run-as users and
-      any passwords (via askpass helpers) sourced from the inventory, in the
-      fixed order ``doas`` then ``sudo`` then ``su``; an unprivileged one goes
-      through ``host.run_shell``. Either way a non-zero exit raises
-      ``CommandError`` (fail-fast), so a command that fails -- a permission
-      error, a broken package transaction -- is never silently reported as
-      applied. A failure doas, sudo or su reports as its *own* authentication
-      rejection (a wrong or missing password, or a doas denial) raises
-      ``PrivilegeError`` instead, which ``run_apply``
-      aggregates across hosts exactly as ``run_prepare`` aggregates
-      ``HostConnectionError``.
+        Args:
+            host (Host): Target host.
+            cmd (Command): Command descriptor to execute.
+            sudo (bool, optional): Elevate with ``sudo``. Defaults to ``False``.
+            su (bool, optional): Elevate with ``su``. Defaults to ``False``.
+            doas (bool, optional): Elevate with ``doas``. Defaults to ``False``.
+            env (Mapping[str, str] | Iterable[tuple[str, str]] | None, optional):
+                Environment overrides for shell commands, threaded through
+                [`command_shell`][reemote.drivers.command_shell] so the wire and log prefixes match. Ignored for
+                transfers and waits. Defaults to ``None``.
 
-    ``env`` -- the request's environment overrides, as a mapping or the
-    normalized tuple of pairs -- reaches the transport through the *same*
-    rendering the log shows: ``command_shell`` is called once with the flags
-    off and ``env`` set, which produces ``env K=V <shell>``, and the
-    escalation then wraps that text (``host.run_shell_privileged`` adds
-    ``doas``/``sudo``/``su`` around it). Threading the value through this one
-    function -- rather than only the flag-on rendering ``format_log`` uses --
-    is what keeps the loggable prefix and the wire prefix from diverging: the
-    plan/log text and the executed text are built by the same code.
+        **Returns:**
 
-    Every path emits one trace event when a sink is installed: the shell path
-    through the host wrappers, and the simulated, transfer and wait branches
-    directly, so every command kind is visible at ``-vv`` and a failed
-    transfer or timed-out wait emits a failure event (with its command and
-    error output) before re-raising.
+        ``None``.
+
+        Raises:
+            CommandError: On non-zero shell exit ([`CommandNotFoundError`][reemote.hosts.CommandNotFoundError] on exit
+                127 via ``run_shell``) or a failed transfer.
+            PrivilegeError: On an escalation credential/authorization rejection.
+            WaitTimeoutError: If a [`WaitCommand`][reemote.commands.WaitCommand] condition times out.
+            HostConnectionError: If the host connection fails.
+
+        Examples:
+            ::: examples.core.waves.barrier_fact.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_commands.test_send_command_hands_the_raw_text_to_the_transport
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            When ``host`` exposes an ``execute_command`` seam (``SimulatedHost``)
+            nothing is sent: ``execute(cmd, sudo=sudo, su=su, doas=doas)`` mutates
+            simulated state with the escalation flags forwarded (for
+            invoking-identity state) and ``env`` ignored. Every branch emits a
+            trace event via ``emit_command`` (failures emit before re-raising).
     """
     execute = getattr(host, "execute_command", None)
     if execute is not None:
@@ -886,14 +1182,14 @@ async def _prepare_host(
     """Prepare one host: collect its request sequence and materialize the plan.
 
     Independent of every other host -- it owns its own prepare-phase
-    ``FactCache`` and generator -- so ``run_prepare`` gathers this across the
+    [`FactCache`][reemote.core.FactCache] and generator -- so [`run_prepare`][reemote.drivers.run_prepare] gathers this across the
     whole inventory to overlap the fact reads over SSH. Within a host the
     requests are materialized in order against pre-deployment state (prepare
     never sends commands, so nothing mutates between them).
 
     ``planning`` marks a prepare that will never be applied -- the prepare of a
-    ``dry=True`` ``run()`` -- and reaches every operation through
-    ``materialize``. The prepare of a *full* run stays strict, so a missing
+    ``dry=True`` [`run()`][reemote.drivers.run] -- and reaches every operation through
+    [`materialize`][reemote.drivers.materialize]. The prepare of a *full* run stays strict, so a missing
     input still fails before a single command is sent.
 
     A request whose ``when`` guard fails on this host is *not* materialized:
@@ -903,10 +1199,10 @@ async def _prepare_host(
     static inventory data only, so the apply phase reaches the same decision.
 
     The deploy body itself is checked against the "yield requests" contract
-    while it is consumed (see ``core.DeployRequestError``): the invocation runs
-    inside a ``_RequestCounter`` so every ``op()`` call is tallied, each item the
+    while it is consumed (see [`core.DeployRequestError`][reemote.core.DeployRequestError]): the invocation runs
+    inside a ``_RequestCounter`` so every [`op()`][reemote.core.op] call is tallied, each item the
     body produces is type-checked and charged as yielded, a body that returns no
-    iterable at all (a ``def deploy`` that calls ``op()`` without ever yielding)
+    iterable at all (a ``def deploy`` that calls [`op()`][reemote.core.op] without ever yielding)
     is refused here rather than as a bare ``TypeError`` from ``list()``, and a
     request that was built but never handed over is reported once the body is
     exhausted. All of it happens before a single command is sent.
@@ -968,31 +1264,75 @@ async def _prepare_host(
 async def run_prepare(
     hosts: Iterable[Host], deploy_func: Callable, *, planning: bool = False
 ) -> tuple[list[HostRuntime], dict[str, list[PlannedOperation]]]:
-    """Prepare phase: invoke each host's generator and materialize the plan.
+    """Prepare phase: materialize each host's plan without sending commands.
 
-    Returns ``(runtimes, plans)``. Fact reads go through the prepare-phase
-    cache and reflect pre-deployment state; nothing is executed. Each host is
-    prepared concurrently via ``asyncio.gather`` (hosts are independent), and
-    the results come back in input order, so ``runtimes`` and ``plans`` stay
-    deterministic. A coroutine, because materializing awaits operations and
-    their facts.
+        Fact reads reflect pre-deployment state through a per-host prepare-phase
+        [`FactCache`][reemote.core.FactCache]. A request whose ``when`` guard fails is recorded as a
+        ``skipped`` plan entry without materializing (no facts read, no commands
+        built), so guards must read only static inventory data. Exceptions other
+        than [`HostConnectionError`][reemote.hosts.HostConnectionError] propagate unchanged.
 
-    ``planning`` is forwarded to every ``_prepare_host`` and so to every
-    operation, which lets an operation report a plan line for an input the
-    deploy itself has not produced yet instead of raising. ``run()`` passes it
-    only for ``dry=True``.
+        Args:
+            hosts (Iterable[Host]): Hosts to prepare concurrently.
+            deploy_func (Callable): Deploy generator function called per host.
+            planning (bool, optional): Forward planning mode to [`materialize`][reemote.drivers.materialize]
+                so inputs a later request creates are reported as plan lines
+                instead of raising; used by [`run(dry=True)`][reemote.drivers.run]. Defaults to
+                ``False``.
 
-    The ``_deploy_phase`` wrapper holds the in-deploy guard for the whole
-    phase: a ``gather_action`` call from a deploy generator raises
-    ``ActionInDeployError`` immediately (actions execute at once and would
-    mutate hosts during prepare).
+        **Returns:**
 
-    Because the hosts connect concurrently, several may fail to be reached at
-    once. Per-host ``HostConnectionError`` instances are therefore collected
-    (via ``return_exceptions=True``) and merged into a single aggregate naming
-    every unreachable host, so the caller learns about all of them together
-    rather than only the first to fail. Any other exception is a genuine error
-    and propagates unchanged.
+        ``(runtimes, plans)`` -- `list[`[`HostRuntime`][reemote.core.HostRuntime]`]` in input order and a
+        `dict[str, list[`[`PlannedOperation`][reemote.drivers.PlannedOperation]`]]` keyed by ``host.name`` (coroutine
+        result).
+
+        Raises:
+            HostConnectionError: Aggregate naming all hosts that could not be
+                reached.
+            DeployRequestError: If a deploy body returns a non-iterable, yields a
+                non-[`OperationRequest`][reemote.core.OperationRequest] item, or builds requests it never yields.
+            OperationError: If a yielded operation is not an async-generator
+                function.
+            ActionInDeployError: If the body calls [`gather_action`][reemote.actions.gather_action].
+
+        Examples:
+            ::: examples.core.composition.two_deploy_split.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_deploy_request_error.test_dropped_request_aborts_before_anything_is_sent
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Each ``_prepare_host`` runs inside a ``_RequestCounter`` (checked when
+            the body is exhausted) and re-invokes ``deploy_func(host)`` for the
+            returned [`HostRuntime`][reemote.core.HostRuntime] because generators cannot be replayed. The
+            ``@_deploy_phase`` decorator holds the in-deploy guard for the whole
+            phase, and ``asyncio.gather(..., return_exceptions=True)`` aggregates
+            [`HostConnectionError`][reemote.hosts.HostConnectionError] instances.
     """
     host_list = list(hosts)
     results = await asyncio.gather(
@@ -1025,7 +1365,7 @@ async def _apply_host_step(rt: HostRuntime) -> LogEntry | None:
     Returns ``None`` when the host is idle this step (finished, or no request
     pulled). Commands within the host are sent sequentially -- some sequences
     are order-dependent -- so concurrency is only across hosts, provided by
-    ``run_apply`` gathering this coroutine for every active host.
+    [`run_apply`][reemote.drivers.run_apply] gathering this coroutine for every active host.
 
     A request whose ``when`` guard fails on this host returns a ``skipped``
     log entry without materializing or sending anything -- the request still
@@ -1083,39 +1423,72 @@ async def run_apply(
     runtimes: Iterable[HostRuntime],
     plans: dict[str, list[PlannedOperation]] | None = None,
 ) -> ApplyReport:
-    """Apply phase: advance all host generators in lockstep.
+    """Apply phase: advance all host generators in lockstep and run requests.
 
-    All hosts execute their Nth request before any host pulls request
-    N+1. Within a step the per-host execution (materialize + send) runs
-    concurrently across hosts via ``asyncio.gather``; the gather join is the
-    barrier between steps, and results are collected in host order so the log
-    stays deterministic. The request pull and the determinism check stay
-    synchronous and complete before anything is sent. If ``plans`` is given,
-    each pulled request sequence is checked against the plan; a mismatch
-    raises ``DeterminismError``. The ``_deploy_phase`` wrapper holds the
-    in-deploy guard here too, so an action called from a generator body
-    raises ``ActionInDeployError`` in apply exactly as it does in prepare.
+        All hosts execute their Nth request before any host pulls request N+1.
+        Within a step hosts run concurrently via ``asyncio.gather`` and results
+        are appended in host order; commands within one host run sequentially.
+        All pulls and determinism checks for a step finish synchronously before
+        anything is sent. Guard-skipped requests still consume their lockstep
+        slot and are logged with ``skipped=True``. Command and transport
+        exceptions (such as [`CommandError`][reemote.hosts.CommandError]) propagate unchanged and abort.
 
-    Because a step's hosts execute concurrently, several may have their
-    elevation rejected at once. Per-host ``PrivilegeError`` instances are
-    therefore collected (via ``return_exceptions=True``) and merged into a
-    single aggregate naming every host whose credentials failed, so one bad
-    ``sudo_password`` is reported for the whole inventory at once -- the same
-    treatment ``run_prepare`` gives ``HostConnectionError``. Any other
-    exception is a genuine error and propagates unchanged, so a ``CommandError``
-    or a bug still aborts the run.
+        Args:
+            runtimes (Iterable[HostRuntime]): Host runtimes from [`run_prepare`][reemote.drivers.run_prepare]
+                (or hand-built).
+            plans (dict[str, list[PlannedOperation]] | None, optional): Plan to
+                check pulled requests against by value; ``None`` skips the
+                determinism check. Defaults to ``None``.
 
-    The pull is also where the "yield requests" contract is enforced in apply
-    (mirroring ``_prepare_host``): each pull runs inside the runtime's
-    ``_RequestCounter`` so ``op()`` calls in the body are tallied, every pulled
-    item is type-checked as an ``OperationRequest``, and a body that finishes
-    having built more requests than it yielded raises ``DeployRequestError`` --
-    aggregated across the hosts of the step, since a lockstep step pulls from
-    every active host at once. A runtime the caller assembled itself, with no
-    deploy accounting to speak of, still gets the type check.
+        **Returns:**
 
-    A coroutine, because commands are executed via the async
-    ``send_command``.
+        [`ApplyReport`][reemote.drivers.ApplyReport] with one [`LogEntry`][reemote.drivers.LogEntry] per executed or skipped request in
+        step/host order (coroutine result).
+
+        Raises:
+            DeterminismError: If a pulled request sequence diverges from ``plans``.
+            DeployRequestError: If a body yields a non-request item or finishes
+                having built unyielded requests (combined across the step's hosts).
+            PrivilegeError: Aggregate of all per-host elevation rejections in the
+                failing step.
+            ActionInDeployError: If a generator body calls [`gather_action`][reemote.actions.gather_action].
+
+        Examples:
+            ::: examples.core.composition.two_deploy_split.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_privilege_errors.test_run_apply_reports_a_single_host_with_a_rejected_credential
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Recreates ``rt.fact_cache = FactCache(rt.host, phase="apply")`` before
+            each pull so body fact reads see prior steps' writes. Applies run via
+            ``_apply_host_step`` ([`materialize`][reemote.drivers.materialize] + [`send_command`][reemote.drivers.send_command] only when
+            ``ctx.changed``); ``@_deploy_phase`` holds the action guard.
     """
     report = ApplyReport()
     active = [rt for rt in runtimes if not rt.done]
@@ -1188,7 +1561,56 @@ async def run_apply(
 
 
 def format_plan(plans: dict[str, list[PlannedOperation]]) -> str:
-    """Render plan output as shown in design doc section 10."""
+    """Render a host-to-plan mapping as plain plan lines.
+
+        Args:
+            plans (dict[str, list[PlannedOperation]]): Mapping of host name to its
+                ordered planned operations.
+
+        **Returns:**
+
+        Newline-joined lines ``<host>: <name padded to 24> [<status>: <reason>]``
+        in dict and plan order, where ``<status>`` is ``skipped``, ``changed`` or
+        ``no change`` and ``<name>`` is the request's ``name`` or function name.
+
+        Examples:
+            ::: examples.core.waves.dry_one_wave.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_when.test_when_guard_skip_decision_is_visible_in_dry_run
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Pure string formatting with no side effects; ``skipped`` is tested
+            before ``changed`` (an entry with both flags set renders as
+            ``skipped``). Width ``<24`` is a minimum field width, not a
+            truncation, so longer names push the bracketed status right. Returns
+            ``""`` for an empty mapping or all-empty plan lists.
+    """
     lines = []
     for host_name, plan in plans.items():
         for planned in plan:
@@ -1203,18 +1625,63 @@ def format_plan(plans: dict[str, list[PlannedOperation]]) -> str:
 
 
 def format_log(report: ApplyReport, *, show_commands: bool = False) -> str:
-    """Render the apply-phase run log, optionally including generated commands.
+    """Render the apply-phase run log, optionally including commands.
 
-    With ``show_commands=True`` each changed entry is followed by an indented
-    ``$ command`` line per generated command. Each command line is the same
-    ``command_shell`` rendering the transport was handed, so the privilege
-    prefixes and the request's ``env K=V ...`` prefix appear exactly as
-    executed. That is deliberate and it is why an ``env`` value is *not*
-    redacted here: like the actions' ``env`` it is ordinary command text,
-    whereas a credential is never command text -- ``sudo``/``su``
-    passwords stay in the askpass plumbing that this rendering deliberately
-    does not see. With ``show_commands=False`` (the default) only the per-host
-    outcome lines are rendered.
+        With ``show_commands=True``, ``env`` values appear unredacted as part of
+        each ``env K=V ...`` prefix (ordinary command text, matching the wire
+        rendering). Passwords never appear because they live in askpass
+        plumbing outside [`command_shell`][reemote.drivers.command_shell].
+
+        Args:
+            report (ApplyReport): Report whose ``log`` entries are rendered in
+                order as ``<host>: <name padded to 24> [<status>: <reason>]``.
+            show_commands (bool, optional): Append a four-space-indented
+                ``$ <command>`` line per sent command after each ``changed``
+                entry, rendered with [`command_shell`][reemote.drivers.command_shell] and the entry's privilege
+                and ``env`` snapshots. Defaults to ``False``.
+
+        **Returns:**
+
+        Newline-joined log text (``""`` when ``report.log`` is empty).
+
+        Examples:
+            ::: examples.core.waves.run_waves_report.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_env.test_format_log_renders_the_entry_env
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``skipped`` is tested before ``changed``, and command lines are
+            emitted only under the ``changed`` branch (skipped or unchanged
+            entries never print ``entry.commands`` even if populated). Each ``$``
+            line passes the entry's stored ``sudo``/``su``/``doas`` flags, run-as
+            users and ``env`` snapshot into ``command_shell``; lines are joined
+            with newline characters and carry no trailing newline.
     """
     lines = []
     for entry in report.log:
@@ -1244,9 +1711,58 @@ def format_table(
 ) -> str:
     """Render ``rows`` as a plain fixed-width table under ``headers``.
 
-    Every column is padded to its widest cell plus four trailing spaces, and
-    the last column's padding is stripped so lines have no trailing whitespace.
-    No colour or ANSI escapes are emitted.
+        Emits plain text with no colour or ANSI escapes.
+
+        Args:
+            headers (Sequence[str]): Header cells; also sets the column count.
+            rows (Iterable[Sequence[str]]): Data rows (each cell's length is
+                measured with ``len``).
+            indent (str, optional): Prefix placed before every rendered line.
+                Defaults to four spaces (``"    "``).
+
+        **Returns:**
+
+        Newline-joined table text. Each column is padded to its widest header
+        or cell width plus four spaces, with trailing whitespace stripped.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_format_results_with_scope_omits_skipped_column_when_none_skipped
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Materializes ``rows`` once into ``all_rows`` (header row first) so the
+            width pass and render pass both see every row. Column widths are sized
+            to ``len(headers)``: shorter rows are fine, while a cell index past
+            ``headers`` raises ``IndexError`` during width measurement. ``ljust``
+            pads by character count and ``rstrip()`` on each assembled line
+            removes the trailing column's padding.
     """
     all_rows = [list(headers)] + [list(row) for row in rows]
     widths = [0] * len(headers)
@@ -1264,22 +1780,65 @@ def format_table(
 
 
 def format_results(report: ApplyReport) -> str:
-    """Render an ``ApplyReport`` as a results summary table.
+    """Render an [`ApplyReport`][reemote.drivers.ApplyReport] as a fixed-width results summary table.
 
-    Rows are grouped by ``(scope, operation name)``, in first-appearance order
-    of scope and then of name within each scope, so same-named operations from
-    different waves or roles are never pooled into one row. A ``Scope`` column
-    (``"/".join(scope)``, ``(root)`` when unscoped) is included only when at
-    least one entry carries a scope, keeping ``run()``'s unscoped table compact.
-    Columns are ``Hosts``, ``Changed`` and ``No Change``, plus ``Skipped`` only
-    when an entry was guard-skipped, and a ``Grand total`` row. Zero counts
-    render as ``-``. ``Hosts`` counts log entries, so a repeated operation on
-    one host counts once per execution and ``Changed`` + ``No Change`` +
-    ``Skipped`` always equals ``Hosts``.
+        Rows are grouped by ``(scope, name)`` in first-appearance order of scope
+        and then name within scope, so same-named operations from different waves
+        or roles are never pooled. ``Hosts`` counts log entries (once per
+        execution, not unique host names), so ``Changed + No Change + Skipped``
+        always equals ``Hosts``. There is no ``Error`` column because failures
+        abort the run before a report is produced.
 
-    Failure aborts the run before a report is produced, so there is no
-    ``Error`` column. An empty report (e.g. a dry preview, which has no
-    applied ``LogEntry`` records) renders as the empty string.
+        Args:
+            report (ApplyReport): Report to summarize.
+
+        **Returns:**
+
+        Table text with a ``Grand total`` row via [`format_table`][reemote.drivers.format_table], or ``""``
+        when ``report.log`` is empty (e.g. a dry preview). Columns are
+        ``Operation``, ``Hosts``, ``Changed``, ``No Change``, plus ``Scope``
+        (``"/".join(scope)`` or ``(root)``) when any entry is scoped and
+        ``Skipped`` when any entry was guard-skipped; zero counts render as ``-``.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_format_results_with_scope_omits_skipped_column_when_none_skipped
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Relies on Python dict insertion order for both the outer ``scope`` map
+            and per-scope ``entry.name`` maps (first-appearance order, no
+            sorting). ``skipped`` is counted before ``changed`` so a guard-skipped
+            entry never inflates ``Changed``. ``Scope`` is inserted at position 0
+            and ``Skipped`` appended only when non-default values exist anywhere;
+            the ``Grand total`` row uses an empty ``Scope`` cell and sums
+            ``totals`` across all groups before delegating to ``format_table``.
     """
     if not report.log:
         return ""
@@ -1370,33 +1929,80 @@ async def run(
     host_factory: Callable[[dict], Host] = Host.from_inventory,
     dry: bool = False,
 ) -> tuple[dict[str, list[PlannedOperation]], ApplyReport | None, list[Host]]:
-    """Top-level entry point: prepare, then apply (unless ``dry``).
+    """Two-phase entry point: prepare, then apply (unless ``dry=True``).
 
-    ``inventory`` is the user-supplied list of host dictionaries (see
-    ``hosts.py``). It is validated up front with ``validate_inventory`` --
-    it must be a list of dictionaries, each carrying at least ``host`` and
-    ``connection`` -- and raises ``InventoryError`` on bad input before any
-    host is materialized. Each entry is then materialized into a ``Host``
-    via ``host_factory``. The default factory builds plain library hosts;
-    the pytest suites inject a factory building ``SimulatedHost`` objects (the
-    test-framework class in ``tests/simulated_host.py``) so the simulation
-    stays out of the library. The ``examples/`` scripts use the default
-    factory and connect for real, so they mutate the hosts they target; the
-    two exceptions are
-    ``examples/core/composition/composed_family_tag_roles.py``, which
-    injects a simulated factory, and
-    ``examples/core/actions/action_in_deploy_guard.py``, whose guard fires during
-    prepare, before any transport is opened.
+        Validates ``inventory`` up front (even for a custom ``host_factory``),
+        builds the hosts, runs [`run_prepare`][reemote.drivers.run_prepare] and -- unless ``dry=True`` --
+        [`run_apply`][reemote.drivers.run_apply] with the plan for determinism checking. The driver owns
+        the materialized hosts and calls ``aclose()`` on each in a ``finally``.
 
-    Returns ``(plans, report, hosts)`` so callers can inspect the final
-    host state. A coroutine: both the prepare phase (which materializes
-    the plan) and the apply phase (which executes commands via the async
-    ``send_command``) are awaited.
+        ``dry=True`` prepares in planning mode: an operation whose input a later
+        request creates reports a plan line rather than raising, whereas a real
+        run's strict prepare fails before anything mutates.
 
-    ``dry=True`` prepares in planning mode: because nothing will be applied,
-    an operation whose input a later request of the same deploy creates
-    reports a plan line rather than raising. A full ``run()`` keeps its strict
-    prepare, so a mistyped input still fails before anything mutates.
+        Args:
+            inventory (list[dict]): Inventory dicts, each carrying ``host``,
+                ``family`` and ``connection``.
+            deploy_func (Callable): Deploy generator function called per host.
+            host_factory (Callable[[dict], Host], optional): Factory turning one
+                validated entry into a [`Host`][reemote.hosts.Host] (e.g. simulated hosts in tests).
+                Defaults to [`Host.from_inventory`][reemote.hosts.Host.from_inventory].
+            dry (bool, optional): Plan only, with planning-mode materialization.
+                Defaults to ``False``.
+
+        **Returns:**
+
+        ``(plans, report, hosts)`` tuple: ``plans`` maps host name to
+        `list[`[`PlannedOperation`][reemote.drivers.PlannedOperation]`]`, ``report`` is an [`ApplyReport`][reemote.drivers.ApplyReport] (or ``None``
+        when ``dry=True``), and ``hosts`` is the materialized `list[`[`Host`][reemote.hosts.Host]`]`
+        (coroutine result).
+
+        Raises:
+            InventoryError: If ``inventory`` fails upfront validation or
+                ``host_factory`` validation.
+            HostConnectionError: Aggregate of unreachable hosts in prepare.
+            CommandError: On a failed command during apply.
+            PrivilegeError: Aggregate of rejected elevations in an apply step.
+            DeterminismError: If apply diverges from the prepared plan.
+            DeployRequestError: If a deploy body breaks the yield contract.
+            OperationError: If a request is not an async-generator operation.
+            ActionInDeployError: If a deploy body calls [`gather_action`][reemote.actions.gather_action].
+            NotImplementedError: If a real host's ``connection`` has no address.
+
+        Examples:
+            ::: examples.core.composition.two_deploy_split.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_deploy_request_error.test_wellformed_deploy_with_several_yields_runs_clean
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``host_list`` is materialized before ``try``; ``finally`` awaits
+            ``aclose()`` on every materialized host that exposes it.
     """
     # Fail fast on a malformed inventory before materializing -- and
     # potentially connecting -- any host. The default factory validates each
@@ -1429,63 +2035,116 @@ async def run_waves(
     preview_barriers: bool = False,
     preview_fact_barriers: bool | None = None,
 ) -> tuple[WaveReport, list[Host]]:
-    """Plan and apply a barrier-aware deploy, one wave per prepare/apply cycle.
+    """Run a barrier-aware deploy one wave at a time, or preview it with ``dry``.
 
-    This is the resumable-deploy driver (design doc section 5). Each request is
-    materialized and applied in the same step, before the next is pulled, so a
-    wave needs no second invocation and no determinism comparison (section 6):
-    there is no plan/apply window in which the body could diverge. When every
-    active host has parked on a barrier (or finished), the parked barriers run
-    concurrently under one ``asyncio.gather`` -- the rendezvous *is* the fan-out
-    -- and each generator is resumed with its own sanitized result via
-    ``gen.send(value)``.
+        Each request is materialized and applied in the same step (no separate
+        prepare/apply replay and no determinism comparison). When all active
+        hosts park on barriers or finish, the parked barriers execute concurrently
+        in one ``asyncio.gather`` rendezvous and resume their generators via
+        ``gen.send(value)``. A role or barrier must never close host connections:
+        the driver owns the materialized hosts and closes them once in ``finally``.
 
-    ``inventory`` and ``host_factory`` behave exactly as in ``run()``: the list
-    is validated up front and each entry is materialized into a ``Host``. The
-    driver owns those hosts and closes them once in its own ``finally``, so a
-    barrier or a role must never close a connection (section 12, rule 4).
+        ``dry=True`` steps use planning-mode materialization so inputs staged by
+        earlier requests report plan lines rather than raising. The default dry
+        preview stops at the first parked barrier and marks it ``unknown``.
 
-    ``dry=True`` previews without mutating a host. By default it is a
-    one-wave preview: no barrier ever runs, and the first parked barrier is
-    recorded ``unknown`` and stops the loop, because a barrier's outcome may
-    depend on requests that were planned but never applied (section 6.3).
-    Passing ``preview_barriers=True`` (or the transitional alias
-    ``preview_fact_barriers=True``) resolves read-only ``FactRequest`` barriers
-    during the preview, derives ``CheckpointRequest`` results from the report
-    slice, and synthesizes ``ActionRequest`` and ``ControlRequest`` stand-ins
-    -- an action's synchronous, host-free ``preview_result`` hook (no action
-    ``process`` runs) and a control's ``preview`` value (its ``func`` is never
-    called), resuming those hosts. An action class without a
-    ``preview_result`` hook, or one whose hook raises, is recorded ``unknown``
-    and drops only its host. Facts still read pre-apply state and assumed
-    outcomes see a planned rather than an applied wave, so the preview is
-    best-effort. ``preview_barriers`` affects only ``dry=True``; apply ignores
-    it. Once a host has crossed an assumed barrier in a full preview, a
-    non-fatal error in its body, step or fact read truncates only that host --
-    it stops with a terminal truncation record while the other hosts finish;
-    transport, timeout, privilege, inventory, request-contract and driver
-    errors stay fatal, and a step's ``PrivilegeError`` is collected and
-    aggregated across hosts (design doc section 6, F4-F6).
+        Args:
+            inventory (list[dict]): Inventory dicts (``host``, ``family``,
+                ``connection`` required).
+            deploy_func (Callable[[Host], Generator[StageItem, Any, Any]]):
+                Role factory returning a generator yielding [`OperationRequest`][reemote.core.OperationRequest]
+                and barrier items ([`fact`](stages.md), [`act`](stages.md), [`checkpoint`](stages.md), [`control`](stages.md)).
+            host_factory (Callable[[dict], Host], optional): Factory materializing
+                one inventory entry. Defaults to [`Host.from_inventory`][reemote.hosts.Host.from_inventory].
+            dry (bool, optional): Preview without applying requests. Defaults
+                to ``False``.
+            preview_barriers (bool, optional): With ``dry=True``, continue past
+                barriers: [`FactRequest`][reemote.stages.FactRequest] reads run against real hosts (reading
+                pre-apply state for planned-but-unapplied changes, so results are
+                best-effort), [`CheckpointRequest`][reemote.stages.CheckpointRequest] results derive from report
+                slices, [`ActionRequest`][reemote.stages.ActionRequest] uses ``action_cls.preview_result`` (no
+                IO) and [`ControlRequest`][reemote.stages.ControlRequest] uses its ``preview`` value (``func``
+                never called). Derived/synthesized barriers mark the host
+                ``assumed`` and downstream records ``estimated``. An action with
+                a missing or raising ``preview_result`` hook is marked ``unknown``
+                and drops only that host. Ignored when ``dry=False``. Defaults
+                to ``False``.
+            preview_fact_barriers (bool | None, optional): Transitional alias for
+                ``preview_barriers`` (``True`` enables it). Defaults to ``None``.
 
-    The same reason makes a dry step a *planning* materialization: an
-    operation whose input an earlier request of this deploy stages reports
-    a plan line instead of raising on the host that does not have it yet, so
-    a spool-then-extract deploy previews in one wave. A ``dry=False`` step
-    stays strict, and on the wave path the strict read is not a problem for
-    that shape anyway -- requests apply one per step, so the spool has landed
-    before the extract reads it.
+        **Returns:**
 
-    Returns ``(report, hosts)`` so a caller can render ``report.tree()``, fold
-    ``report.merged()`` into the familiar ``ApplyReport``, and inspect the final
-    host state. A coroutine: steps send commands and barriers gather facts,
-    run actions and await control-side IO, all asynchronously.
+        ``(report, hosts)`` -- a [`WaveReport`][reemote.drivers.WaveReport] and the materialized `list[`[`Host`][reemote.hosts.Host]`]`
+        (coroutine result).
 
-    When a trace callback is installed with ``reemote.trace_events``, the
-    driver also emits stage progress events around every step
-    (``StepStartTrace``/``StepTrace``), barrier rendezvous
-    (``BarrierStartTrace``/``BarrierTrace``), preview truncation
-    (``PreviewStopTrace``) and closed wave (``WaveTrace``), carrying the wave
-    number, scope, host, outcome flags and elapsed seconds.
+        In a full preview (``dry=True, preview_barriers=True``), after a host has
+        crossed an assumed barrier a non-fatal error in its body, step or fact read
+        truncates only that host (recorded with ``truncated`` reason). Fatal errors
+        that still abort are listed under ``Raises:`` -- except for fact barriers
+        after an assumption, where [`CommandError`][reemote.hosts.CommandError] (and [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError],
+        e.g. a binary an assumed install would provide) also truncates only that
+        host.
+
+        Raises:
+            InventoryError: Invalid inventory entry or ``privilege.method``.
+            HostConnectionError: Unreachable or dropped host connection.
+            CommandError: Failed command or apply error (fatal after assumptions).
+            PrivilegeError: Rejected elevation (aggregated across step/rendezvous
+                hosts, and still fatal on an assumed host).
+            PrivilegeUnavailableError: No escalation tool available.
+            ConnectionTimeoutError: Action connection timeout.
+            WaitTimeoutError: Command wait timeout.
+            DeployRequestError: Yielded item outside [`StageItem`](stages.md) or unyielded
+                built requests/barriers.
+            UnhashableArgumentError: Unhashable [`op()`][reemote.core.op] argument.
+            OperationError: Non-async-generator operation.
+            ActionInDeployError: [`gather_action`][reemote.actions.gather_action] called inside a generator body
+                (including inside generator cleanup).
+            RoleRecursionError: Role ``yield from`` cycle without a base case.
+
+        Examples:
+            ::: examples.core.waves.run_waves_report.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_scoped_composition_groups_the_report_by_role
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Pulls run inside ``_stage_pull`` (request counter plus ``_deploy_guard``
+            for the pull only; ``_step`` and ``_run_barrier`` run outside it so
+            driver-executed ``action_cls.process`` barriers are unaffected).
+            ``_run_barrier`` awaits [`fact`](stages.md) via ``load_fact`` (fresh, uncached),
+            ``action_cls.process`` directly (not [`gather_action`][reemote.actions.gather_action], so host
+            connections stay open until the driver's ``finally``) and [`control`](stages.md)
+            via ``func(*args, **kwargs)``. Fatal/containment classification uses
+            ``_PREVIEW_FATAL_ERRORS`` and ``_PREVIEW_FACT_FATAL_ERRORS``. Trace
+            events emitted include ``StepStartTrace``/``StepTrace``,
+            ``BarrierStartTrace``/``BarrierTrace``, ``PreviewStopTrace`` and
+            ``WaveTrace``.
     """
     validate_inventory(inventory)
     preview_barriers = preview_barriers or bool(preview_fact_barriers)
@@ -1758,8 +2417,8 @@ def _pull_contained(
 
     Containment is active only when ``contain`` is true (a full dry preview),
     the host has already crossed an assumed barrier (``rt.assumed``) and the
-    exception is not in ``_PREVIEW_FATAL_ERRORS`` (design doc section 6,
-    F4). The exception has already unwound the generator and run its
+    exception is not in ``_PREVIEW_FATAL_ERRORS``. The exception has already
+    unwound the generator and run its
     ``finally`` blocks; the runtime is marked stopped so no later pull, step
     or rendezvous touches it, and its terminal truncation record is appended.
     Every other exception propagates unchanged.
@@ -1784,8 +2443,7 @@ def _truncate_preview(
     The reason is ``TypeName: message`` with newlines flattened to spaces,
     formatted once here so the text tree and the plan JSON agree. The
     record's scope is the last scope recorded for this host (root when none),
-    keeping the stop line grouped with the role that failed (design doc
-    section 6, F5).
+    keeping the stop line grouped with the role that failed.
     """
     reason = " ".join(f"{type(exc).__name__}: {exc}".splitlines())
     rt.stopped = True
@@ -1817,9 +2475,9 @@ def _pull(rt: WaveRuntime) -> None:
     The pull runs inside ``_stage_pull``, which installs both the request tally
     and the in-deploy guard for the duration of the body's execution. A body
     that runs out having built more items than it yielded raises the same
-    lost-request ``DeployRequestError`` the legacy phases raise; a body that
+    lost-request [`DeployRequestError`][reemote.core.DeployRequestError] the legacy phases raise; a body that
     recurses without a base case (a role that yields from itself) raises
-    ``RoleRecursionError``.
+    [`RoleRecursionError`][reemote.stages.RoleRecursionError].
     """
     with _stage_pull(rt.counter):
         try:
@@ -1861,9 +2519,9 @@ def _account_stage(
 ) -> None:
     """Type-check one yielded item and charge it to the host's tally.
 
-    The wave counterpart of ``core._account_request`` (design doc section 5.8):
-    it accepts the widened union -- an ``OperationRequest`` or any
-    ``Barrier`` -- and charges ``counter.yielded`` for
+    The wave counterpart of ``core._account_request``: it accepts the
+    widened union -- an [`OperationRequest`][reemote.core.OperationRequest] or any
+    [`Barrier`](stages.md) -- and charges ``counter.yielded`` for
     either, so ``counter.unyielded`` keeps meaning what it means today and a
     body that builds a request (or a barrier) with a constructor and then drops
     it is still caught when the generator runs out. ``counter`` is ``None`` for
@@ -1887,12 +2545,12 @@ def _account_stage(
 def _stage_pull(counter: _RequestCounter) -> Iterator[None]:
     """Install the request tally AND the in-deploy guard around one pull.
 
-    The guard must be active while the body runs (so a direct ``gather_action``
-    call raises ``ActionInDeployError`` at the call site) and inactive while the
+    The guard must be active while the body runs (so a direct [`gather_action`][reemote.actions.gather_action]
+    call raises [`ActionInDeployError`][reemote.actions.ActionInDeployError] at the call site) and inactive while the
     driver executes a barrier -- which is why it wraps the pull only, never
-    ``_step`` or ``_run_barrier`` (design doc section 5.3). ``_deploy_guard`` is
+    ``_step`` or ``_run_barrier``. ``_deploy_guard`` is
     the same context manager ``_deploy_phase`` holds for the whole of a legacy
-    phase, so a direct ``gather_action`` call raises on the wave path exactly as
+    phase, so a direct [`gather_action`][reemote.actions.gather_action] call raises on the wave path exactly as
     it does there.
     """
     with _tracked_requests(counter), _deploy_guard():
@@ -1904,10 +2562,10 @@ async def _step(
 ) -> tuple[PlannedOperation, LogEntry | None]:
     """Materialize one host's pulled request once and apply it in the same step.
 
-    This function is the whole determinism story for the wave path: ``materialize``
+    This function is the whole determinism story for the wave path: [`materialize`][reemote.drivers.materialize]
     is called once, its commands are sent in the same step, and there is no
-    second materialization to compare (design doc section 5.4). A fresh
-    ``FactCache`` per step -- exactly as ``run_apply`` does today -- lets an
+    second materialization to compare. A fresh
+    [`FactCache`][reemote.core.FactCache] per step -- exactly as [`run_apply`][reemote.drivers.run_apply] does today -- lets an
     operation that reads a fact see the effect of the requests already applied.
 
     A request whose ``when`` guard fails returns a ``skipped`` plan and log
@@ -1994,16 +2652,16 @@ async def _step(
 async def _run_barrier(rt: WaveRuntime, report: WaveReport, wave: int) -> Any:
     """Execute one parked host's barrier and return the value to send back.
 
-    No ``gather_fact``/``gather_action`` call appears here: the rendezvous *is*
-    the fan-out (design doc section 5.5). Each host calls its own fact or
+    No [`gather_fact`][reemote.drivers.gather_fact]/[`gather_action`][reemote.actions.gather_action] call appears here: the rendezvous *is*
+    the fan-out. Each host calls its own fact or
     action, all parked hosts run concurrently under one ``asyncio.gather``, and
     the action's connection is **not** closed -- the driver owns hosts and
-    closes them once in ``run_waves``'s ``finally``. This is why the loop calls
+    closes them once in [`run_waves`][reemote.drivers.run_waves]'s ``finally``. This is why the loop calls
     ``action_cls.process(...)`` directly rather than ``_gather_action``, whose
     ``finally`` closes every host it touched.
 
     A checkpoint touches no host: its result is the just-closed wave's report,
-    already sliced to the checkpoint's scope, so ``changed_hosts`` only ever
+    already sliced to the checkpoint's scope, so [`changed_hosts`][reemote.handlers.changed_hosts] only ever
     reads ``.log``.
     """
     barrier = rt.parked
@@ -2035,14 +2693,14 @@ def _collect_steps(
     ``asyncio.gather`` returns in input order, so zipping ``stepped`` with
     ``outcomes`` keeps the report host-ordered and gives each record its host
     name (needed to render a dry plan line, whose ``log`` is ``None``).
-    ``PrivilegeError`` outcomes are collected first and aggregated after the
-    loop, on assumed and unassumed hosts alike (design doc section 5.6); a
+    [`PrivilegeError`][reemote.hosts.PrivilegeError] outcomes are collected first and aggregated after the
+    loop, on assumed and unassumed hosts alike; a
     non-contained error on another host in the same loop raises first.
     In a full preview, any other non-fatal error on an assumed host truncates
     only that host: its suspended generator is closed by the guarded helper,
     a terminal truncation record replaces the failed step, and the loop
-    continues (design doc section 6, F4). Every other exception still aborts
-    at once, so a ``CommandError``, contract bug or apply failure stops the
+    continues. Every other exception still aborts
+    at once, so a [`CommandError`][reemote.hosts.CommandError], contract bug or apply failure stops the
     run. A step on a host reached downstream of a derived or synthesized
     barrier is stamped ``estimated`` from the runtime's ``assumed`` flag.
     """
@@ -2086,14 +2744,14 @@ def _collect_barriers(
     """Record each barrier's outcome and return the values to resume with.
 
     Barrier failures are aggregated across hosts by ``_aggregate_action_errors``
-    -- the very helper ``gather_action``'s fan-out uses -- so the rendezvous
-    reports ``HostConnectionError`` then ``ConnectionTimeoutError`` then
-    ``PrivilegeError`` with identical precedence and re-raises anything else at
-    once (design doc sections 5.6, 11.4). A non-zero **action** exit is data,
-    not an exception, because ``Shell.process`` returns a ``Result``.
+    -- the very helper [`gather_action`][reemote.actions.gather_action]'s fan-out uses -- so the rendezvous
+    reports [`HostConnectionError`][reemote.hosts.HostConnectionError] then [`ConnectionTimeoutError`][reemote.actions.ConnectionTimeoutError] then
+    [`PrivilegeError`][reemote.hosts.PrivilegeError] with identical precedence and re-raises anything else at
+    once. A non-zero **action** exit is data,
+    not an exception, because ``Shell.process`` returns a [`Result`](actions.md).
 
     Records are appended for every plain-value outcome first, then the errors
-    are aggregated: on a raise the whole ``run_waves`` call unwinds and the
+    are aggregated: on a raise the whole [`run_waves`][reemote.drivers.run_waves] call unwinds and the
     report is discarded, so appending before the raise is not observable. Once
     ``_aggregate_action_errors`` returns, every outcome is a plain value and may
     be sent into the generators.
@@ -2118,16 +2776,16 @@ def _close_generator(rt: WaveRuntime) -> None:
     """Close a dropped runtime's suspended generator inside the deploy guard.
 
     Closing a suspended generator runs its ``finally`` blocks. Holding
-    ``_deploy_guard()`` means a ``finally`` that calls ``gather_action`` hits
-    ``ActionInDeployError`` (before spawning an un-awaited coroutine). Any
+    ``_deploy_guard()`` means a ``finally`` that calls [`gather_action`][reemote.actions.gather_action] hits
+    [`ActionInDeployError`][reemote.actions.ActionInDeployError] (before spawning an un-awaited coroutine). Any
     ``Exception`` raised by cleanup -- ``RuntimeError`` from a yielding
-    ``finally`` that ignores ``GeneratorExit``, ``ActionInDeployError``, or
+    ``finally`` that ignores ``GeneratorExit``, [`ActionInDeployError`][reemote.actions.ActionInDeployError], or
     another error from ``finally`` itself -- is swallowed so one host's
     cleanup can neither abort a containment or drop path nor skip closing the
     remaining suspended generators. ``BaseException`` (``KeyboardInterrupt``,
     ``SystemExit``) still propagates. A generator that already unwound by
     raising out of ``_pull`` has run its ``finally`` already, so the close is a
-    no-op (design doc section 6, F4).
+    no-op.
     """
     with _deploy_guard():
         try:
@@ -2146,29 +2804,29 @@ def _resolve_preview_barriers(
     """Record a full-preview rendezvous in host order and resume its hosts.
 
     ``outcomes`` aligns with ``resolvable``, the parked runtimes whose barrier
-    needs an async read -- a ``FactRequest`` read via ``_run_barrier`` or a
-    ``CheckpointRequest`` derived from the report slice. Action and control
+    needs an async read -- a [`FactRequest`][reemote.stages.FactRequest] read via ``_run_barrier`` or a
+    [`CheckpointRequest`][reemote.stages.CheckpointRequest] derived from the report slice. Action and control
     barriers are synthesized synchronously here without IO: an
-    ``ActionRequest`` calls its action's pure, host-free
+    [`ActionRequest`][reemote.stages.ActionRequest] calls its action's pure, host-free
     ``preview_result(*args, **kwargs)`` hook (never ``process``), and a
-    ``ControlRequest`` uses its ``preview`` field directly (never calling or
+    [`ControlRequest`][reemote.stages.ControlRequest] uses its ``preview`` field directly (never calling or
     awaiting ``func``). Derived checkpoints, action stand-ins and control
     stand-ins are recorded ``assumed=True`` and mark their host assumed so
     downstream steps and barriers are stamped ``estimated``; a fact is
     recorded as observed. Every barrier's ``estimated`` flag is its host's
     ``assumed`` state captured at the start of this rendezvous -- before a
     barrier here sets it -- so the first assumed barrier on a host is not
-    itself estimated while a later one is (design doc section 6, F5).
+    itself estimated while a later one is.
 
     A barrier that cannot be resolved is recorded ``unknown``, marked stopped
     and returned so the caller can close its suspended generator and drop only
-    that host, with no truncation record. That covers an ``ActionRequest``
+    that host, with no truncation record. That covers an [`ActionRequest`][reemote.stages.ActionRequest]
     whose class lacks a ``preview_result`` hook or whose hook raises an
-    ``Exception`` (design doc section 6, F10).
+    ``Exception``.
 
-    Fact failures are partitioned per runtime (design doc section 6, F6). On a
+    Fact failures are partitioned per runtime. On a
     host that has already crossed an assumed barrier, a non-fatal fact error
-    (a ``CommandError``/``CommandNotFoundError``, not in
+    (a [`CommandError`][reemote.hosts.CommandError]/[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError], not in
     ``_PREVIEW_FACT_FATAL_ERRORS``) truncates only that host: its terminal
     truncation record replaces the barrier record and its suspended generator
     is not resumed. Every other failure -- any fact failure on an unassumed
@@ -2269,28 +2927,63 @@ def format_waves(
     show_outcomes: bool = True,
     show_commands: bool = False,
 ) -> str:
-    """Group records by scope path, then by wave, then delegate per line.
+    """Render a [`WaveReport`][reemote.drivers.WaveReport] as a scope/wave tree text.
 
-    Each ``PlannedOperation`` renders through ``format_plan`` and each
-    ``LogEntry`` through ``format_log``, so a request line is byte-identical to
-    what the example prints today; only the indentation and the wave/barrier
-    headings are new (design doc section 7.2). A barrier is printed inside the
-    wave it closed, after that wave's request lines.
+        Scope groups (``"/".join(scope)`` or ``(root)``) and waves within each
+        group are emitted in first-appearance order; each wave prints a
+        ``  wave N`` heading followed by four-space-indented record lines.
+        Step lines use [`format_plan`][reemote.drivers.format_plan]/[`format_log`][reemote.drivers.format_log]; a barrier line appears
+        inside the wave it closed after that wave's request lines.
 
-    With ``show_outcomes=False`` a resolved barrier is printed as its label
-    alone (no ``→ outcome`` suffix), keeping fact values and other barrier
-    results out of the default output; an unresolved dry-preview barrier still
-    shows ``unknown until run`` because that marks where the preview stopped.
-    A pass-through preview appends ``(assumed)``/``(estimated)`` markers and a
-    truncation line (design doc section 6, F8); those markers, like
-    ``unknown until run``, are never hidden by ``show_outcomes=False``. With
-    ``show_commands=True`` the indented ``$ command`` lines under applied steps
-    are included; the default omits them while keeping the per-host
-    outcome lines.
+        Args:
+            report (WaveReport): Report whose ``records`` are rendered.
+            show_outcomes (bool, optional): Append ``→ outcome`` to resolved
+                barrier lines. When ``False``, barrier labels print without the
+                outcome suffix. Defaults to ``True``.
+            show_commands (bool, optional): Include four-space-indented
+                ``$ command`` lines under applied steps (same unredacted ``env``
+                caveat as [`format_log`][reemote.drivers.format_log]). Defaults to ``False``.
 
-    Scope groups and waves are emitted in first-appearance order, so a composed
-    program reads as one contiguous block per role, each in wave order, without
-    sorting the global wave counter.
+        **Returns:**
+
+        Newline-joined tree text (``""`` when ``report.records`` is empty).
+
+        Examples:
+            ::: examples.core.waves.run_waves_report.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_the_tree_groups_by_scope_then_wave
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``unknown until run`` (unresolved preview barriers), ``(assumed)``
+            and ``(estimated)`` markers, and preview-stopped truncation lines
+            are shown regardless of ``show_outcomes``. Per-record layout is
+            delegated to ``_format_stage_record`` and ``_format_barrier_record``.
     """
     lines: list[str] = []
     scopes: list[tuple[str, ...]] = []
@@ -2326,7 +3019,7 @@ def _format_stage_record(
 ) -> list[str]:
     """Render one record as tree lines indented four spaces under its wave.
 
-    A pass-through preview marks its lines (design doc section 6, F8): a step
+    A pass-through preview marks its lines: a step
     or barrier reached after an assumption appends `` (estimated)``, an assumed
     barrier adds `` (assumed)``, and a terminal record whose only field is
     ``truncated`` renders the stop line. None of these markers is hidden when
@@ -2352,7 +3045,7 @@ def _format_stage_record(
 
 
 def _format_barrier_record(record: StageRecord, *, show_outcomes: bool) -> list[str]:
-    """Render a barrier line, honouring the preview markers (design doc section 6, F8).
+    """Render a barrier line, honouring the preview markers.
 
     An unresolved dry-preview barrier always shows ``unknown until run`` at both
     verbosity levels. With ``show_outcomes`` off a resolved or assumed barrier
@@ -2394,10 +3087,10 @@ def _barrier_label(barrier: Barrier) -> str:
 def _barrier_outcome(record: StageRecord) -> str:
     """The right-hand side of a barrier line: its result, or a dry-mode note.
 
-    A pass-through preview describes an assumed barrier instead of a bare value
-    (design doc section 6, F8): a derived checkpoint reads
-    ``would notify N host(s) (assumed)``, a ``Shell``/``Script`` stand-in (a
-    ``Result`` mapping) reads ``assumed exit <code> (not run)``, and any other
+    A pass-through preview describes an assumed barrier instead of a bare
+    value: a derived checkpoint reads
+    ``would notify N host(s) (assumed)``, a [`Shell`][reemote.actions.Shell]/[`Script`][reemote.actions.Script] stand-in (a
+    [`Result`](actions.md) mapping) reads ``assumed exit <code> (not run)``, and any other
     assumed action or control stand-in reads ``assumed <repr> (not run)``. A
     resolved barrier keeps the existing formatting.
     """

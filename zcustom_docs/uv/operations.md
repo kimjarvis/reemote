@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/uv/uv.py. -->
+<!-- Exported operation functions of src/reemote/modules/uv/uv.py. -->
 
 ::: reemote.modules.uv.uv
     options:

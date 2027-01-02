@@ -1,42 +1,31 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# """Stage stream types for the wave-loop driver (design doc sections 3, 4).
+# Stage stream types for the wave-loop driver.
 #
 # A role is a deploy factory: an ordinary function that closes over resolved
-# variables and returns a deploy generator.  The generator yields two kinds of
-# item -- an :class:`~reemote.core.OperationRequest` (exactly what a deploy
-# yields today) and a *barrier* (one of four frozen descriptors that park the
-# generator until the driver executes them and resumes it with the result via
-# ``gen.send(value)``).
+# variables and returns a deploy generator. The generator yields two kinds of
+# item -- an ``OperationRequest`` and a *barrier* (one of four frozen
+# descriptors that park the generator until the driver executes them and
+# resumes it with the result via ``gen.send(value)``).
 #
-# The four barrier types exist because they are the four things a **sync**
-# generator body cannot do itself:
+# The four barrier types cover the four things a **sync** generator body cannot
+# do itself: ``FactRequest`` (``fact``) sends back a fact's value from one host;
+# ``ActionRequest`` (``act``) sends back an action ``Result`` from one host;
+# ``CheckpointRequest`` (``checkpoint``) touches no host and sends back the
+# wave's ``ApplyReport`` sliced to scope; ``ControlRequest`` (``control``)
+# awaits a coroutine on the controller and sends back its return value.
 #
-# | Barrier                    | Constructor       | Sends back                         | Host contact |
-# |----------------------------|-------------------|------------------------------------|--------------|
-# | :class:`FactRequest`       | :func:`fact`      | the fact's value                   | one host     |
-# | :class:`ActionRequest`     | :func:`act`       | ``Result`` (or action-specific)    | one host     |
-# | :class:`CheckpointRequest` | :func:`checkpoint`| the wave's ``ApplyReport``, sliced | none         |
-# | :class:`ControlRequest`    | :func:`control`   | the coroutine's return value       | controller   |
-#
-# :data:`Barrier` is the PEP 604 union of the four, :data:`StageItem` widens it
-# with ``OperationRequest``, and :data:`Deploy` is the per-host generator
-# signature a role factory returns.  :func:`scoped` tags every item a deploy
-# yields with a report path (the ``scope`` field), which is how ``yield from``
-# composition keeps role boundaries visible in the report without rewriting
-# ``OperationRequest.name``.
+# ``Barrier`` is the PEP 604 union of the four, ``StageItem`` widens it with
+# ``OperationRequest``, and ``Deploy`` is the per-host generator signature a
+# role factory returns. ``scoped`` tags every yielded item's ``scope`` with a
+# report path without rewriting ``OperationRequest.name``.
 #
 # Each constructor charges the deploy body's built-versus-yielded counter (the
-# same :class:`~reemote.core._RequestCounter` that catches a lost ``op()``
-# request), so a barrier built and then dropped is reported exactly like a lost
-# request when the generator runs out.
-#
-# :class:`RoleRecursionError` replaces the bare ``RecursionError`` a role's
-# ``yield from`` chain raises when it depends on itself -- there is no
-# de-duplication and no static graph to check, so the driver catches the
-# recursion at the pull site and re-raises with a message naming the mistake.
-# """
+# same ``_RequestCounter`` that catches a lost ``op()`` request), so a barrier
+# built and then dropped is reported like a lost request. ``RoleRecursionError``
+# replaces a bare ``RecursionError`` from a self-yielding role with a message
+# naming the host and the mistake.
 
 from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass, field, replace
@@ -49,11 +38,51 @@ from .hosts import Host
 class RoleRecursionError(RecursionError):
     """Raised when a role's ``yield from`` chain recurses without a base case.
 
-    A role must not depend on itself: there is no de-duplication and no static
-    dependency graph, so a cycle degrades to a ``RecursionError`` caught by the
-    driver at the pull site (design doc section 5.3) and re-raised as this
-    error, naming the host and the mistake.  Subclasses ``RecursionError`` so
-    existing handlers keep working.
+        Subclasses ``RecursionError`` so existing ``RecursionError`` handlers keep
+        working. A role must not depend on itself directly or indirectly: role
+        composition has no de-duplication and no static dependency graph, so a
+        cycle recurses until Python's recursion limit is reached.
+
+        The message names the host and states that role composition recursed
+        without a base case. Break the cycle by removing the self-``yield from``
+        (or mutual ``yield from`` loop) or guarding it with a non-recursive base
+        case before composing roles.
+
+        Examples:
+            ::: examples.core.waves.role_outputs_relay.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_a_self_recursive_role_raises_role_recursion_error
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            [`run_waves`][reemote.drivers.run_waves] catches the generator pull's ``RecursionError`` and
+            re-raises [`RoleRecursionError`][reemote.stages.RoleRecursionError] with the host name in its message,
+            chaining the original ``RecursionError`` as ``__cause__``.
     """
 
 
@@ -61,12 +90,57 @@ class RoleRecursionError(RecursionError):
 class FactRequest:
     """A barrier that reads remote state into the generator's control flow.
 
-    Attributes:
-        fact_cls: The fact class exposing ``async def process(host, ...)``.
-        args: Positional arguments forwarded to ``process``.
-        kwargs: Keyword arguments forwarded to ``process``.
-        name: Human-readable label for the report tree.
-        scope: Report path set by :func:`scoped`; never reaches a host.
+        Build with [`fact(...)`](stages.md) and ``yield`` it: the generator parks until the
+        driver reads the fact on this host and resumes it with the value. The
+        read is fresh on every host (never cached or simulated), so a dry preview
+        by default stops before running it unless ``preview_barriers=True``.
+
+        Attributes:
+            fact_cls (type): Fact class exposing ``async def process(host, ...)``.
+            args (tuple[Any, ...]): Positional arguments forwarded to ``process``.
+                Defaults to ``()``.
+            kwargs (dict[str, Any]): Keyword arguments forwarded to ``process``.
+                Defaults to an empty dict.
+            name (str): Human-readable label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...]): Report path set by [`scoped()`](stages.md); never reaches
+                a host. Defaults to ``()``.
+
+        Examples:
+            ::: examples.core.waves.barrier_fact.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_fact_constructor_builds_a_normalized_request
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            The driver awaits ``fact_cls.process(host, *args, **kwargs)`` for each
+            parked host concurrently at the rendezvous (no [`FactCache`][reemote.core.FactCache]) and
+            sends the value back with ``gen.send(value)``. ``__post_init__`` copies
+            ``args`` to a tuple, ``kwargs`` to a new dict and ``scope`` to a tuple.
     """
 
     # The driver executes ``await fact_cls.process(host, *args, **kwargs)`` for
@@ -101,12 +175,60 @@ class FactRequest:
 class ActionRequest:
     """A barrier that runs an action now and sends the outcome back.
 
-    Attributes:
-        action_cls: The action class exposing ``async def process(host, ...)``.
-        args: Positional arguments forwarded to ``process``.
-        kwargs: Keyword arguments forwarded to ``process``.
-        name: Human-readable label for the report tree.
-        scope: Report path set by :func:`scoped`; never reaches a host.
+        Build with [`act(...)`](stages.md) and ``yield`` it: the driver runs the action on
+        this host between waves and sends back its outcome ([`Result`](actions.md) for
+        [`Shell`][reemote.actions.Shell] and [`Script`][reemote.actions.Script]). A non-zero exit is data in the [`Result`](actions.md), not
+        an exception; transport and privilege failures raise. A [`gather_action`][reemote.actions.gather_action]
+        call written directly in the generator body still raises
+        [`ActionInDeployError`][reemote.actions.ActionInDeployError] -- only the driver's own barrier execution runs
+        outside the pull guard.
+
+        Attributes:
+            action_cls (type): Action class exposing ``async def process``.
+            args (tuple[Any, ...]): Positional arguments forwarded to ``process``.
+                Defaults to ``()``.
+            kwargs (dict[str, Any]): Keyword arguments forwarded to ``process``.
+                Defaults to an empty dict.
+            name (str): Human-readable label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...]): Report path set by [`scoped()`](stages.md); never reaches
+                a host. Defaults to ``()``.
+
+        Examples:
+            ::: examples.core.waves.barrier_act.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_act_constructor_builds_an_action_request
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            The driver awaits ``action_cls.process(host, *args, **kwargs)`` outside
+            ``_stage_pull``'s guard. ``__post_init__`` copies ``args`` to a tuple,
+            ``kwargs`` to a new dict and ``scope`` to a tuple. Instances hold a
+            mutable ``kwargs`` dict and are not hashable.
     """
 
     # The driver executes ``await action_cls.process(host, *args, **kwargs)``.
@@ -137,11 +259,56 @@ class ActionRequest:
 
 @dataclass(frozen=True)
 class CheckpointRequest:
-    """A barrier that closes the wave and sends back its ``ApplyReport``.
+    """A barrier that closes the wave and sends back its [`ApplyReport`][reemote.drivers.ApplyReport].
 
-    Attributes:
-        name: Human-readable label for the report tree.
-        scope: Report path used to slice the wave's ``ApplyReport``.
+        Build with [`checkpoint(...)`](stages.md) and ``yield`` it: the driver closes the
+        current wave and resumes the generator with an [`ApplyReport`][reemote.drivers.ApplyReport] holding
+        the just-ended wave's log entries whose ``scope`` starts with this
+        checkpoint's ``scope``. Touches no host. Place a checkpoint immediately
+        after the stage it reports on -- two checkpoints in a row make the second
+        slice an empty wave.
+
+        Attributes:
+            name (str): Human-readable label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...]): Scope prefix used to slice the wave's
+                [`ApplyReport`][reemote.drivers.ApplyReport]; set by [`scoped()`](stages.md) or [`checkpoint`](stages.md) keyword.
+                Defaults to ``()``.
+
+        Examples:
+            ::: examples.core.waves.checkpoint_handler.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_checkpoint_sends_back_the_wave_apply_report
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            The sliced [`ApplyReport`][reemote.drivers.ApplyReport] has the same type [`run()`][reemote.drivers.run] returns, so
+            [`changed_hosts`][reemote.handlers.changed_hosts] reads it unchanged. ``__post_init__`` copies
+            ``scope`` to a tuple.
     """
 
     # A checkpoint touches no host.  It participates in the rendezvous (so the
@@ -168,16 +335,61 @@ class CheckpointRequest:
 class ControlRequest:
     """A barrier that runs async control-side IO and sends the result back.
 
-    Attributes:
-        func: An async callable executed on the controller.
-        args: Positional arguments forwarded to ``func``.
-        kwargs: Keyword arguments forwarded to ``func``.
-        name: Human-readable label for the report tree.
-        scope: Report path set by :func:`scoped`; never reaches a host.
-        preview: Stand-in value a full dry preview resumes the body with
-            instead of calling ``func``. Defaults to ``None``. It is never
-            forwarded to ``func``; set it with the reserved ``preview``
-            keyword of :func:`control`.
+        Build with [`control(...)`](stages.md) and ``yield`` it for control-side IO whose
+        input depends on per-host state (a variable entry, fact or report). It
+        runs once per parked host on the controller -- inventory-wide IO that
+        does not vary per host belongs in an ``async def`` factory instead.
+
+        Attributes:
+            func (Callable[..., Awaitable[Any]]): Async callable awaited on the
+                controller.
+            args (tuple[Any, ...]): Positional arguments forwarded to ``func``.
+                Defaults to ``()``.
+            kwargs (dict[str, Any]): Keyword arguments forwarded to ``func``
+                (never includes ``preview``). Defaults to an empty dict.
+            name (str): Human-readable label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...]): Report path set by [`scoped()`](stages.md); never reaches
+                a host. Defaults to ``()``.
+            preview (Any): Stand-in value a ``preview_barriers=True`` dry preview
+                resumes the body with instead of calling ``func``; rendered via
+                ``repr`` at ``-v``, so keep it non-secret. Set it with the reserved
+                ``preview`` keyword of [`control()`](stages.md). Defaults to ``None``.
+
+        Examples:
+            ::: examples.core.waves.control_fetch.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_control_constructor_builds_a_control_request
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            The driver awaits ``func(*args, **kwargs)`` once per parked host and
+            sends the return value back. ``__post_init__`` copies ``args`` to a
+            tuple, ``kwargs`` to a new dict and ``scope`` to a tuple.
     """
 
     # The driver executes ``await func(*args, **kwargs)`` on the **controller**,
@@ -205,17 +417,54 @@ class ControlRequest:
         object.__setattr__(self, "scope", tuple(self.scope))
 
 
-# The four barrier types as one alias.  A PEP 604 union is valid in
-# ``isinstance()``, so the wave loop classifies an item with one check
-# (design doc section 3.1).
 Barrier = FactRequest | ActionRequest | CheckpointRequest | ControlRequest
+"""Union of the four barrier request types yielded by a wave deploy.
 
-# The widened deploy stream: an ``OperationRequest`` or any barrier.
+[`FactRequest`][reemote.stages.FactRequest],
+[`ActionRequest`][reemote.stages.ActionRequest],
+[`CheckpointRequest`][reemote.stages.CheckpointRequest] and
+[`ControlRequest`][reemote.stages.ControlRequest] are all members of this
+PEP 604 union, so ``isinstance(item, Barrier)`` classifies a yielded item as
+a barrier rather than an operation request.
+
+Note: Implementation details
+    Plain runtime ``types.UnionType`` object with no wrapper class: ``isinstance``
+    accepts PEP 604 unions directly on Python 3.10+. Members are all frozen
+    dataclasses defined in this module (their ``__post_init__`` normalizes
+    ``args``/``kwargs``/``scope`` copies), and the builder helpers charge
+    ``_charge_built()`` whereas direct class construction does not.
+"""
+
 StageItem = OperationRequest | Barrier
+"""Union of one item a wave deploy generator can yield.
 
-# A deploy is a per-host generator yielding ``StageItem``.  An ``async def``
-# factory returns exactly this type once awaited (design doc section 9).
+Either an [`OperationRequest`][reemote.core.OperationRequest] (materialized
+and applied within a wave) or any ``Barrier`` (parking the generator at a
+rendezvous).
+
+Note: Implementation details
+    PEP 604 union of two existing types; ``OperationRequest`` is imported at
+    runtime at the top of this module while ``core`` refers back to
+    ``StageItem`` only under ``TYPE_CHECKING`` to avoid a circular import.
+    The alias exists for type hints only -- the driver distinguishes items by
+    ``isinstance`` checks, never by inspecting the alias.
+"""
+
 Deploy = Callable[[Host], Generator[StageItem, Any, Any]]
+"""Callable type of a per-host deploy generator factory.
+
+Called with a [`Host`][reemote.hosts.Host] by
+[`run_waves`][reemote.drivers.run_waves] (or composed with ``yield from``) to
+return a generator yielding ``StageItem`` items; an ``async def`` wave
+factory returns this generator type once awaited.
+
+Note: Implementation details
+    ``collections.abc.Callable`` subscripted with ``[Host, Generator]`` -- a
+    pure type-hint alias erased at runtime, not a protocol or ABC that
+    factories subclass. Any callable taking one ``Host`` positionally and
+    returning a matching sync generator satisfies it; for ``async def``
+    factories the coroutine result after ``await`` is what matches.
+"""
 
 
 def fact(
@@ -225,16 +474,64 @@ def fact(
     scope: tuple[str, ...] = (),
     **kwargs: Any,
 ) -> FactRequest:
-    """Build a :class:`FactRequest` barrier.
+    """Build a [`FactRequest`][reemote.stages.FactRequest] barrier.
 
-    ``yield fact(FileExists, path="/etc/ssl/cert.pem")`` parks the generator
-    until the driver reads the fact on that host and sends the value back.
-    ``name`` labels the barrier in the report tree; ``scope`` is set by
-    :func:`scoped`, never by this constructor.
+        ``value = yield fact(FileExists, path="/etc/ssl/cert.pem")`` parks the
+        generator until the driver reads the fact on that host and sends the value
+        back. Compose roles with ``yield from`` rather than [`compose`][reemote.core.compose]/[`sub_deploy`][reemote.core.sub_deploy],
+        which accept operation requests only.
 
-    Every call is charged to the deploy body's built-versus-yielded counter,
-    exactly as :func:`~reemote.core.op` charges requests, so a barrier built
-    here and then never yielded is caught when the generator runs out.
+        Args:
+            fact_cls (type): Fact class exposing ``async def process(host, ...)``.
+            *args (Any): Positional arguments forwarded to ``process``.
+            name (str, optional): Label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...], optional): Report path, normally stamped by
+                [`scoped()`](stages.md) rather than passed directly. Defaults to ``()``.
+            **kwargs (Any): Keyword arguments forwarded to ``process``.
+
+        **Returns:**
+
+        A [`FactRequest`][reemote.stages.FactRequest] instance to yield from the deploy generator.
+
+        Examples:
+            <!-- user-examples:
+            Examples can be found in ``examples/core/waves/barrier_fact.py``.
+            user-examples -->
+
+            ::: examples.core.waves.barrier_fact.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_fact_barrier_sends_the_value_back_into_the_generator
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Charges ``_charge_built()`` after construction succeeds, so a barrier
+            built inside a tracked deploy pull and never yielded is reported as a
+            lost request like an unyielded [`op()`][reemote.core.op] request.
     """
     request = FactRequest(
         fact_cls=fact_cls, args=args, kwargs=kwargs, name=name, scope=scope
@@ -252,15 +549,62 @@ def act(
     scope: tuple[str, ...] = (),
     **kwargs: Any,
 ) -> ActionRequest:
-    """Build an :class:`ActionRequest` barrier.
+    """Build an [`ActionRequest`][reemote.stages.ActionRequest] barrier.
 
-    ``yield act(Shell, command="/usr/sbin/apache2 -v", name="apache -v")``
-    parks the generator until the driver runs the action on that host and
-    sends the ``Result`` back.  A non-zero exit is data, not an exception;
-    transport and privilege failures raise.
+        ``result = yield act(Shell, command="/usr/sbin/apache2 -v")`` parks the
+        generator until the driver runs the action on that host between waves and
+        sends the [`Result`](actions.md) back. A non-zero exit is data, not an exception.
 
-    Every call is charged to the deploy body's built-versus-yielded counter,
-    exactly as :func:`~reemote.core.op` charges requests.
+        Args:
+            action_cls (type): Action class exposing ``async def process``.
+            *args (Any): Positional arguments forwarded to ``process``.
+            name (str, optional): Label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...], optional): Report path, normally stamped by
+                [`scoped()`](stages.md). Defaults to ``()``.
+            **kwargs (Any): Keyword arguments forwarded to ``process``.
+
+        **Returns:**
+
+        An [`ActionRequest`][reemote.stages.ActionRequest] instance to yield from the deploy generator.
+
+        Examples:
+            <!-- user-examples:
+            Examples can be found in ``examples/core/waves/barrier_act.py``.
+            user-examples -->
+
+            ::: examples.core.waves.barrier_act.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_act_barrier_sends_the_result_back
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Charges ``_charge_built()`` after construction, pairing with the
+            driver's yielded-item count.
     """
     request = ActionRequest(
         action_cls=action_cls, args=args, kwargs=kwargs, name=name, scope=scope
@@ -274,19 +618,60 @@ def checkpoint(
     *,
     scope: tuple[str, ...] = (),
 ) -> CheckpointRequest:
-    """Build a :class:`CheckpointRequest` barrier.
+    """Build a [`CheckpointRequest`][reemote.stages.CheckpointRequest] barrier.
 
-    ``wave_report = yield checkpoint("configure done")`` closes the current
-    wave and sends back its ``ApplyReport``, sliced to ``scope``, so
-    ``changed_hosts(wave_report, names)`` reads only the entries this role
-    emitted.  A checkpoint touches no host.
+        ``wave_report = yield checkpoint("configure done")`` closes the current
+        wave and sends back its [`ApplyReport`][reemote.drivers.ApplyReport] sliced to ``scope``, so
+        [`changed_hosts(wave_report, names)`][reemote.handlers.changed_hosts] reads only the entries in scope.
+        Touches no host; yield immediately after the stage it reports on.
 
-    ``scope`` is keyword-only because a checkpoint carries no payload to
-    forward -- its only parameters are the two metadata fields every barrier
-    shares.
+        Args:
+            name (str, optional): Label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...], optional): Scope prefix to slice the wave's
+                log entries by. Defaults to ``()``.
 
-    Every call is charged to the deploy body's built-versus-yielded counter,
-    exactly as :func:`~reemote.core.op` charges requests.
+        **Returns:**
+
+        A [`CheckpointRequest`][reemote.stages.CheckpointRequest] instance to yield from the deploy generator.
+
+        Examples:
+            <!-- user-examples:
+            Examples can be found in ``examples/core/waves/checkpoint_handler.py``.
+            user-examples -->
+
+            ::: examples.core.waves.checkpoint_handler.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_checkpoint_sends_back_the_wave_apply_report
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``scope`` is keyword-only because a checkpoint forwards no payload.
+            Charges ``_charge_built()`` after construction.
     """
     request = CheckpointRequest(name=name, scope=scope)
     _charge_built()
@@ -301,23 +686,70 @@ def control(
     preview: Any = None,
     **kwargs: Any,
 ) -> ControlRequest:
-    """Build a :class:`ControlRequest` barrier.
+    """Build a [`ControlRequest`][reemote.stages.ControlRequest] barrier.
 
-    ``key_text = yield control(files.fetch_url, url)`` parks the generator
-    until the driver awaits ``func(*args, **kwargs)`` on the controller and
-    sends the return value back.  Use it for control-side IO whose input is
-    per-host state; IO that is identical for the whole inventory belongs in an
-    ``async def`` factory instead.
+        ``key_text = yield control(files.fetch_url, url)`` parks the generator
+        until the driver awaits ``func(*args, **kwargs)`` on the controller and
+        sends the return value back. Runs once per parked host; inventory-wide IO
+        belongs in an ``async def`` factory instead.
 
-    ``preview`` is a reserved keyword consumed by this constructor: it is the
-    stand-in value a full dry preview resumes the body with instead of calling
-    ``func`` (default ``None``), and is never forwarded to ``func``. Pick a
-    stand-in the body can consume without failing and free of secrets, since
-    ``-v`` renders it with ``repr``. A control yielded through :func:`scoped`
-    keeps both its ``preview`` and its stamped ``scope``.
+        Args:
+            func (Callable[..., Awaitable[Any]]): Async callable to await on the
+                controller.
+            *args (Any): Positional arguments forwarded to ``func``.
+            name (str, optional): Label for the report tree. Defaults to ``""``.
+            scope (tuple[str, ...], optional): Report path, normally stamped by
+                [`scoped()`](stages.md). Defaults to ``()``.
+            preview (Any, optional): Reserved keyword consumed by this
+                constructor: stand-in resumed into the body by a full dry
+                preview instead of calling ``func``. Never forwarded to ``func``.
+                Pick a shape-valid, secret-free value (rendered with ``repr`` at
+                ``-v``). Defaults to ``None``.
+            **kwargs (Any): Keyword arguments forwarded to ``func``.
 
-    Every call is charged to the deploy body's built-versus-yielded counter,
-    exactly as :func:`~reemote.core.op` charges requests.
+        **Returns:**
+
+        A [`ControlRequest`][reemote.stages.ControlRequest] instance to yield from the deploy generator.
+
+        Examples:
+            <!-- user-examples:
+            Examples can be found in ``examples/core/waves/control_fetch.py``.
+            user-examples -->
+
+            ::: examples.core.waves.control_fetch.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_a_control_barrier_runs_once_per_parked_host
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``preview`` is popped out by the explicit keyword parameter and
+            stored on the dataclass, never entering ``kwargs``. Charges
+            ``_charge_built()`` after construction.
     """
     request = ControlRequest(
         func=func,
@@ -332,23 +764,62 @@ def control(
 
 
 def scoped(label: str, deploy: Deploy) -> Deploy:
-    """Tag every item a deploy yields with a report path (design doc section 3.3).
+    """Tag every item a deploy yields with a report scope label.
 
-    ``yield from scoped("apache", apache(v))(host)`` stamps ``("apache",)``
-    onto the front of every item's ``scope`` tuple, so the report tree and
-    :func:`checkpoint` slicing can tell which role emitted an item -- without
-    rewriting ``OperationRequest.name``, which ``changed_hosts`` matches on.
+        ``yield from scoped("apache", apache(v))(host)`` prepends ``"apache"`` to
+        every item's ``scope`` tuple, so the report tree and [`checkpoint`](stages.md) slicing
+        identify which role emitted an item without changing ``request.name``
+        (which [`changed_hosts`][reemote.handlers.changed_hosts] matches on).
 
-    The wrapper forwards ``send()`` values to the inner generator and
-    propagates its return value, so barriers inside a scoped deploy receive
-    their results and a parent can capture the child's outputs with
-    ``yield from``.  The design's ``for`` loop sketch does neither -- a ``for``
-    loop calls ``next()``, discarding the send value the driver handed the
-    wrapper, and swallows ``StopIteration.value`` -- so this implementation
-    uses an explicit send loop instead.
+        Args:
+            label (str): Scope label prepended to each yielded item's ``scope``.
+            deploy (Deploy): Per-host deploy generator callable to wrap.
 
-    The transform is pure: it keeps no state between calls and reads nothing
-    but each item's ``scope``.
+        **Returns:**
+
+        A [`Deploy`](stages.md) callable wrapping ``deploy`` with the scope transform applied.
+
+        Examples:
+            <!-- user-examples:
+            Examples can be found in ``examples/core/waves/scope_two_instances.py``.
+            user-examples -->
+
+            ::: examples.core.waves.scope_two_instances.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_stages.test_scoped_stamps_requests_without_rewriting_their_name
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Uses an explicit ``gen.send(sent)`` loop rather than a ``for`` loop so
+            values sent by the driver are forwarded into the inner generator and
+            ``StopIteration.value`` propagates outward via ``return stop.value``.
+            Items are copied with ``dataclasses.replace`` and no state is kept
+            between invocations of ``wrapped``.
     """
 
     def wrapped(host: Host) -> Generator[StageItem, Any, Any]:

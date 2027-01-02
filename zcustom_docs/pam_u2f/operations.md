@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/pam_u2f/pam_u2f.py. -->
+<!-- Exported operation functions of src/reemote/modules/pam_u2f/pam_u2f.py. -->
 
 ::: reemote.modules.pam_u2f.pam_u2f
     options:

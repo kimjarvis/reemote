@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/gpg/gpg.py. -->
+<!-- Exported operation functions of src/reemote/modules/gpg/gpg.py. -->
 
 ::: reemote.modules.gpg.gpg
     options:

@@ -1,50 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""The docker connector: run deploys inside local Docker/Podman containers.
-
-A ``DockerHost`` subclass overriding exactly the transport seams a plain
-``Host`` uses for asyncssh -- ``connect``, ``_run_shell``, ``upload_file``,
-``download_file`` and ``aclose`` -- so the drivers, every fact, every
-operation and the privilege machinery work unchanged.
-
-An inventory entry selects it with ``connection.connector``::
-
-    [{"host": "build1",
-      "family": "Alpine",
-      "connection": {"connector": "docker", "identifier": "alpine:3.20",
-                     "docker_cmd": "docker"}}]
-
-``identifier`` is either an *image name* or an *existing container ID*:
-
-+ Image -- ``docker run -d <image> tail -f /dev/null`` starts a throwaway
-  container, the deploy executes against it, and ``aclose`` commits it into
-  a new image (its short ID lands on ``DockerHost.image_id``) and removes
-  the container. This is the image-build workflow.
-+ Existing container -- inspected, started if stopped, and left running on
-  close: an existing container is NEVER committed or removed. (reemote
-  deliberately does not touch containers it did not create.)
-
-A bare identifier that is *neither* -- a named container that was never
-created, or has since been removed -- cannot be told apart from an image name
-by syntax alone, so the image attempt still runs (which keeps pulling a
-not-yet-local image working). When that attempt fails the
-``HostConnectionError`` carries a ``hint`` spelling out the container-creation
-command, instead of leaving the CLI's own short-name lookup error as the only
-explanation of why the target was unreachable.
-
-Every call shells out to the CLI on the *control machine* via
-``asyncio.create_subprocess_exec`` -- there is no docker SDK dependency, but
-the ``docker`` binary (and a reachable daemon, usually the local socket or
-whatever ``DOCKER_HOST`` names) must be installed locally. The ``docker_cmd``
-connection key names the binary and is REQUIRED -- there is no default and
-no auto-detection -- so ``"podman"`` works through the same class (rootless
-podman needs no daemon at all).
-Commands run inside the container through ``docker exec -i
-<container> sh -c <shell>``, so container-side exit codes -- including the
-shell's 127 for a missing command -- propagate verbatim and the inherited
-``run_shell``/``run_shell_privileged`` logic applies unchanged.
-"""
+# The docker connector: run deploys inside local Docker/Podman containers.
+#
+# ``DockerHost`` overrides the transport seams a plain ``Host`` uses for
+# asyncssh -- ``connect``, ``_run_shell``, ``upload_file``, ``download_file``
+# and ``aclose`` -- so the drivers, facts, operations and privilege machinery
+# work unchanged. Inventory entries select it with
+# ``connection.connector = "docker"`` plus ``identifier`` and ``docker_cmd``.
+#
+# ``identifier`` is either an image reference or an existing container ID:
+# image targets start a throwaway container that is committed and removed on
+# close; existing containers are started if stopped and left running on close.
 
 import asyncio
 import contextlib
@@ -70,17 +37,37 @@ _DOCKER_CONNECTION_KEYS: frozenset[str] = frozenset(
 
 
 def validate_docker_connection(conn: dict[str, Any]) -> None:
-    """Validate a docker ``connection`` mapping, raising ``InventoryError``.
+    """Validate a docker ``connection`` mapping.
 
-    ``identifier`` (an image name or existing container ID) and
-    ``docker_cmd`` (the CLI binary, e.g. ``docker`` or ``podman``) are
-    required; ``user`` (the ``docker exec --user`` identity) and
-    ``platform`` (the ``docker run --platform`` selector) are optional.
-    Every value must be a non-empty string, and any key outside
-    ``_DOCKER_CONNECTION_KEYS`` is rejected -- there is no passthrough, so
-    an SSH option on a docker entry is an error, not a no-op. A
-    ``docker_architecture`` key is deliberately not supported: ``--arch`` is
-    not a ``docker run`` flag and ``platform`` covers it.
+    The docker option set is closed: only ``connector``, ``identifier``,
+    ``user``, ``platform`` and ``docker_cmd`` are accepted, and unknown or
+    SSH-only keys fail fast rather than being ignored. ``identifier`` (an
+    image reference or existing container ID/name) and ``docker_cmd`` (the
+    CLI binary, such as ``docker`` or ``podman``) are required. ``user`` (the
+    ``docker exec --user`` identity) and ``platform`` (passed as ``--platform``
+    to ``docker run``) are optional. Every option value must be a non-empty
+    string; ``platform`` must be used instead of ``docker_architecture``,
+    since ``--arch`` is not a ``docker run`` flag.
+
+    Args:
+        conn (dict[str, Any]): ``connection`` mapping from an inventory entry.
+
+    **Returns:**
+
+    Nothing; returns ``None`` when the mapping is valid.
+
+    Raises:
+        InventoryError: If the mapping contains unsupported keys, if any
+            option value is not a non-empty string, or if ``identifier`` or
+            ``docker_cmd`` is missing.
+
+    Note: Implementation details
+        Checks ``set(conn)`` against ``_DOCKER_CONNECTION_KEYS`` first,
+        reporting unknown keys in sorted order, then checks the non-empty
+        string type of present option values before testing the two required
+        keys. ``Host.from_inventory`` separately enforces ``connector`` equal
+        to ``"docker"`` and imports this validator lazily so SSH-only runs
+        never import this module.
     """
     unknown = sorted(set(conn) - _DOCKER_CONNECTION_KEYS)
     if unknown:
@@ -143,41 +130,63 @@ def _unresolved_identifier_hint(cli: str, identifier: str) -> str | None:
 
 @dataclass
 class DockerHost(Host):
-    """One container target, driven through the local docker/podman CLI.
+    """One container target driven through the local Docker or Podman CLI.
 
-    Carries the same inventory fields as ``Host``; all docker options live
-    in the inherited ``connection`` mapping (see
-    ``validate_docker_connection``). The container is resolved lazily on
-    first use and cached in ``_container_id`` (a non-field attribute, like
-    ``Host._conn``); ``_owns_container`` records whether reemote created it
-    from an image, which decides the ``aclose`` behaviour:
+    Carries the same fields as [`Host`][reemote.hosts.Host]. Container options
+    live in ``connection`` and are checked by
+    [`validate_docker_connection`][reemote.connectors.docker.validate_docker_connection].
+    The container is resolved lazily on first use. ``identifier`` selects one
+    of two lifecycle workflows:
 
-    + Owned (image workflow) -- ``commit`` the container into a new image,
-      expose its short ID as ``image_id``, then ``rm -f`` the container.
-      Teardown is best-effort (it runs in ``run``'s ``finally`` and must not
-      mask an in-flight error); a failed commit leaves ``image_id`` None.
-    + Existing container -- left running, never committed or removed.
+    - **Image reference** -- ``<cli> run -d`` starts a throwaway container.
+      When the host closes, an owned container is committed into a new image,
+      its 12-character short ID is exposed on ``image_id`` (``None`` until
+      close or if the commit failed), and the container is removed.
+    - **Existing container ID or name** -- started if stopped and left
+      running on close: never committed and never removed. ``image_id``
+      stays ``None``.
 
-    Privilege escalation is inherited unchanged: ``sudo``/``su`` wrap the
-    shell text INSIDE the container, so the escalation binary must exist in
-    the image. The ``user`` connection key is orthogonal -- it is the
-    ``docker exec --user`` identity applied to every command, including
-    fact gathering. Transfers (``docker cp``) are unprivileged, exactly like
-    the scp seams they replace.
+    Dry runs still connect and read real facts inside the container, so a
+    ``dry=True`` run against an image starts a container and commits a new
+    image on close even though no mutating operations ran. When an image run
+    fails for a bare identifier that is neither an existing container nor a
+    startable image, the
+    [`HostConnectionError`][reemote.hosts.HostConnectionError] message
+    includes connector-authored creation guidance as a ``hint``; identifiers
+    with a tag, registry path or digest omit that guidance and keep the CLI's
+    own stderr.
 
-    A ``connect`` failure for a *bare* identifier that is neither an existing
-    container nor an image the CLI could start reports the remedy in the
-    ``HostConnectionError`` message -- the ``run -d --name <identifier> ...``
-    command that would create the container -- because a named container that
-    does not exist cannot be told apart from an image name until the image
-    attempt fails. An image reference (a tag, a registry path or a digest)
-    gets no such advice: it cannot be a container name, so the CLI's own
-    stderr remains the diagnosis.
+    Commands run via ``<cli> exec -i <container> sh -c <shell>`` without a
+    TTY, and container exit codes propagate unchanged: exit 127 raises
+    [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError], and other
+    non-zero exits raise
+    [`CommandError`][reemote.hosts.CommandError] on checked runs. CLI
+    daemon-level failures (``exec`` exit 125) surface like any non-zero exit
+    because the transport does not parse stderr prose to separate them.
 
-    Docker daemon-level failures (``docker exec`` exit 125) surface as
-    ordinary non-zero exits: ``CommandError`` on the apply path, tolerated
-    on fact gathering -- the transport cannot distinguish them from a
-    container-side failure without parsing stderr prose.
+    Privilege escalation wraps the shell text **inside** the container, so
+    the escalation binary must exist in the image. The ``user`` connection
+    option is orthogonal: it is passed as ``docker exec --user`` on every
+    command, including fact gathering. Transfers use ``<cli> cp`` through a
+    temporary local file and run unprivileged; failed copies raise
+    [`CommandError`][reemote.hosts.CommandError] with the CLI's real exit
+    status.
+
+    Note: Implementation details
+        Every CLI call goes through ``_run_local``, which runs an argv list
+        with ``asyncio.create_subprocess_exec`` (no local shell), ``stdin``
+        at ``DEVNULL``, piped stdout/stderr decoded as UTF-8, and returns a
+        ``SimpleNamespace(exit_status, stdout, stderr)``. ``connect`` decides
+        the workflow with ``container inspect`` and caches ``_container_id``
+        and ``_owns_container`` as non-field attributes. ``_unresolved_identifier_hint``
+        returns ``None`` when ``_IMAGE_REFERENCE_MARKERS`` (``:``, ``/``,
+        ``@``) appear in the identifier. ``aclose`` clears ``_container_id``
+        first, skips non-owned containers, and runs ``commit`` (stripping a
+        ``sha256:`` prefix) and ``rm -f`` under ``contextlib.suppress`` so
+        teardown never masks an in-flight run error and removal is attempted
+        even if commit fails. ``download_file`` reads the temporary file with
+        ``asyncio.to_thread`` and falls back to UTF-8 text when the stream
+        rejects ``bytes`` with ``TypeError``.
     """
 
     @property
@@ -250,9 +259,10 @@ class DockerHost(Host):
 
         ``container inspect`` decides the workflow: an existing container is
         started if stopped and left running on close; a failed inspect means
-        the identifier is an image, so ``run -d [--platform ...] <image>
-        tail -f /dev/null`` starts a throwaway container (the last stdout
-        line is its ID) that ``aclose`` commits and removes. A missing CLI
+        the identifier is an image, so a single ``run -d`` command with
+        optional ``--platform`` and trailing ``tail -f /dev/null`` starts a
+        throwaway container (the last stdout line is its ID) that ``aclose``
+        commits and removes. A missing CLI
         binary (``FileNotFoundError``), any other ``OSError`` or a failed
         start/run is wrapped in ``HostConnectionError`` (labelled ``docker``)
         so ``run_prepare`` aggregates unreachable container targets exactly
@@ -309,8 +319,8 @@ class DockerHost(Host):
     async def _run_shell(self, shell: str) -> Any:
         """Run one shell command inside the container via ``exec ... sh -c``.
 
-        The override of the raw SHELL seam: ``docker exec -i [--user ...]
-        <container> sh -c <shell>``. No ``-t`` -- the transport is
+        The override of the raw SHELL seam: ``<cli> exec -i`` with optional
+        ``--user`` then ``<container> sh -c <shell>``. No ``-t`` -- the transport is
         non-interactive, exactly like asyncssh's channels, which is why the
         inherited askpass-based sudo/su elevation works here unchanged. The
         result carries the container-side ``exit_status``/``stdout``/
@@ -364,8 +374,8 @@ class DockerHost(Host):
     async def download_file(self, remote: str, dest: IO[Any]) -> None:
         """Copy ``remote`` from the container into an IO-like destination.
 
-        The mirror of ``upload_file``: ``<cli> cp <container>:<remote>
-        <tmp>`` fetches into a temporary local file, whose bytes are read
+        The mirror of ``upload_file``: ``<cli> cp`` from ``<container>:<remote>``
+        to ``<tmp>`` fetches into a temporary local file, whose bytes are read
         off the event loop (ruff ASYNC230 forbids a blocking ``open`` in an
         async function) and written into ``dest`` -- decoded as UTF-8 for a
         text stream -- before the stream is rewound and the temporary file

@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of quadlet. -->
+<!-- Exported fact classes of src/reemote/modules/quadlet/quadlet.py. -->
 
 ::: reemote.modules.quadlet.quadlet
     options:

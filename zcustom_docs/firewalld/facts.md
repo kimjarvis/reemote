@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of firewalld. -->
+<!-- Exported fact classes of src/reemote/modules/firewalld/firewalld.py. -->
 
 ::: reemote.modules.firewalld.firewalld
     options:

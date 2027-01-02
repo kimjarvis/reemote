@@ -1,5 +1,4 @@
-<!-- The exported functions of src/reemote/modules/apk/apk.py, i.e. the functions
-     listed in that module's ``__all__``. Keep this list in sync with it. -->
+<!-- Exported operation functions of src/reemote/modules/apk/apk.py. -->
 
 ::: reemote.modules.apk.apk
     options:

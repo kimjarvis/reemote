@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/docker_compose_v2/docker_compose_v2.py. -->
+<!-- Exported operation functions of src/reemote/modules/docker_compose_v2/docker_compose_v2.py. -->
 
 ::: reemote.modules.docker_compose_v2.docker_compose_v2
     options:

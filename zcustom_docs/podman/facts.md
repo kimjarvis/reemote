@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of podman. -->
+<!-- Exported fact classes of src/reemote/modules/podman/podman.py. -->
 
 ::: reemote.modules.podman.podman
     options:

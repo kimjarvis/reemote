@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of systemd_networkd. -->
+<!-- Exported fact classes of src/reemote/modules/systemd_networkd/systemd_networkd.py. -->
 
 ::: reemote.modules.systemd_networkd.systemd_networkd
     options:

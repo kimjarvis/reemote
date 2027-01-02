@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/netplan/netplan.py. -->
+<!-- Exported operation functions of src/reemote/modules/netplan/netplan.py. -->
 
 ::: reemote.modules.netplan.netplan
     options:

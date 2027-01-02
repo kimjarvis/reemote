@@ -1,6 +1,36 @@
-# reemote user documentation
+# reemote API reference
 
-Public API documentation for the modules in this preview:
+Preview reference for the modules under `src/reemote/modules/`. This page tree is shared
+by `zcustom.toml` (User) and `zcustom_dev.toml` (Developer); the TOML options select
+which symbols and docstring notes each build renders.
+
+Developer-only pages (`<mod>/descriptors.md` and `<mod>/internals.md`) are
+excluded from the User build and reachable in the Developer sidebar navigation.
+
+## Core
+
+Core package documentation in this preview:
+
+- [Actions](actions.md)
+- [Commands](commands.md)
+- [Core](core.md)
+- [Drivers](drivers.md)
+- [Exceptions](exceptions.md)
+- [Handlers](handlers.md)
+- [Hosts](hosts.md)
+- [Role Variables](rolevars.md)
+- [Stages](stages.md)
+
+## Connectors
+
+Transport connector configuration and reference:
+
+- [docker](connectors/docker.md)
+- [ssh](connectors/ssh.md)
+
+## Modules
+
+Browse the modules:
 
 - [`apk` operations](apk/operations.md), [`apk` facts](apk/facts.md)
 - [`apt` operations](apt/operations.md), [`apt` facts](apt/facts.md)

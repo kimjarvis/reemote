@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of systemd. -->
+<!-- Exported fact classes of src/reemote/modules/systemd/systemd.py. -->
 
 ::: reemote.modules.systemd.systemd
     options:

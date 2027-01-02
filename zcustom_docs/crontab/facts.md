@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of crontab. -->
+<!-- Exported fact classes of src/reemote/modules/crontab/crontab.py. -->
 
 ::: reemote.modules.crontab.crontab
     options:

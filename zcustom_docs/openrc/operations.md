@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/openrc/openrc.py. -->
+<!-- Exported operation functions of src/reemote/modules/openrc/openrc.py. -->
 
 ::: reemote.modules.openrc.openrc
     options:

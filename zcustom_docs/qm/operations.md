@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/qm/qm.py. -->
+<!-- Exported operation functions of src/reemote/modules/qm/qm.py. -->
 
 ::: reemote.modules.qm.qm
     options:

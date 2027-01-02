@@ -184,6 +184,7 @@ show_symbol_type_heading = true
 extensions = [
   "scripts/hide_data_fields.py",
   "scripts/hide_implementation_details.py",
+  "scripts/hide_pytest_examples.py",
 ]
   # Render class/function docstrings, but not the docstrings of
   # UPPERCASE class constants (e.g. FILENAME_MARKER, COMMAND), which

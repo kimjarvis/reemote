@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/selinux/selinux.py. -->
+<!-- Exported operation functions of src/reemote/modules/selinux/selinux.py. -->
 
 ::: reemote.modules.selinux.selinux
     options:

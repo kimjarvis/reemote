@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of zfs. -->
+<!-- Exported fact classes of src/reemote/modules/zfs/zfs.py. -->
 
 ::: reemote.modules.zfs.zfs
     options:

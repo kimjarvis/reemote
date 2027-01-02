@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/pnpm/pnpm.py. -->
+<!-- Exported operation functions of src/reemote/modules/pnpm/pnpm.py. -->
 
 ::: reemote.modules.pnpm.pnpm
     options:

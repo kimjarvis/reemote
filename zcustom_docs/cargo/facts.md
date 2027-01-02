@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of cargo. -->
+<!-- Exported fact classes of src/reemote/modules/cargo/cargo.py. -->
 
 ::: reemote.modules.cargo.cargo
     options:

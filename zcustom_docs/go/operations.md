@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/go/go.py. -->
+<!-- Exported operation functions of src/reemote/modules/go/go.py. -->
 
 ::: reemote.modules.go.go
     options:

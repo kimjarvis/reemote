@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of iptables. -->
+<!-- Exported fact classes of src/reemote/modules/iptables/iptables.py. -->
 
 ::: reemote.modules.iptables.iptables
     options:

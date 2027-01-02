@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of files. -->
+<!-- Exported fact classes of src/reemote/modules/files/files.py. -->
 
 ::: reemote.modules.files.files
     options:

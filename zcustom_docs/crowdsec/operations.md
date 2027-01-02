@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/crowdsec/crowdsec.py. -->
+<!-- Exported operation functions of src/reemote/modules/crowdsec/crowdsec.py. -->
 
 ::: reemote.modules.crowdsec.crowdsec
     options:

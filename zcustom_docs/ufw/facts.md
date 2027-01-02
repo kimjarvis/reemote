@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of ufw. -->
+<!-- Exported fact classes of src/reemote/modules/ufw/ufw.py. -->
 
 ::: reemote.modules.ufw.ufw
     options:

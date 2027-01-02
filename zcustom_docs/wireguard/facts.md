@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of wireguard. -->
+<!-- Exported fact classes of src/reemote/modules/wireguard/wireguard.py. -->
 
 ::: reemote.modules.wireguard.wireguard
     options:

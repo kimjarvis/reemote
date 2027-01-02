@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/server/server.py. -->
+<!-- Exported operation functions of src/reemote/modules/server/server.py. -->
 
 ::: reemote.modules.server.server
     options:

@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of npm. -->
+<!-- Exported fact classes of src/reemote/modules/npm/npm.py. -->
 
 ::: reemote.modules.npm.npm
     options:

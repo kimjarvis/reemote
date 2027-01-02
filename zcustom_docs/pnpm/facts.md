@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of pnpm. -->
+<!-- Exported fact classes of src/reemote/modules/pnpm/pnpm.py. -->
 
 ::: reemote.modules.pnpm.pnpm
     options:

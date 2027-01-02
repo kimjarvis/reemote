@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of dnf. -->
+<!-- Exported fact classes of src/reemote/modules/dnf/dnf.py. -->
 
 ::: reemote.modules.dnf.dnf
     options:

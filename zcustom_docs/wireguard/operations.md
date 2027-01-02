@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/wireguard/wireguard.py. -->
+<!-- Exported operation functions of src/reemote/modules/wireguard/wireguard.py. -->
 
 ::: reemote.modules.wireguard.wireguard
     options:

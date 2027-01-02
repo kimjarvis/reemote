@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of logrotate. -->
+<!-- Exported fact classes of src/reemote/modules/logrotate/logrotate.py. -->
 
 ::: reemote.modules.logrotate.logrotate
     options:

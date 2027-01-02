@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of nftables. -->
+<!-- Exported fact classes of src/reemote/modules/nftables/nftables.py. -->
 
 ::: reemote.modules.nftables.nftables
     options:

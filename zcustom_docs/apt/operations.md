@@ -1,5 +1,4 @@
-<!-- The exported operations of src/reemote/modules/apt/apt.py, i.e. the functions
-     listed in that module's ``__all__``. Keep this list in sync with it. -->
+<!-- Exported operation functions of src/reemote/modules/apt/apt.py. -->
 
 ::: reemote.modules.apt.apt
     options:

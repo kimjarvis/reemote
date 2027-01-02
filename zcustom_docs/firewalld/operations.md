@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/firewalld/firewalld.py. -->
+<!-- Exported operation functions of src/reemote/modules/firewalld/firewalld.py. -->
 
 ::: reemote.modules.firewalld.firewalld
     options:

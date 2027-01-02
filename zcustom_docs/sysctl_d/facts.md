@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of sysctl_d. -->
+<!-- Exported fact classes of src/reemote/modules/sysctl_d/sysctl_d.py. -->
 
 ::: reemote.modules.sysctl_d.sysctl_d
     options:

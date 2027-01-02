@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/tailscale/tailscale.py. -->
+<!-- Exported operation functions of src/reemote/modules/tailscale/tailscale.py. -->
 
 ::: reemote.modules.tailscale.tailscale
     options:

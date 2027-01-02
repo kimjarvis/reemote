@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of selinux. -->
+<!-- Exported fact classes of src/reemote/modules/selinux/selinux.py. -->
 
 ::: reemote.modules.selinux.selinux
     options:

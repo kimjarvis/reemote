@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/mysql/mysql.py. -->
+<!-- Exported operation functions of src/reemote/modules/mysql/mysql.py. -->
 
 ::: reemote.modules.mysql.mysql
     options:

@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/lxd/lxd.py. -->
+<!-- Exported operation functions of src/reemote/modules/lxd/lxd.py. -->
 
 ::: reemote.modules.lxd.lxd
     options:

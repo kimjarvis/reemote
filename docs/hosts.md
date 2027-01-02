@@ -379,4 +379,13 @@ asyncssh type reaches the public API.
         - PrivilegeError
         - PrivilegeUnavailableError
         - validate_inventory
+      # Fields are documented once in each class's Attributes: table; keep
+      # the global exclusions too because local filters replace global ones.
+      filters:
+        - "!^_"
+        - "!^[A-Z][A-Z0-9_]*$"
+        - "!^(parse|parse_.+|process|command|shell|transfer|wait)$"
+        - "!^(name|group|args|kwargs)$"
+        - "!^(close_wave|mark_unknown)$"
+        - "!^(host|family|connection|privilege|tags|roles|extra|model_config|failures|transport|hint|command|exit_status|stderr|tried)$"
 

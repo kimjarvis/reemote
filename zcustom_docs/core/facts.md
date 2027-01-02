@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of core. -->
+<!-- Exported fact classes of src/reemote/modules/core/core.py. -->
 
 ::: reemote.modules.core.core
     options:

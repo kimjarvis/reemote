@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of gem. -->
+<!-- Exported fact classes of src/reemote/modules/gem/gem.py. -->
 
 ::: reemote.modules.gem.gem
     options:

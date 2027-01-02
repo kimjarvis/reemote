@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/files/files.py. -->
+<!-- Exported operation functions of src/reemote/modules/files/files.py. -->
 
 ::: reemote.modules.files.files
     options:

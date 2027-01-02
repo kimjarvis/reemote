@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/sysctl/sysctl.py. -->
+<!-- Exported operation functions of src/reemote/modules/sysctl/sysctl.py. -->
 
 ::: reemote.modules.sysctl.sysctl
     options:

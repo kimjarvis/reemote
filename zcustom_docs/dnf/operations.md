@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/dnf/dnf.py. -->
+<!-- Exported operation functions of src/reemote/modules/dnf/dnf.py. -->
 
 ::: reemote.modules.dnf.dnf
     options:

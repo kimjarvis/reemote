@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of mysql. -->
+<!-- Exported fact classes of src/reemote/modules/mysql/mysql.py. -->
 
 ::: reemote.modules.mysql.mysql
     options:

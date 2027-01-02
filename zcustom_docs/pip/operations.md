@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/pip/pip.py. -->
+<!-- Exported operation functions of src/reemote/modules/pip/pip.py. -->
 
 ::: reemote.modules.pip.pip
     options:

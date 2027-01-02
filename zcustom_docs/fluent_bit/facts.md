@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of fluent_bit. -->
+<!-- Exported fact classes of src/reemote/modules/fluent_bit/fluent_bit.py. -->
 
 ::: reemote.modules.fluent_bit.fluent_bit
     options:

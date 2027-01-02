@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of incus. -->
+<!-- Exported fact classes of src/reemote/modules/incus/incus.py. -->
 
 ::: reemote.modules.incus.incus
     options:

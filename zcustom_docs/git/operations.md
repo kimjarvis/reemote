@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/git/git.py. -->
+<!-- Exported operation functions of src/reemote/modules/git/git.py. -->
 
 ::: reemote.modules.git.git
     options:

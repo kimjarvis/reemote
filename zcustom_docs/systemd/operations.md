@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/systemd/systemd.py. -->
+<!-- Exported operation functions of src/reemote/modules/systemd/systemd.py. -->
 
 ::: reemote.modules.systemd.systemd
     options:

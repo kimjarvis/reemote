@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of go. -->
+<!-- Exported fact classes of src/reemote/modules/go/go.py. -->
 
 ::: reemote.modules.go.go
     options:

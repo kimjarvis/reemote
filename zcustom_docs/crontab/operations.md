@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/crontab/crontab.py. -->
+<!-- Exported operation functions of src/reemote/modules/crontab/crontab.py. -->
 
 ::: reemote.modules.crontab.crontab
     options:

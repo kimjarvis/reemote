@@ -7,12 +7,12 @@
 #     zensical build -f zcustom.toml --strict
 #     zensical serve -f zcustom.toml -a localhost:8000
 #
-# This build renders only the public API docstrings: the exported functions,
-# the exported fact classes, and the data classes the facts return. Pages for
-# each documented module live in per-module subdirectories under zcustom_docs/
-# and their explicit ``members`` lists select those symbols. Developer
-# documentation (private helpers, internal plumbing, command
-# descriptors and annotated source) is the separate ``zcustom_dev.toml`` build.
+# This build renders only the public API docstrings: the exported functions
+# and exported fact classes. It shares docs_dir = "zcustom_docs" with the
+# developer build (zcustom_dev.toml); the two builds differ only through
+# options in their TOML files. Here the Griffe extensions strip
+# Implementation details notes, global filters hide class submembers, and
+# exclude_docs keeps <mod>/descriptors.md and <mod>/internals.md unpublished.
 
 [project]
 site_name = "reemote user documentation"
@@ -22,11 +22,22 @@ docs_dir = "zcustom_docs"
 # Keep outside site/ so a full main-site build (site_dir = "site") cleaning its
 # output root does not wipe this standalone site.
 site_dir = "site_zcustom"
+exclude_docs = """
+*/internals.md
+*/descriptors.md
+"""
 dev_addr = "localhost:8000"
 watch = [
   "src/reemote/actions.py",
+  "src/reemote/commands.py",
+  "src/reemote/connectors/__init__.py",
+  "src/reemote/connectors/docker.py",
+  "src/reemote/core.py",
   "src/reemote/drivers.py",
   "src/reemote/handlers.py",
+  "src/reemote/hosts.py",
+  "src/reemote/rolevars.py",
+  "src/reemote/stages.py",
   "src/reemote/modules/apk/apk.py",
   "src/reemote/modules/apt/apt.py",
   "src/reemote/modules/buildx/buildx.py",
@@ -82,14 +93,21 @@ watch = [
   "src/reemote/modules/zfs/zfs.py",
   "scripts/hide_data_fields.py",
   "scripts/hide_implementation_details.py",
+  "scripts/hide_pytest_examples.py",
 ]
 
 nav = [
   { "Overview" = "index.md" },
   { "Core" = [
       { "Actions" = "actions.md" },
+      { "Commands" = "commands.md" },
+      { "Core" = "core.md" },
       { "Drivers" = "drivers.md" },
+      { "Exceptions" = "exceptions.md" },
       { "Handlers" = "handlers.md" },
+      { "Hosts" = "hosts.md" },
+      { "Role Variables" = "rolevars.md" },
+      { "Stages" = "stages.md" },
   ]},
   { "Modules" = [
     { "apk" = [
@@ -304,7 +322,11 @@ nav = [
       { "zfs operations" = "zfs/operations.md" },
       { "zfs facts" = "zfs/facts.md" },
     ]},
-  ]}
+  ]},
+  { "Connectors" = [
+      { "docker" = "connectors/docker.md" },
+      { "ssh" = "connectors/ssh.md" },
+  ]},
 ]
 
 [project.theme]
@@ -349,11 +371,12 @@ show_symbol_type_heading = true
   # TypedDict fields and command-descriptor fields are documented once in
   # the class docstring's Attributes table or signature; drop their duplicate
   # member entries as the main site does.
-  # Strip the ``Note: Implementation details`` docstring admonitions from the
-  # user-facing build (they render only on the developer build).
+  # Strip ``Note: Implementation details`` admonitions on the user build
+  # (command descriptors live on <mod>/descriptors.md, excluded above).
 extensions = [
   "scripts/hide_data_fields.py",
   "scripts/hide_implementation_details.py",
+  "scripts/hide_pytest_examples.py",
 ]
   # Show only the symbols in each page's explicit ``members`` list (explicit
   # entries bypass filters); auto-collected class members such as methods and

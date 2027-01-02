@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of hardware. -->
+<!-- Exported fact classes of src/reemote/modules/hardware/hardware.py. -->
 
 ::: reemote.modules.hardware.hardware
     options:

@@ -1,65 +1,43 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Hosts: the library-side ``Host``, materialized from an inventory entry.
-
-Hosts and their SSH connection information are specified by the user as a
-simple *inventory*: a list of dictionaries, each describing one host, e.g.::
-
-    [
-        {"host": "web1",
-         "family": "Ubuntu",
-         "connection": {"key_path": "~/.ssh/id_ed25519"},
-         "tags": ["ubuntu_host", "web"]},
-        {"host": "web2",
-         "family": "RedHat",
-         "connection": {"key_path": "~/.ssh/id_ed25519"},
-         "privilege": {"sudo_user": "deploy"}},
-    ]
-
-``Host.from_inventory`` materializes one entry into a ``Host`` carrying the
-connection, privilege (and optional extra) data, which the operations
-(``send_command``) and the facts (each ``process``) use to run over asyncssh.
-
-Every entry is validated with pydantic before it is materialized: the
-inventory must be a list of dictionaries and each entry must carry at least
-a ``host`` (its name), a ``family`` (the OS family, one of ``"RedHat"``,
-``"Ubuntu"`` or ``"Alpine"``) and a ``connection`` (the SSH connection data),
-while ``privilege`` and ``tags`` are optional and any other keys are
-preserved. ``family`` (the OS family, so a deploy script can pick the right
-package manager without gathering facts) and ``tags`` (an unordered list of
-string labels) are static classifiers a deploy script reads off the host to
-branch per host (``host.family``, ``host.tags``). The one key the format once
-carried and has dropped -- ``group`` -- is refused outright rather than kept as
-an extra, so a stale inventory fails with the reason instead of branching on an
-attribute that no longer exists.
-``Host.from_inventory`` validates a single entry; ``validate_inventory``
-validates a whole inventory up front (``drivers.run`` calls it before
-materializing any host). Both raise ``InventoryError`` on bad input.
-An entry may also carry a ``roles`` mapping -- role name to that role's
-variables, spelled with the model's bare field names -- which
-``reemote.rolevars.resolve_vars`` binds per host; it is a claimed schema
-field, not an ``extra`` key.
-
-A plain ``Host`` owns a lazily-established asyncssh connection built from its
-``connection`` data: ``connect`` opens it, ``run_shell`` runs one
-command over it, ``upload_file`` copies an IO-like source to the remote host
-and ``download_file`` copies a remote file into an IO-like destination (both
-over asyncssh's scp), and ``aclose`` tears it down. The library calls
-those from ``send_command`` and the facts, so a real inventory entry (one whose
-``connection`` carries an address) executes for real, while the test
-framework's ``SimulatedHost`` overrides the ``execute_command``/``packages``/
-``links``/``remote_files`` seams and never connects. Hosts that stand in for a
-real machine --
-holding the state facts read and the mutations commands apply -- belong to the
-*test framework* and live in ``tests/``, never in this package.
-
-An entry may also select an alternative transport with
-``connection.connector``: the default ``"ssh"`` builds a plain ``Host``,
-while ``"docker"`` builds a ``DockerHost`` (``reemote.connectors.docker``)
-that drives a local Docker/Podman container through the very same seams.
-Any other connector value is rejected with ``InventoryError``.
-"""
+# Hosts: the library-side ``Host``, materialized from an inventory entry.
+#
+# Hosts and their SSH connection information are specified by the user as a
+# simple inventory: a list of dictionaries, each describing one host:
+#
+#     [
+#         {"host": "web1",
+#          "family": "Ubuntu",
+#          "connection": {"key_path": "~/.ssh/id_ed25519"},
+#          "tags": ["ubuntu_host", "web"]},
+#         {"host": "web2",
+#          "family": "RedHat",
+#          "connection": {"key_path": "~/.ssh/id_ed25519"},
+#          "privilege": {"sudo_user": "deploy"}},
+#     ]
+#
+# ``Host.from_inventory`` materializes one entry into a ``Host`` carrying the
+# connection, privilege (and optional extra) data, which the operations
+# (``send_command``) and the facts (each ``process``) use to run over asyncssh.
+#
+# Every entry is validated with pydantic before it is materialized: the
+# inventory must be a list of dictionaries and each entry must carry at least
+# a ``host`` (its name), a ``family`` (``"RedHat"``, ``"Ubuntu"`` or
+# ``"Alpine"``) and a ``connection`` mapping, while ``privilege``, ``tags``
+# and ``roles`` are optional and other keys are preserved in ``Host.extra``.
+# The removed ``group`` key is refused outright with ``InventoryError``.
+#
+# A plain ``Host`` owns a lazily-established asyncssh connection built from
+# its ``connection`` data: ``connect`` opens it, ``run_shell`` runs one
+# command over it, ``upload_file``/``download_file`` copy over scp, and
+# ``aclose`` tears it down. The test framework's ``SimulatedHost`` (in
+# ``tests/``) overrides the transport seams and never connects.
+#
+# An entry may also select an alternative transport with
+# ``connection.connector``: ``"ssh"`` (the default) builds a plain ``Host``,
+# while ``"docker"`` builds ``reemote.connectors.docker.DockerHost``; any
+# other value is rejected with ``InventoryError``.
 
 import asyncio
 import contextlib
@@ -164,7 +142,7 @@ def _expand_paths(value: Any) -> Any:
 
 
 def _reject_forbidden_options(conn: dict[str, Any]) -> None:
-    """Raise ``InventoryError`` if a forbidden asyncssh option is requested.
+    """Raise [`InventoryError`][reemote.hosts.InventoryError] if a forbidden asyncssh option is requested.
 
     Both the top-level ``connection`` mapping and the ``asyncssh_connect_kwargs``
     passthrough are checked, since the passthrough is merged last and could
@@ -220,10 +198,10 @@ def _build_sudo_command(
     ``env SUDO_ASKPASS=<helper> REEMOTE_SUDO_PASSWORD=<password>`` so sudo
     reads the password from the askpass helper without a TTY; both the helper
     path and the password are shell-quoted. The password lives only in this
-    execution string -- the drivers log the credential-free ``command_shell``
-    rendering instead, so it never reaches ``format_log``. Without a password,
-    plain passwordless ``sudo`` is used. ``sudo_user`` becomes ``sudo -u
-    <user>`` (shell-quoted), except that ``root`` -- ``sudo``'s own default
+    execution string -- the drivers log the credential-free [`command_shell`][reemote.drivers.command_shell]
+    rendering instead, so it never reaches [`format_log`][reemote.drivers.format_log]. Without a password,
+    plain passwordless ``sudo`` is used. ``sudo_user`` becomes
+    ``sudo -u <user>`` (shell-quoted), except that ``root`` -- ``sudo``'s own default
     run-as target -- collapses to a bare ``sudo`` rather than ``-u root``.
     """
     bits: list[str] = []
@@ -286,13 +264,13 @@ def _build_su_command(
     ``root`` collapses to ``su -c <shell>`` rather than naming root explicitly.
     No login shell is used.
 
-    ``su`` has no askpass mechanism, so with a ``su_password`` the password is
-    piped to su's stdin: the command becomes ``env
-    REEMOTE_SU_PASSWORD=<password> <helper> | su ...``, where the generated
+    ``su`` has no askpass mechanism, so with a ``su_password`` the password
+    is piped to su's stdin via a helper command and pipe into ``su ...``,
+    where the generated
     helper prints the password; both the helper path and the password are
     shell-quoted. The password lives only in this execution string -- the
-    drivers log the credential-free ``command_shell`` rendering instead, so it
-    never reaches ``format_log``. Without a password, plain ``su`` is used
+    drivers log the credential-free [`command_shell`][reemote.drivers.command_shell] rendering instead, so it
+    never reaches [`format_log`][reemote.drivers.format_log]. Without a password, plain ``su`` is used
     (which assumes the caller may already become the target user, e.g. because
     it is running under ``sudo``).
     """
@@ -391,7 +369,7 @@ def _is_privilege_failure(*outputs: str) -> bool:
 
     Matched case-insensitively across every captured stream (sudo/su/doas write
     their prompts to stderr, but a pty-less channel is not the only shape a
-    result can take). A miss is safe: the caller falls back to ``CommandError``,
+    result can take). A miss is safe: the caller falls back to [`CommandError`][reemote.hosts.CommandError],
     which already reports the command, exit status and stderr.
     """
     lowered = " ".join(output.lower() for output in outputs if output)
@@ -439,36 +417,123 @@ PrivilegeToolState = Literal["usable", "present", "absent"]
 class InventoryError(ValueError):
     """Raised when an inventory or one of its entries fails validation.
 
-    Wraps pydantic's ``ValidationError`` -- and the structural checks that
-    the inventory is a list and each entry a dictionary -- so callers have a
-    single, library-specific exception to catch, with a message naming the
-    offending entry.
+        Subclasses ``ValueError``. Raised by [`validate_inventory`][reemote.hosts.validate_inventory] (and the
+        Docker connector's connection-option checks) for structural errors --
+        an inventory that is not a list, an entry that is not a dictionary --
+        schema errors wrapped from pydantic's ``ValidationError``, and invalid
+        ``connection`` options. Callers get one library-specific exception type
+        to catch instead of pydantic internals.
+
+        The message names the structural type mismatch or invalid connector
+        option, or embeds pydantic's field report (including entry list positions
+        in [`validate_inventory`][reemote.hosts.validate_inventory]); wrapped schema errors chain the pydantic
+        ``ValidationError`` as ``__cause__``. Fix the named inventory field, entry
+        shape or connector option and validate again.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_privilege_auto.test_an_unknown_inventory_method_is_an_inventory_error
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Message-only ``ValueError`` subclass with no extra fields of its own.
+            ``_validate_entry`` wraps ``InventoryEntry.model_validate`` errors and
+            raises this type with ``from exc`` (preserving the pydantic cause), as
+            does ``validate_inventory`` via ``InventoryListAdapter`` so list
+            positions appear in one report. Also raised directly for unknown
+            connectors and forbidden ``connection`` passthrough keys.
     """
 
 
 class HostConnectionError(RuntimeError):
     """Raised when a connection to one or more hosts cannot be established.
 
-    ``Host.connect`` wraps the underlying transport failure -- an ``OSError``
-    such as a reset or timeout, or an ``asyncssh.Error`` such as a host-key or
-    authentication rejection -- in this single, library-specific exception, so
-    callers never have to catch asyncssh internals. ``DockerHost.connect``
-    reuses it for container targets (a missing CLI binary, a failed
-    ``run``/``start``), labelling the message with ``transport="docker"``
-    instead of the default ``"SSH"``. The message names the unreachable
-    host(s) and never copies detail out of the underlying exception, which is
-    preserved as ``__cause__`` (and per host in ``failures``) for diagnosis --
-    so a transport's own prose cannot become the user-facing error by accident.
-    A transport may optionally supply ``hint``: explicit, credential-free
-    guidance authored by the connector rather than scraped from stderr, which
-    is appended to the message so the caller learns what to *do* about the
-    failure. ``DockerHost.connect`` uses it to explain an identifier that is
-    neither an existing container nor an image the CLI could start.
-    ``drivers.run_prepare`` merges the per-host failures from a
-    concurrent inventory into one aggregate via ``aggregate``, so every
-    unreachable host is reported at once instead of only the first to fail.
+        Subclasses ``RuntimeError``. [`Host.connect`][reemote.hosts.Host.connect] wraps transport failures
+        (``OSError`` or ``asyncssh.Error``) here so callers never handle asyncssh
+        internals, and ``DockerHost.connect`` reuses it with
+        ``transport="docker"``. [`run_prepare`][reemote.drivers.run_prepare] merges concurrent per-host
+        failures into one error so a caller catches a single aggregate per
+        connection step.
 
-    ``failures`` is a tuple of ``(host_name, address, cause)`` triples.
+        The message names the unreachable hosts and addresses alongside
+        ``transport`` (and ``hint`` when set), never raw transport prose; the
+        underlying errors stay in ``failures`` and on ``__cause__``. The read-only
+        ``host_names`` property returns the affected host names as a tuple.
+        Check host reachability, SSH or Docker service state and credentials, or
+        follow the ``hint`` remedy, and retry.
+
+        Attributes:
+            failures (tuple[tuple[str, str, BaseException], ...]): Unreachable
+                ``(host_name, address, cause)`` triples (accepted as any iterable
+                at construction), where ``cause`` is the underlying transport
+                exception.
+            transport (str): Transport label rendered in the message prefix.
+                Defaults to ``"SSH"``.
+            hint (str | None): Optional credential-free remedy guidance appended
+                on its own line when non-empty. Defaults to ``None``.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_connection_errors.test_connect_wraps_os_error
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``aggregate`` concatenates every error's ``failures``, keeps the first
+            error's ``transport`` (``"SSH"`` for an empty input), deduplicates
+            non-empty ``hint`` strings in first-seen order joined by newlines, and
+            chains the first underlying transport error as ``__cause__``.
     """
 
     def __init__(
@@ -499,11 +564,17 @@ class HostConnectionError(RuntimeError):
     def aggregate(
         cls, errors: Iterable["HostConnectionError"]
     ) -> "HostConnectionError":
-        """Merge several per-host errors into one naming every failed host.
+        """Merge several per-host connection errors into one aggregate.
 
-        The distinct ``hint`` guidance survives the merge in first-seen order,
-        deduplicated, so several hosts missing the same container explain the
-        remedy once instead of repeating it per host.
+        Distinct ``hint`` strings survive deduplicated in first-seen order.
+
+        Args:
+            errors (Iterable[HostConnectionError]): Per-host errors to merge.
+
+        **Returns:**
+
+        [`HostConnectionError`][reemote.hosts.HostConnectionError] combining all ``failures``, with the first
+        underlying transport error chained as ``__cause__``.
         """
         collected = list(errors)
         failures = [failure for error in collected for failure in error.failures]
@@ -520,15 +591,67 @@ class HostConnectionError(RuntimeError):
 
 
 class CommandError(RuntimeError):
-    """Raised when an applied command exits non-zero on the real transport.
+    """Raised when a command exits non-zero on the real transport.
 
-    Carries the host name, the credential-free command text (the same rendering
-    ``format_log`` shows -- for an elevated command this is ``sudo -u <user>
-    ...``, never the askpass string that carries the password), the exit status
-    and the captured stderr, so a failed apply is reported instead of being
-    silently logged as applied. Fact gathering tolerates other non-zero exits
-    (e.g. ``readlink`` on an absent link), but exit 127 -- the shell's
-    command-not-found status -- raises ``CommandNotFoundError`` on every path.
+        Subclasses ``RuntimeError``. The message and fields carry credential-free
+        command text (never the askpass string that carries a password). Raised
+        for non-zero exits by [`Host.run_shell`][reemote.hosts.Host.run_shell] with ``check=True`` and by
+        [`Host.run_shell_privileged`][reemote.hosts.Host.run_shell_privileged] (which raises [`CommandError`][reemote.hosts.CommandError], not its
+        subclass, on exit 127), and with ``exit_status=None`` for transport
+        failures such as a failed ``scp`` copy. [`Host.run_shell`][reemote.hosts.Host.run_shell] raises
+        [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError] on exit 127 even with ``check=False``.
+
+        The message combines the failure label, ``host``, ``exit_status`` and
+        ``command``, followed by the stripped ``stderr`` when non-empty. Inspect
+        ``stderr`` and ``exit_status`` for the command's own failure reason and
+        fix the command, path or permissions; catch [`CommandError`][reemote.hosts.CommandError] around
+        tolerant commands if non-zero exits are expected.
+
+        Attributes:
+            host (str): Name of the host that ran the command.
+            command (str): Credential-free rendering of the command.
+            exit_status (int | None): Exit status, or ``None`` for transport
+                failures such as a failed scp copy.
+            stderr (str): Captured standard error (``""`` when empty).
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_docker_host.test_run_shell_checked_failure_raises_command_error
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``__init__`` stores the four fields (defaulting ``stderr`` to ``""``
+            when it is falsy via a plain ``or``) and formats the message
+            immediately; it has no ``aggregate`` classmethod of its own (subclasses
+            such as ``CommandNotFoundError`` and ``PrivilegeError`` define their
+            own aggregation). ``CommandNotFoundError`` subclasses it by overriding
+            only ``_summary`` and ``aggregate``.
     """
 
     #: Message prefix naming the failure; ``CommandNotFoundError`` overrides it.
@@ -551,21 +674,63 @@ class CommandError(RuntimeError):
 class CommandNotFoundError(CommandError):
     """Raised when a command a fact or operation relies on is not installed.
 
-    A shell that cannot find the command to run exits with status 127 (e.g.
-    ``lsb_release`` on a minimal CentOS install). ``Host.run_shell`` raises
-    this for *any* exit 127 -- even with ``check`` off -- so a fact never
-    silently parses a missing command's empty output into its default value.
-    It subclasses ``CommandError``, so a caller catching that also catches
-    this, and carries the same host name, command text, exit status and
-    captured stderr (the shell's own ``command not found`` line). A fact that
-    deliberately tolerates an absent tool guards its command in the shell
-    itself (``Which``'s ``command -v ... || true``, ``Last``'s fallback
-    chain), which masks the 127 before it reaches the transport.
+        Subclasses [`CommandError`][reemote.hosts.CommandError] (and therefore ``RuntimeError``), inheriting
+        its signature and fields with ``exit_status`` normally ``127``. Raised by
+        [`Host.run_shell`][reemote.hosts.Host.run_shell] for any exit 127 even with ``check=False`` so a fact
+        never parses missing-command output as a default; some facts also raise
+        it explicitly from a ``127``-style probe failure with custom ``stderr``.
 
-    ``drivers.gather_fact`` merges the per-host errors of a concurrent
-    fan-out into one aggregate via ``aggregate`` -- the same treatment
-    ``run_prepare`` gives ``HostConnectionError`` -- so every host missing
-    the command is reported at once instead of only the first to fail.
+        The message uses the ``command not found`` summary on ``host`` with the
+        command text. Install the missing tool on the target or guard tolerant
+        shell reads with ``command -v <tool> || true`` to mask exit 127. Fact
+        gathering merges concurrent per-host instances into one aggregate.
+
+        Attributes:
+            host (str): Name of the host that lacked the command (comma-separated
+                host names when merged by ``aggregate``).
+            command (str): Credential-free rendering of the command that exited
+                ``127`` (the first error's command when merged).
+            exit_status (int | None): Exit status of the failed command, ``127``
+                on [`Host.run_shell`][reemote.hosts.Host.run_shell] exit-127 paths.
+            stderr (str): Captured standard error, typically the shell's
+                ``command not found`` text or the probe's own detail.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_docker_host.test_run_shell_exit_127_raises_command_not_found
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``aggregate`` returns the single error unchanged when given one;
+            otherwise it joins ``host`` values with ``", "``, takes ``command``,
+            ``exit_status`` and ``stderr`` from the first error and chains that
+            first error as ``__cause__``.
     """
 
     _summary = "command not found"
@@ -576,12 +741,15 @@ class CommandNotFoundError(CommandError):
     ) -> "CommandNotFoundError":
         """Merge several per-host errors into one naming every affected host.
 
-        A single error is returned unchanged. For several, the merged error
-        names every host in place of one (``command not found on web1, web2
-        ...``) and keeps the first error's command text, exit status and
-        stderr -- the same fact runs the same command everywhere, so the
-        detail is representative -- with the first error chained as
-        ``__cause__`` for diagnosis.
+        Args:
+            errors (Iterable[CommandNotFoundError]): Per-host errors to merge.
+
+        **Returns:**
+
+        The single error unchanged when given one; otherwise a merged error
+        listing every host in ``host`` (rendered as
+        ``command not found on web1, web2 (exit 127): <command>``) with the first
+        error's command, exit status and stderr, chained as ``__cause__``.
         """
         collected = list(errors)
         if len(collected) == 1:
@@ -601,25 +769,59 @@ class CommandNotFoundError(CommandError):
 class PrivilegeError(RuntimeError):
     """Raised when a host rejects the privilege escalation it was asked to perform.
 
-    ``Host.run_shell_privileged`` recognises sudo's, su's and doas's *own*
-    authentication failures -- a wrong password, a missing one where the tool
-    demands it, a doas rule that denies the login user, or a run-as user the
-    login user may not become -- and wraps them
-    here instead of raising the generic ``CommandError`` any non-zero exit would
-    otherwise produce. The report mirrors ``HostConnectionError``: the message
-    stays generic, naming the affected host(s) and nothing else, so sudo's three
-    "Sorry, try again" retries never become the user-facing error, and the
-    password cannot reach it either. The detail is kept for diagnosis rather
-    than discarded -- each ``failures`` entry carries the credential-free
-    command text and the ``CommandError`` (exit status plus captured stderr) as
-    its cause, and the first cause is chained as ``__cause__``.
+        Subclasses ``RuntimeError``. Raised for sudo's, su's and doas's *own*
+        authentication or authorization rejections (wrong or missing password,
+        denied rule, forbidden run-as user) instead of a generic [`CommandError`][reemote.hosts.CommandError].
+        [`run_apply`][reemote.drivers.run_apply] merges concurrent per-host rejections into one instance.
 
-    ``drivers.run_apply`` merges the per-host failures from a concurrent
-    lockstep step into one aggregate via ``aggregate``, so every host whose
-    elevation was rejected is reported at once instead of only the first to
-    fail.
+        The message names only the affected host count and host names, keeping
+        credentials and retry noise out of the text; the rejected commands and
+        underlying errors live in ``failures`` and ``__cause__``. The read-only
+        ``host_names`` property returns the affected host names as a tuple. Set
+        the correct privilege password in inventory or grant the login user the
+        required sudo/doas rule or run-as permission.
 
-    ``failures`` is a tuple of ``(host_name, command, cause)`` triples.
+        Attributes:
+            failures (tuple[tuple[str, str, BaseException], ...]): Triples of
+                ``(host_name, command, cause)`` (accepted as any iterable at
+                construction), where ``command`` is credential-free and ``cause``
+                is the underlying [`CommandError`][reemote.hosts.CommandError] rejection.
+
+        Examples:
+            ::: examples.core.actions.action_shell_sudo.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_privilege_errors.test_rejected_sudo_password_raises_privilege_error
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``aggregate`` concatenates every collected error's ``failures`` into
+            a fresh tuple and chains the first triple's ``cause`` as ``__cause__``
+            when non-empty.
     """
 
     def __init__(self, failures: Iterable[tuple[str, str, BaseException]]) -> None:
@@ -637,7 +839,16 @@ class PrivilegeError(RuntimeError):
 
     @classmethod
     def aggregate(cls, errors: Iterable["PrivilegeError"]) -> "PrivilegeError":
-        """Merge several per-host errors into one naming every failed host."""
+        """Merge several per-host errors into one naming every failed host.
+
+        Args:
+            errors (Iterable[PrivilegeError]): Per-host errors to merge.
+
+        **Returns:**
+
+        [`PrivilegeError`][reemote.hosts.PrivilegeError] combining all ``failures``, with the first
+        underlying cause chained as ``__cause__``.
+        """
         failures = [failure for error in errors for failure in error.failures]
         merged = cls(failures)
         # Keep the first underlying failure reachable for diagnosis.
@@ -649,27 +860,62 @@ class PrivilegeError(RuntimeError):
 class PrivilegeUnavailableError(RuntimeError):
     """Raised when a host ships no escalation tool an elevated read can use.
 
-    ``Host.run_shell_privileged_auto`` raises this when ``privilege_method``
-    finds nothing to elevate with: every tool in ``PRIVILEGE_METHODS`` was
-    probed and none is even installed on the target, and the inventory names no
-    explicit ``privilege.method`` to override the probe. A tool that *is*
-    installed but refuses the login user is not this case -- it is selected
-    anyway, so its own refusal reaches the caller as ``PrivilegeError``.
+        Subclasses ``RuntimeError``, deliberately not [`CommandError`][reemote.hosts.CommandError]: no command
+        ran under escalation, so there is no exit status. [`Host.privilege_method`][reemote.hosts.Host.privilege_method]
+        (and [`Host.run_shell_privileged_auto`][reemote.hosts.Host.run_shell_privileged_auto], which calls it) raises it when
+        inventory sets no explicit ``privilege.method`` and probing ``sudo``,
+        ``doas`` and ``su`` finds no tool that is ``"usable"`` or ``"present"``.
 
-    It is deliberately *not* a ``CommandError``: nothing was run, so there is
-    no exit status or stderr to report. The distinction is what lets the
-    two-tier reads degrade instead of aborting -- a fact whose login-user probe
-    could not see a path asks for one elevated re-read, and on a host with no
-    escalation tool at all that re-read is simply *unobservable*. Callers catch
-    this and answer with their own "absent" sentinel (``server``/``files``'
-    ``_HIDDEN``, the firewall modules' ``_DENIED``) so the fact reports the
-    path as not there. A literal ``sudo=True`` could not: on a sudo-less target
-    the missing tool surfaced as exit 127, which ``run_shell_privileged``
-    reports as ``CommandError``, aborting an otherwise converging run on its
-    second pass.
+        A tool reported ``"present"`` (installed, though refusing the
+        non-interactive probe) is selected as a fallback anyway, and its refusal
+        surfaces later as [`PrivilegeError`][reemote.hosts.PrivilegeError] -- not here. Facts with optional
+        elevated re-reads catch this error to report "unobservable" instead of
+        aborting. The message names the host and the probed tools. Install
+        ``sudo`` or ``doas`` on the target, set ``privilege.method`` to an
+        available tool, or supply ``sudo_password`` / ``su_password``.
 
-    ``host`` is the affected host's name; ``tried`` is the tuple of tools that
-    were considered, in preference order.
+        Attributes:
+            host (str): Name of the host with no usable escalation tool.
+            tried (tuple[str, ...]): Tools considered, in preference order
+                (accepted as any iterable at construction, stored as a tuple).
+
+        Examples:
+            ::: examples.core.privilege.privilege_combined.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_privilege_auto.test_a_host_with_nothing_to_elevate_with_says_so
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``su`` is never shell-probed (a bare ``su`` would block on a password
+            prompt) and probes as ``"absent"`` unless ``su_password`` is set.
+            ``privilege_method`` caches a negative result as an empty string on
+            ``self._privilege_method`` so later calls raise a fresh
+            [`PrivilegeUnavailableError`][reemote.hosts.PrivilegeUnavailableError] without re-probing.
     """
 
     def __init__(self, host: str, tried: Iterable[str]) -> None:
@@ -696,26 +942,60 @@ _REMOVED_ENTRY_KEYS: dict[str, str] = {
 class InventoryEntry(BaseModel):
     """Pydantic schema for one inventory entry.
 
-    An entry must carry at least ``host`` (the host name), ``family`` (the OS
-    family -- one of ``"RedHat"``, ``"Ubuntu"`` or ``"Alpine"``) and
-    ``connection`` (the SSH connection data -- possibly an empty mapping for a
-    host only ever driven through the test framework's ``SimulatedHost``);
-    ``privilege``, ``tags`` and ``roles`` are optional. ``family`` is
-    the declared distribution family a deploy script branches on to choose the
-    package manager and service manager before gathering any facts;
-    ``tags`` is an unordered list of string labels. Both are static,
-    inventory-supplied values a deploy script can branch on
-    (``host.family``, ``host.tags``). ``roles`` maps a role
-    name to that role's variables, written with the model's bare (unprefixed)
-    field names -- the channel ``resolve_vars`` binds from (see
-    ``reemote.rolevars``). Any other keys are allowed and preserved:
-    ``extra="allow"`` keeps them in ``model_extra``, which
-    ``Host.from_inventory`` folds into ``Host.extra``, so the inventory
-    format stays extensible without schema changes. Because ``roles`` is a
-    claimed field it never lands in ``model_extra``; a malformed mapping (not
-    role name -> mapping) fails schema validation as ``InventoryError``.
-    The ``group`` key the format used to carry is no longer supported and is
-    refused outright (see ``_REMOVED_ENTRY_KEYS``) rather than kept as an extra.
+        ``family`` and ``tags`` are static classifiers a deploy script branches on
+        before reading facts. ``connection`` may be empty for a host driven only
+        through a simulated host. Any extra keys are allowed and preserved in
+        ``model_extra`` (folded into ``Host.extra`` by [`Host.from_inventory`][reemote.hosts.Host.from_inventory]);
+        ``roles`` is a claimed field and never lands in ``model_extra``.
+
+        Attributes:
+            host (str): Host name.
+            family (Literal["RedHat", "Ubuntu", "Alpine"]): OS distribution family.
+            connection (dict[str, Any]): Connection and SSH transport options.
+            privilege (dict[str, Any]): Privilege escalation settings. Defaults
+                to an empty dict.
+            tags (list[str]): Unordered string labels. Defaults to an empty list.
+            roles (dict[str, dict[str, Any]]): Role name to bare field-name
+                variables mapping read by [`reemote.rolevars.resolve_vars`][reemote.rolevars.resolve_vars].
+                Defaults to an empty dict.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.modules.dnf.test_dnf.test_validate_inventory_accepts_a_wellformed_inventory
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Configured with ``extra="allow"``. The ``_reject_removed_keys``
+            before-validator refuses removed keys (``_REMOVED_ENTRY_KEYS``,
+            currently ``group``) with a ``ValueError`` before field validation;
+            ``_validate_entry`` and [`validate_inventory`][reemote.hosts.validate_inventory] wrap pydantic's
+            ``ValidationError`` as [`InventoryError`][reemote.hosts.InventoryError].
     """
 
     model_config = ConfigDict(extra="allow")
@@ -735,8 +1015,8 @@ class InventoryEntry(BaseModel):
         Runs before field validation, so the offending entry is reported with
         the reason the key went away instead of landing in ``extra`` and
         quietly leaving ``family``/``tags`` as the only classifiers a deploy can
-        read. The pydantic ``ValidationError`` is wrapped as ``InventoryError``
-        by ``_validate_entry`` and ``validate_inventory``.
+        read. The pydantic ``ValidationError`` is wrapped as [`InventoryError`][reemote.hosts.InventoryError]
+        by ``_validate_entry`` and [`validate_inventory`][reemote.hosts.validate_inventory].
         """
         if isinstance(data, dict):
             for key, reason in _REMOVED_ENTRY_KEYS.items():
@@ -753,10 +1033,10 @@ InventoryListAdapter = TypeAdapter(list[InventoryEntry])
 
 
 def _validate_entry(entry: Any) -> InventoryEntry:
-    """Validate one inventory entry, raising ``InventoryError`` if invalid.
+    """Validate one inventory entry, raising [`InventoryError`][reemote.hosts.InventoryError] if invalid.
 
-    Used by ``Host.from_inventory`` for the single-entry path; whole
-    inventories go through ``validate_inventory`` (and its ``TypeAdapter``).
+    Used by [`Host.from_inventory`][reemote.hosts.Host.from_inventory] for the single-entry path; whole
+    inventories go through [`validate_inventory`][reemote.hosts.validate_inventory] (and its ``TypeAdapter``).
     """
     if not isinstance(entry, dict):
         raise InventoryError(
@@ -769,15 +1049,58 @@ def _validate_entry(entry: Any) -> InventoryEntry:
 
 
 def validate_inventory(inventory: Any) -> list[InventoryEntry]:
-    """Validate a whole inventory: a list of dictionaries, each carrying at
-    least a ``host``, a ``family`` and a ``connection`` key.
+    """Validate a whole inventory up front before any host connects.
 
-    Returns the validated ``InventoryEntry`` models. Raises ``InventoryError``
-    when ``inventory`` is not a list or an entry fails the ``InventoryEntry``
-    schema (not a dictionary, missing a required key, or a wrong type); the
-    wrapped pydantic error identifies each offending entry by its list index.
-    ``drivers.run`` calls this up front so a malformed inventory fails before
-    any host is materialized or connected.
+        [`drivers.run`][reemote.drivers.run] calls this before materializing any host.
+
+        Args:
+            inventory (Any): Candidate inventory; must be a list of dicts.
+
+        **Returns:**
+
+        `list[`[`InventoryEntry`][reemote.hosts.InventoryEntry]`]` in input order.
+
+        Raises:
+            InventoryError: If ``inventory`` is not a list or any entry fails
+                schema validation (not a dict, missing a required key, wrong
+                type, or carrying a removed key). The wrapped pydantic error
+                identifies each offending entry by list index.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.modules.dnf.test_dnf.test_validate_inventory_reports_the_offending_entry_index
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Validates through ``InventoryListAdapter`` (a ``TypeAdapter`` for
+            `list[`[`InventoryEntry`][reemote.hosts.InventoryEntry]`]`) in one call so pydantic reports every bad
+            entry rather than stopping at the first.
     """
     if not isinstance(inventory, list):
         raise InventoryError(
@@ -793,57 +1116,87 @@ def validate_inventory(inventory: Any) -> list[InventoryEntry]:
 class Host:
     """One target host, materialized from an inventory entry.
 
-    ``connection`` holds the SSH information passed to the asyncssh transport
-    (and therefore reaching both operations and facts); ``privilege`` holds
-    optional elevation settings: ``sudo_user``/``sudo_password`` (applied when
-    an operation is flagged ``sudo=True``), ``su_user``/``su_password`` (applied
-    when flagged ``su=True``) and ``doas_user`` (applied when flagged
-    ``doas=True``). ``sudo_user`` is the run-as user the driver passes to
-    ``sudo -u``; ``su_user`` is the target of a default ``su <user> -c``;
-    ``doas_user`` is the target of a passwordless ``doas -n [-u <user>]`` (doas
-    has no askpass, so it is passwordless-only -- the host must grant a
-    ``permit nopass`` rule). When several flags are set the escalations combine
-    in the fixed order ``doas`` then ``sudo`` then ``su``. Privilege parameters
-    come from here, the inventory, and never from an operation: a deploy script
-    can ask to elevate but cannot choose the run-as user. ``method`` is the one
-    key that names a *tool* rather than a target: it selects the escalation the
-    host-chosen elevated reads use (``run_shell_privileged_auto``, and so every
-    fact's elevated re-read) and must be ``"sudo"``, ``"doas"`` or ``"su"``
-    (``PRIVILEGE_METHODS``). With no ``method`` the tool is probed for instead
-    -- sudo, then doas, then su -- once per host per run, so a target shipping
-    no sudo still converges.
-    ``family`` (one of ``"RedHat"``, ``"Ubuntu"`` or ``"Alpine"``) and ``tags``
-    (an optional unordered list of string labels) are static,
-    inventory-supplied classifiers a deploy script reads to branch per host --
-    e.g. ``if host.family == "Alpine":`` or ``if "web" in host.tags:``.
-    ``family`` is required by the inventory schema, so it is only ``None`` for a
-    ``Host`` built directly rather than from an entry (as the test framework's
-    ``SimulatedHost`` does).
-    ``roles`` mirrors the entry's claimed ``roles`` mapping (role name -> that
-    role's variables, written with the model's bare field names and bound by
-    ``reemote.rolevars.resolve_vars``); it is a field of its own, never part
-    of ``extra``.
-    Any unrecognised inventory keys are
-    preserved in ``extra``, so the inventory format is extensible without
-    library changes.
+        Privilege parameters always come from this host's ``privilege`` mapping,
+        never from an operation: an operation can ask to elevate but cannot
+        choose the run-as user. When ``doas``, ``sudo`` and ``su`` flags are
+        combined, escalation wrappers apply in the fixed order ``doas`` then
+        ``sudo`` then ``su`` (``doas`` outermost, ``su`` innermost).
 
-    ``connection`` keys understood by the transport keep asyncssh's own names:
-    ``_connect_options`` forwards a curated set of ``asyncssh.connect`` options
-    verbatim (``port``, ``password``, ``passphrase``, ``client_keys``,
-    ``identities``, ``agent_path``, ``agent_forwarding``, ``config``,
-    ``known_hosts``, ``proxy_command``, ``tunnel``, the ``*_algs``/
-    ``preferred_auth`` knobs and the ``keepalive_*``/``login_timeout``
-    timeouts). Keyboard-interactive auth (``kbdint_auth``) is expressly
-    forbidden rather than forwarded -- see ``_FORBIDDEN_OPTIONS``. Three
-    friendly aliases are accepted for convenience:
-    ``address``/``host``/``hostname`` for the SSH target,
-    ``username``/``user`` for the login name and ``key_path`` as a single-key
-    shorthand for ``client_keys``. Anything asyncssh supports that is not
-    first-class can still be supplied through the ``asyncssh_connect_kwargs``
-    mapping, which is merged last. A connection is opened lazily on first
-    use and cached on the instance; ``SimulatedHost`` never triggers this
-    because it overrides the ``execute_command``/``_run_shell``/
-    ``packages``/``links`` seams instead.
+        Attributes:
+            name (str): Host name (``str(host)`` returns it).
+            family (str | None): OS family (``"RedHat"``, ``"Ubuntu"`` or
+                ``"Alpine"``), a static classifier for branching. Required by the
+                inventory schema, so ``None`` only on a directly built host.
+                Defaults to ``None``.
+            connection (dict): Connection and transport settings. Accepts address
+                aliases ``address``/``host``/``hostname``, user aliases
+                ``username``/``user``, ``client_keys`` (or ``key_path`` shorthand),
+                a curated set of asyncssh options (``port``, ``password``,
+                ``passphrase``, ``identities``, ``agent_path``, ``agent_forwarding``,
+                ``config``, ``known_hosts``, ``proxy_command``, ``tunnel``,
+                ``*_algs``, ``preferred_auth``, ``login_timeout``, ``keepalive_*``)
+                and ``asyncssh_connect_kwargs`` (merged last). Path values have
+                ``~`` expanded; an explicit ``None`` is forwarded verbatim (e.g.
+                ``known_hosts=None`` disables host key checking). ``kbdint_auth``
+                is forbidden and raises [`InventoryError`][reemote.hosts.InventoryError]. ``connector`` selects
+                ``"ssh"`` (default) or ``"docker"`` in ``from_inventory``.
+                Defaults to an empty dict.
+            privilege (dict): Elevation settings: ``sudo_user``/``sudo_password``
+                (``sudo -u`` and ``sudo -A`` askpass; ``sudo_user="root"`` collapses
+                to bare ``sudo``), ``su_user``/``su_password`` (non-login
+                ``su <user> -c`` with password piped to stdin; ``None``/``"root"``
+                collapses to ``su -c``), ``doas_user`` (passwordless ``doas -n``
+                requiring ``permit nopass``; no ``doas_password`` key exists), and
+                ``method`` (``"sudo"``, ``"doas"`` or ``"su"``, choosing the tool
+                for host-chosen elevated reads such as
+                ``run_shell_privileged_auto`` only, never for an operation's
+                ``sudo=``/``su=``/``doas=`` flags). Defaults to an empty dict.
+            tags (list[str]): Unordered static string labels for branching.
+                Defaults to an empty list.
+            roles (dict): Role name to bare field-name variables mapping bound by
+                [`reemote.rolevars.resolve_vars`][reemote.rolevars.resolve_vars]. Defaults to an empty dict.
+            extra (dict): Unrecognised top-level inventory keys, preserved.
+                Defaults to an empty dict.
+
+        Examples:
+            ::: examples.core.actions.action_shell.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_docker_host.test_from_inventory_dispatches_docker
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            ``_connect_options`` builds ``(address, kwargs)`` for
+            ``asyncssh.connect`` from ``_FORWARDED_OPTIONS``, ``client_keys`` (or
+            ``key_path`` wrapped in a one-element list) and
+            ``asyncssh_connect_kwargs``, rejecting ``_FORBIDDEN_OPTIONS`` in both
+            ``connection`` and the passthrough. A connection is opened lazily on
+            first use and cached in ``_conn`` (a non-field attribute); simulated
+            subclasses override the transport seams and never connect.
     """
 
     name: str
@@ -856,21 +1209,63 @@ class Host:
 
     @classmethod
     def from_inventory(cls, entry: dict) -> "Host":
-        """Build a host from one validated inventory dictionary.
+        """Build a host from one inventory dictionary.
 
-        The entry is validated with pydantic (``InventoryEntry``) first, so
-        it must carry at least ``host``, ``family`` and ``connection``;
-        ``privilege``, ``tags`` and ``roles`` are optional and every
-        other key lands in ``extra``. Raises ``InventoryError`` on invalid input,
-        including an entry carrying the removed ``group`` key.
+            Only the plain [`Host`][reemote.hosts.Host] factory dispatches on ``connection.connector``;
+            subclass factories (such as ``SimulatedHost.from_inventory``) always
+            build their own class.
 
-        The ``connection.connector`` key selects the transport: the default
-        ``"ssh"`` builds this class, while ``"docker"`` builds a
-        ``DockerHost`` (its connection mapping is validated by
-        ``validate_docker_connection``). Any other value raises
-        ``InventoryError``. The dispatch applies only to the plain ``Host``
-        factory -- a subclass factory (e.g. the test framework's
-        ``SimulatedHost.from_inventory``) always builds its own class.
+            Args:
+                entry (dict): Inventory entry carrying ``host``, ``family`` and
+                    ``connection`` plus optional fields and extra keys.
+
+            **Returns:**
+
+            A [`Host`][reemote.hosts.Host] (or ``DockerHost`` when ``connection.connector`` is
+            ``"docker"`` on a plain [`Host`][reemote.hosts.Host] call).
+
+            Raises:
+                InventoryError: If the entry fails [`InventoryEntry`][reemote.hosts.InventoryEntry] validation
+                    (including the removed ``group`` key), or ``connector`` is
+                    neither ``"ssh"`` nor ``"docker"``, or the docker connection
+                    fails its own validation.
+
+            Examples:
+                ::: examples.core.actions.action_shell.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.modules.dnf.test_dnf.test_host_from_inventory_maps_known_and_extra_keys
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Extra keys come from ``validated.model_extra`` and each field is
+                copied into fresh containers. ``DockerHost`` and
+                ``validate_docker_connection`` are imported lazily so SSH-only
+                runs never import the docker connector.
         """
         validated = _validate_entry(entry)
         host_cls: type[Host] = cls
@@ -932,7 +1327,7 @@ class Host:
         ``asyncssh_connect_kwargs`` mapping, which is merged last and may
         therefore add to or override the options above.
 
-        Raises ``InventoryError`` when the connection -- or its
+        Raises [`InventoryError`][reemote.hosts.InventoryError] when the connection -- or its
         ``asyncssh_connect_kwargs`` passthrough -- requests an expressly
         forbidden option such as ``kbdint_auth`` (see ``_FORBIDDEN_OPTIONS``).
         Raises ``NotImplementedError`` when the connection carries no SSH
@@ -982,17 +1377,63 @@ class Host:
     async def connect(self) -> Any:
         """Lazily open (and cache) this host's asyncssh connection.
 
-        A cached connection is handed back only while asyncssh still reports
-        it not ``is_closed()``: a transport that died between uses -- a
-        server-side restart or a dropped keepalive mid-transaction -- is
-        dropped and reopened here, so one connection loss never strands the
-        host for the rest of the run (issue #120).
+            A cached connection is handed back only while asyncssh still reports
+            it not ``is_closed()``: a transport that died between uses -- a
+            server-side restart or a dropped keepalive mid-transaction -- is
+            dropped and reopened here, so one connection loss never strands the
+            host for the rest of the run. Cached askpass helper paths are kept
+            across reconnects because they live on the remote host's disk.
 
-        A transport-level failure -- an ``OSError`` (reset, timeout, host
-        unreachable) or an ``asyncssh.Error`` (host-key or authentication
-        rejection) -- is wrapped in ``HostConnectionError`` naming this host,
-        so callers get one library-specific exception instead of a raw
-        asyncssh traceback. The original error is chained as ``__cause__``.
+            **Returns:**
+
+            The live ``asyncssh.SSHClientConnection`` (coroutine result).
+
+            Raises:
+                HostConnectionError: On an ``OSError`` or ``asyncssh.Error``
+                    during connect, chained as ``__cause__``.
+                InventoryError: If ``connection`` (or its passthrough) requests
+                    a forbidden option such as ``kbdint_auth``.
+                NotImplementedError: If ``connection`` carries no address.
+
+            Examples:
+                ::: examples.core.actions.action_wait_for_connection.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_connection_errors.test_connect_hands_back_an_active_cached_connection
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Reads ``_conn`` via ``getattr`` (non-field cache attribute) and
+                checks ``conn.is_closed()`` before reusing it; a closed transport
+                resets ``self._conn = None`` while keeping cached askpass helper
+                paths. ``asyncssh`` is imported lazily inside the method so
+                offline tests never import it. ``_connect_options()`` runs before
+                the ``try`` block, so option/address ``InventoryError`` and
+                ``NotImplementedError`` are not wrapped into ``HostConnectionError``.
         """
         conn = getattr(self, "_conn", None)
         if conn is not None:
@@ -1018,7 +1459,7 @@ class Host:
         The single transport seam ``run_shell`` and ``run_shell_sudo`` build on.
         ``check`` is left off so the *caller* decides how to treat a non-zero
         exit: fact gathering tolerates it (except exit 127, a missing command),
-        the apply path raises ``CommandError``. The result carries
+        the apply path raises [`CommandError`][reemote.hosts.CommandError]. The result carries
         ``exit_status``, ``stdout`` and ``stderr``.
 
         The channel's stdin is closed (``DEVNULL``): a non-interactive shell
@@ -1031,11 +1472,11 @@ class Host:
         A transport that dropped between ``connect``'s liveness check and
         this write -- asyncssh reports a closed connection as
         ``ConnectionLost`` (an ``OSError``) -- is raised as
-        ``HostConnectionError`` naming the host, and the dead connection is
+        [`HostConnectionError`][reemote.hosts.HostConnectionError] naming the host, and the dead connection is
         dropped from the cache so the *next* call reconnects. The failed
         command is deliberately not retried here: it may already have reached
         the remote shell, and replaying a mutating command is worse than
-        failing it once (issue #120).
+        failing it once.
         """
         import asyncssh  # lazy, like connect(): already imported by the time we run
 
@@ -1053,7 +1494,7 @@ class Host:
         Askpass setup is plumbing rather than a deploy command: tracing it
         would echo the whole generated helper script at ``-vv``/``-vvv``. The
         non-zero handling matches an unchecked ``run_shell`` -- exit 127
-        raises ``CommandNotFoundError``, any other status returns stdout.
+        raises [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError], any other status returns stdout.
         """
         result = await self._run_shell(shell)
         if result.exit_status == 127:
@@ -1065,22 +1506,61 @@ class Host:
     async def run_shell(self, shell: str, *, check: bool = False) -> str:
         """Run one shell command over SSH and return its stdout as text.
 
-        ``check`` defaults off so fact gathering tolerates a non-zero exit
-        (e.g. ``readlink`` on an absent link exits non-zero with empty stdout).
-        The apply path passes ``check=True``, so a command that exits non-zero
-        raises ``CommandError`` instead of being silently treated as applied.
-        Exit 127 is the exception on both paths: it is the shell's
-        command-not-found status, so a command the caller relies on is not
-        installed and ``CommandNotFoundError`` (a ``CommandError`` subclass)
-        is raised regardless of ``check`` -- a missing tool must never parse
-        as an empty fact default. A command that deliberately tolerates
-        absence guards itself with ``|| true`` (``Which``, ``Last``), masking
-        the 127 in the shell before it reaches here.
+            ``check=False`` lets facts tolerate ordinary non-zero exits (such as
+            ``readlink`` on a missing link), while ``check=True`` fails fast on
+            apply commands. Exit 127 is never tolerated: guard absent-tool probes
+            in shell (``|| true``) to mask 127.
 
-        A non-zero exit tolerated under ``check=False`` is traced with
-        ``CommandTrace.tolerated=True`` so front ends need not render routine
-        probe misses as failures at low verbosity; ``check=True`` failures and
-        exit 127 raise and are traced with ``tolerated=False``.
+            Args:
+                shell (str): Shell command text to run.
+                check (bool, optional): Raise [`CommandError`][reemote.hosts.CommandError] on non-zero exits.
+                    Defaults to ``False``.
+
+            **Returns:**
+
+            Captured stdout as text (``""`` when empty).
+
+            Raises:
+                CommandNotFoundError: On exit 127, regardless of ``check``.
+                CommandError: On other non-zero exits when ``check`` is ``True``.
+                HostConnectionError: If the connection cannot be opened or drops
+                    mid-command.
+
+            Examples:
+                ::: examples.core.privilege.privilege_su.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_transport_stdin.test_run_shell_closes_channel_stdin
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Non-zero exits tolerated under ``check=False`` are traced with
+                ``tolerated=True``; ``check=True`` failures and exit 127 raise and
+                are traced with ``tolerated=False``.
         """
         result = await self._run_shell(shell)
         tolerated = not check and result.exit_status not in (0, 127)
@@ -1098,20 +1578,62 @@ class Host:
     ) -> Any:
         """Run one shell command and return the raw transport result.
 
-        The unchecked counterpart of ``run_shell``, and the seam actions
-        (``reemote.actions``) ride: no exit status is interpreted here -- not
-        even 127 -- so the caller receives ``exit_status``, ``stdout`` and
-        ``stderr`` exactly as the bespoke command produced them. A connection
-        failure still raises ``HostConnectionError`` from ``connect``. The
-        returned record is the transport's own (asyncssh's
-        ``SSHCompletedProcess``); ``Shell.process`` copies it into the
-        library-owned ``Result`` TypedDict so no asyncssh type reaches the
-        public API.
+            Unchecked counterpart of ``run_shell`` used by actions: no exit status
+            is interpreted, not even 127, so the caller decides what non-zero
+            means.
 
-        ``tolerated_exit=True`` is for probe callers that absorb non-zero exits
-        themselves (e.g. a login-tier MySQL read that re-reads elevated on
-        access denied): a non-zero, non-127 exit is then traced with
-        ``tolerated=True``. The default ``False`` leaves traces unchanged.
+            Args:
+                shell (str): Shell command text to run.
+                tolerated_exit (bool, optional): Trace non-zero, non-127 exits as
+                    tolerated rather than failed. Defaults to ``False``.
+
+            **Returns:**
+
+            The transport completion record exposing ``exit_status``, ``stdout``
+            and ``stderr`` (``Shell.process`` copies it into a [`Result`](actions.md)).
+
+            Raises:
+                HostConnectionError: If the connection cannot be opened or drops
+                    mid-command.
+
+            Examples:
+                ::: examples.core.privilege.privilege_su.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_transport_stdin.test_run_shell_result_closes_channel_stdin
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Delegates to ``_run_shell`` (which passes ``check=False`` and
+                ``stdin=asyncssh.DEVNULL`` and maps transport drops to
+                ``HostConnectionError``) and returns its completion record
+                untouched. ``tolerated`` affects only the ``notify_command`` trace
+                flag: even with ``tolerated_exit=True`` an exit 127 is traced as
+                not tolerated, and nothing raises on the exit status.
         """
         result = await self._run_shell(shell)
         tolerated = tolerated_exit and result.exit_status not in (0, 127)
@@ -1196,28 +1718,67 @@ class Host:
     ) -> str:
         """Run one shell command elevated with ``doas``, ``sudo`` and/or ``su``.
 
-        Elevation parameters come from this host's inventory ``privilege``
-        data, never from the caller. The escalations combine in a fixed order --
-        ``doas`` then ``sudo`` then ``su`` -- so ``doas`` is the outermost
-        wrapper and ``su`` the innermost payload (``doas -n ... sudo ... su
-        <user> -c ...``), matching the order in which the flags are applied.
+            Run-as users and passwords come from ``self.privilege`` (see
+            ``privilege`` attribute). Unlike ``run_shell``, exit 127 here is a
+            plain [`CommandError`][reemote.hosts.CommandError], not [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError].
 
-        ``sudo`` uses ``sudo_user``/``sudo_password`` (see ``run_shell_sudo``);
-        ``su`` uses ``su_user``/``su_password`` and runs a *default* (non-login)
-        ``su <user> -c``; ``doas`` uses ``doas_user`` and is *passwordless*
-        (``doas -n``; see ``run_shell_doas``). ``su`` has no askpass mechanism,
-        so with an ``su_password`` the generated helper pipes the password to
-        su's stdin; when that pipeline runs under ``sudo`` or ``doas`` it is
-        wrapped in ``sh -c`` so the pipe stays intact inside the outer
-        escalation (both exec their command directly rather than through a
-        shell).
+            Args:
+                shell (str): Shell command text to run elevated.
+                sudo (bool, optional): Wrap with ``sudo``. Defaults to ``False``.
+                su (bool, optional): Wrap with default (non-login) ``su``.
+                    Defaults to ``False``.
+                doas (bool, optional): Wrap with passwordless ``doas -n``.
+                    Defaults to ``False``.
 
-        A non-zero exit raises ``CommandError`` whose command text is the
-        credential-free rendering -- never the askpass command, which carries a
-        password. When sudo's, su's or doas's output identifies the failure as
-        its *own* authentication rejection (a wrong or missing password, a
-        denied doas rule, a forbidden run-as user) a ``PrivilegeError`` is
-        raised instead, so the caller gets one actionable error naming the host.
+            **Returns:**
+
+            Captured stdout as text (``""`` when empty).
+
+            Raises:
+                CommandError: On any non-zero exit (including 127) that is not an
+                    escalation auth rejection; ``command`` is credential-free.
+                PrivilegeError: When sudo, su or doas rejects authentication or
+                    authorization.
+                HostConnectionError: If the connection fails.
+
+            Examples:
+                ::: examples.core.privilege.privilege_combined.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_docker_host.test_privileged_shell_elevates_inside_the_container
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                ``_build_privileged_command`` wraps ``su`` inside ``sudo`` inside
+                ``doas``. A password-backed ``su`` forms a ``helper | su`` stdin
+                pipeline; when nested under ``sudo`` or ``doas`` it is wrapped in
+                ``sh -c`` because those exec their command without a shell.
+                Passwords reach the wire only via ``REEMOTE_*_PASSWORD`` env vars
+                read by generated askpass helpers, never in ``command``.
         """
         command, safe = await self._build_privileged_command(
             shell, sudo=sudo, su=su, doas=doas
@@ -1239,22 +1800,64 @@ class Host:
     ) -> Any:
         """Run one elevated shell command and return the raw transport result.
 
-        The raw-result variant of ``run_shell_privileged``, and the seam an
-        elevated action (``reemote.actions.Shell`` with ``sudo``/``su``/``doas``)
-        rides: the escalation is built identically (same
-        ``_build_privileged_command``, same askpass helpers, same ``doas`` then
-        ``sudo`` then ``su`` order), but the bespoke command's own exit status
-        travels back in the result instead of raising ``CommandError`` -- the
-        caller decides what a non-zero exit means.
+            Raw-result counterpart of ``run_shell_privileged``: the escalation is
+            built identically, but the command's own non-zero exit (including 127)
+            is returned rather than raised. Used by elevated action execution.
 
-        Library-level failures still raise: a connection failure surfaces as
-        ``HostConnectionError`` from ``connect``, and sudo's, su's or doas's
-        *own* authentication rejection (a wrong or missing password, a denied
-        doas rule, a forbidden run-as user) raises ``PrivilegeError`` with the
-        credential-free rendering and the would-be ``CommandError`` as its cause
-        -- a rejected credential is never reported as a mere exit status. The
-        returned record is the transport's own; ``Shell.process`` copies it into
-        the library-owned ``Result`` TypedDict.
+            Args:
+                shell (str): Shell command text to run elevated.
+                sudo (bool, optional): Wrap with ``sudo``. Defaults to ``False``.
+                su (bool, optional): Wrap with ``su``. Defaults to ``False``.
+                doas (bool, optional): Wrap with ``doas -n``. Defaults to ``False``.
+
+            **Returns:**
+
+            The transport completion record exposing ``exit_status``, ``stdout``
+            and ``stderr``.
+
+            Raises:
+                PrivilegeError: When sudo, su or doas rejects authentication or
+                    authorization (even when checking the exit status yourself).
+                HostConnectionError: If the connection fails.
+
+            Examples:
+                ::: examples.core.privilege.privilege_su.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_command_trace.test_privileged_command_trace_is_credential_free
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Shares ``_build_privileged_command`` with ``run_shell_privileged``
+                so ``command`` (executed) and ``safe`` (credential-free) never
+                diverge; only ``safe`` is passed to ``notify_command`` and into
+                error objects. On non-zero exit it runs
+                ``_is_privilege_failure(stderr, stdout)`` and wraps an inner
+                ``CommandError`` inside ``PrivilegeError`` chained with ``from``.
         """
         command, safe = await self._build_privileged_command(
             shell, sudo=sudo, su=su, doas=doas
@@ -1271,70 +1874,241 @@ class Host:
     async def run_shell_sudo(self, shell: str) -> str:
         """Run one shell command elevated with ``sudo`` and return its stdout.
 
-        A thin wrapper over ``run_shell_privileged`` for the sudo-only case.
-        Elevation parameters come from this host's inventory ``privilege``
-        data, never from the caller: ``sudo_user`` becomes ``sudo -u <user>``
-        (with ``root`` collapsing to a bare ``sudo``), and when
-        ``sudo_password`` is set the command runs under ``sudo -A`` with a
-        generated askpass helper, so the password is supplied without a TTY and
-        never appears in the command text the drivers log. With no password,
-        plain passwordless ``sudo`` is used. A non-zero exit raises
-        ``CommandError`` (credential-free) or, when sudo reports its *own*
-        authentication rejection, ``PrivilegeError``.
+            Thin wrapper for ``run_shell_privileged(shell, sudo=True)``:
+            ``sudo_user`` adds ``-u <user>`` and ``sudo_password`` runs ``sudo -A``
+            with an askpass helper; without a password, passwordless ``sudo``
+            is assumed.
+
+            Args:
+                shell (str): Shell command text to run under ``sudo``.
+
+            **Returns:**
+
+            Captured stdout as text.
+
+            Raises:
+                CommandError: On non-zero exit (credential-free rendering).
+                PrivilegeError: On sudo's own authentication rejection.
+                HostConnectionError: If the connection fails.
+
+            Examples:
+                ::: examples.core.actions.action_shell_sudo.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.modules.dnf.test_dnf.test_run_shell_sudo_uses_askpass_when_password_configured
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Adds no escalation logic of its own beyond the single keyword
+                ``sudo=True``; ``sudo_user`` and ``sudo_password`` lookup, askpass
+                helper creation, safe rendering and exit handling all live in
+                ``run_shell_privileged``.
         """
         return await self.run_shell_privileged(shell, sudo=True)
 
     async def run_shell_su(self, shell: str) -> str:
         """Run one shell command elevated with default ``su`` and return stdout.
 
-        A thin wrapper over ``run_shell_privileged`` for the su-only case.
-        ``su_user`` becomes ``su <user> -c`` (with ``None``/``root`` collapsing
-        to a bare ``su -c``); when ``su_password`` is set the password is piped
-        to su's stdin through a generated askpass helper, since su has no
-        ``-A`` mechanism. Login shells are not supported. A non-zero exit
-        raises ``CommandError`` (credential-free) or, when su reports its *own*
-        authentication rejection, ``PrivilegeError``.
+            Thin wrapper for ``run_shell_privileged(shell, su=True)``:
+            non-login ``su <su_user> -c`` (``None``/``"root"`` collapses to
+            ``su -c``); ``su_password`` is piped to su's stdin via a helper.
+            Without ``su_password``, the login user must already be able to run
+            ``su`` non-interactively.
+
+            Args:
+                shell (str): Shell command text to run under ``su``.
+
+            **Returns:**
+
+            Captured stdout as text.
+
+            Raises:
+                CommandError: On non-zero exit (credential-free rendering).
+                PrivilegeError: On su's own authentication rejection.
+                HostConnectionError: If the connection fails.
+
+            Examples:
+                ::: examples.core.privilege.privilege_su.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.modules.dnf.test_dnf.test_run_shell_su_uses_askpass_when_password_configured
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Adds no escalation logic of its own beyond the single keyword
+                ``su=True``; ``su_user`` and ``su_password`` lookup, ``su`` askpass
+                helper creation, safe rendering and exit handling all live in
+                ``run_shell_privileged``.
         """
         return await self.run_shell_privileged(shell, su=True)
 
     async def run_shell_doas(self, shell: str) -> str:
         """Run one shell command elevated with ``doas`` and return its stdout.
 
-        A thin wrapper over ``run_shell_privileged`` for the doas-only case.
-        ``doas_user`` becomes ``doas -n -u <user>`` (with ``None``/``root``
-        collapsing to a bare ``doas -n``). doas is *passwordless* here: ``-n``
-        makes it non-interactive (it fails rather than prompts), because doas
-        has no askpass mechanism and asyncssh channels offer no TTY, so the host
-        must grant the login user a ``permit nopass`` rule in
-        ``/etc/doas.conf``. A non-zero exit raises ``CommandError``
-        (credential-free) or, when doas reports its *own*
-        authorization/authentication rejection, ``PrivilegeError``.
+            Thin wrapper for ``run_shell_privileged(shell, doas=True)``:
+            passwordless ``doas -n`` (``doas_user`` adds ``-u <user>`` unless
+            ``None``/``"root"``). Always non-interactive, so ``/etc/doas.conf``
+            must grant the login user ``permit nopass``.
+
+            Args:
+                shell (str): Shell command text to run under ``doas``.
+
+            **Returns:**
+
+            Captured stdout as text.
+
+            Raises:
+                CommandError: On non-zero exit (credential-free rendering).
+                PrivilegeError: On doas's own authorization rejection.
+                HostConnectionError: If the connection fails.
+
+            Examples:
+                ::: examples.core.privilege.privilege_doas.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.modules.dnf.test_dnf.test_run_shell_doas_is_passwordless_and_needs_no_askpass_helper
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Adds no escalation logic of its own beyond the single keyword
+                ``doas=True``; ``doas_user`` lookup, non-interactive ``doas -n``
+                assembly, safe rendering and exit handling all live in
+                ``run_shell_privileged`` (``doas`` is passwordless so it never
+                creates an askpass helper).
         """
         return await self.run_shell_privileged(shell, doas=True)
 
     async def privilege_tool_probe(self, tool: str) -> PrivilegeToolState:
-        """How ``tool`` answered a non-interactive availability probe.
+        """Probe whether an escalation tool can elevate non-interactively.
 
-        The per-tool check ``privilege_method`` runs when the inventory names
-        no explicit ``method``. ``sudo`` and ``doas`` are probed with their
-        non-interactive form (see ``_PRIVILEGE_PROBES``): exit 0 means the
-        tool is installed *and* the login user may elevate with it, exit 127
-        -- or a ``not found`` diagnostic -- means the target does not ship it
-        at all (the sudo-less Alpine case), and any other non-zero means it is
-        installed but refused. The probe rides ``_run_shell`` rather than
-        ``run_shell`` precisely so that the 127 reads as ``"absent"`` here
-        instead of raising ``CommandNotFoundError``.
+            Used by ``privilege_method`` when ``privilege.method`` is unset.
 
-        Two cases skip the probe because it would answer wrongly. With a
-        ``sudo_password`` configured, ``sudo -n true`` reports the passwordless
-        refusal of a sudo that works fine through the askpass path, so sudo is
-        taken as usable. And ``su`` has no non-interactive form at all, so it
-        is usable exactly when an ``su_password`` is configured to pipe in --
-        and otherwise not even present, since probing it would hang.
+            Args:
+                tool (str): ``"sudo"``, ``"doas"`` or ``"su"``.
 
-        A subclass may override this to answer from its own model of the target
-        instead of running a shell -- the test framework's ``SimulatedHost``
-        does, so the choice is pinned offline.
+            **Returns:**
+
+            ``PrivilegeToolState`` (``str``): ``"usable"`` (exit 0, or
+            ``sudo_password`` configured for ``sudo``, or ``su_password``
+            configured for ``su``), ``"absent"`` (exit 127 or ``not found``
+            output, or ``su`` without ``su_password``), or ``"present"`` (other
+            non-zero exit: installed but refused the non-interactive probe).
+
+            Raises:
+                KeyError: If ``tool`` is not one of the three supported names.
+                HostConnectionError: If the connection fails.
+
+            Examples:
+                ::: examples.core.privilege.privilege_combined.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_command_trace.test_privilege_tool_probe_traces_its_probe_command
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                ``sudo`` and ``doas`` run ``sudo -n true`` / ``doas -n true`` from
+                ``_PRIVILEGE_PROBES`` via ``_run_shell`` so exit 127 reads as
+                ``"absent"`` instead of raising [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError].
+                ``sudo_password`` skips ``sudo -n`` (which would report refusal
+                even though askpass works). ``su`` is never shell-probed because
+                a bare ``su`` would block on a password prompt. Subclasses such as
+                ``SimulatedHost`` may override to answer from their model.
         """
         if tool == "su":
             return "usable" if self.privilege.get("su_password") else "absent"
@@ -1351,28 +2125,62 @@ class Host:
         return "present"
 
     async def privilege_method(self) -> str:
-        """The escalation tool this host's elevated reads should use.
+        """Select the escalation tool for this host's elevated reads.
 
-        Answers with one of ``PRIVILEGE_METHODS``. An explicit
-        ``privilege.method`` from the inventory wins outright and is never
-        probed -- naming a tool is an instruction, so a host that cannot honour
-        it says so when the command actually runs rather than being silently
-        second-guessed. Otherwise each tool is probed in preference order with
-        ``privilege_tool_probe`` and the first usable one is chosen; when none
-        is usable but one is at least installed, that one is chosen anyway, so
-        a host whose sudo merely wants a password the inventory does not carry
-        still reports ``PrivilegeError`` from the elevated read instead of
-        reading as a host with nothing to elevate with.
+            An explicit ``privilege.method`` wins without probing (a host that
+            cannot honour it fails when running the command). Otherwise tools in
+            ``PRIVILEGE_METHODS`` (``"sudo"``, ``"doas"``, ``"su"``) are probed in
+            preference order: the first ``"usable"`` wins, falling back to the
+            first ``"present"`` so an installed tool's own refusal surfaces as
+            [`PrivilegeError`][reemote.hosts.PrivilegeError].
 
-        The answer is cached on the instance (a non-field attribute, like
-        ``_conn``), so a run probes each host at most once however many
-        elevated reads it performs; a *negative* answer is cached too, so a
-        host with nothing to elevate with reports that consistently instead of
-        re-probing on every fact.
+            **Returns:**
 
-        Raises ``InventoryError`` for a ``method`` outside
-        ``PRIVILEGE_METHODS``, and ``PrivilegeUnavailableError`` when no tool
-        is installed and none was named.
+            ``str`` -- ``"sudo"``, ``"doas"`` or ``"su"``.
+
+            Raises:
+                InventoryError: If ``privilege.method`` is not one of
+                    ``PRIVILEGE_METHODS``.
+                PrivilegeUnavailableError: If no tool is ``"usable"`` or
+                    ``"present"`` and none was named.
+                HostConnectionError: If a probe fails at the connection level.
+
+            Examples:
+                ::: examples.core.privilege.privilege_combined.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_privilege_auto.test_an_explicit_method_overrides_the_simulated_seam
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Both the chosen tool and a negative result are cached on
+                ``self._privilege_method`` so a host is probed at most once per
+                instance; a cached negative raises a fresh
+                [`PrivilegeUnavailableError`][reemote.hosts.PrivilegeUnavailableError] without re-probing.
         """
         cached = getattr(self, "_privilege_method", None)
         if cached is not None:
@@ -1409,22 +2217,64 @@ class Host:
         return tool
 
     async def run_shell_privileged_auto(self, shell: str) -> str:
-        """Run one shell command elevated with the tool this host has.
+        """Run one shell command elevated with the host's chosen tool.
 
-        The host-chosen counterpart of ``run_shell_privileged``, and the one
-        every fact's elevated re-read rides: rather than a literal
-        ``sudo=True`` -- which aborts with exit 127 on a target shipping no
-        sudo -- the tool comes from ``privilege_method``, so an explicit
-        inventory ``privilege.method`` wins and otherwise the host is probed
-        once for sudo, then doas, then su. Everything past that selection is
-        ``run_shell_privileged``'s own behaviour: the run-as user and any
-        password come from the inventory, a non-zero exit raises
-        ``CommandError`` with the credential-free rendering, and a rejected
-        credential raises ``PrivilegeError``.
+            Selects the tool with ``privilege_method()`` (rather than a hardcoded
+            ``sudo=True`` that fails on sudo-less hosts) and delegates to
+            ``run_shell_privileged``.
 
-        Raises ``PrivilegeUnavailableError`` when the host can elevate with
-        none of the tools, so a caller treating the elevated read as optional
-        can answer "unobservable" instead of failing the run.
+            Args:
+                shell (str): Shell command text to run elevated.
+
+            **Returns:**
+
+            Captured stdout as text.
+
+            Raises:
+                PrivilegeUnavailableError: When the host has no elevation tool;
+                    callers treating the read as optional catch this to report
+                    "unobservable".
+                InventoryError: If ``privilege.method`` is invalid.
+                CommandError: On non-zero exit (credential-free rendering).
+                PrivilegeError: On an escalation credential rejection.
+                HostConnectionError: If the connection fails.
+
+            Examples:
+                ::: examples.core.privilege.privilege_combined.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_privilege_auto.test_a_sudo_less_host_renders_the_elevated_read_through_doas
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                One delegation hop per tool after ``await self.privilege_method()``
+                (itself cached on ``self._privilege_method``): ``sudo`` and
+                ``doas`` match explicit branches, and the trailing fallback branch
+                maps ``"su"`` to ``su=True``. Only one tool flag is ever set.
         """
         tool = await self.privilege_method()
         if tool == "sudo":
@@ -1434,24 +2284,60 @@ class Host:
         return await self.run_shell_privileged(shell, su=True)
 
     async def upload_file(self, src: IO[Any], remote: str) -> None:
-        """Copy an IO-like source to ``remote`` on this host via asyncssh's scp.
+        """Copy an IO-like source to ``remote`` on this host via scp.
 
-        The non-shell transport seam ``files.put`` rides: instead of running
-        shell text, ``send_command`` dispatches a ``PutCommand`` here, and the
-        copy goes over the cached connection's scp protocol as the login user
-        (no privilege escalation applies to it).
+            Copies as the login user over the cached connection; privilege
+            escalation never applies to transfers. Used for put-style transfers.
 
-        ``src`` is a seekable IO-like object, never a path -- reemote
-        deliberately supports only the stream form. The stream is rewound
-        and read once (a text stream's payload is encoded
-        as UTF-8), and because asyncssh's ``scp`` copies between *paths* --
-        its source may be a local path or an ``(conn, path)`` tuple, not a
-        file-like object -- the bytes are materialized into a temporary local
-        file for the copy and removed afterwards. A connection failure still
-        surfaces as ``HostConnectionError`` from ``connect``; a failed copy --
-        an unwritable destination, a dropped transfer -- raises ``CommandError``
-        whose command text is the ``scp <source> -> <remote>`` rendering, with
-        no exit status (scp reports an exception, not a shell exit).
+            Args:
+                src (IO[Any]): Seekable IO-like stream (never a path string).
+                    Rewound and read once; text payloads are UTF-8 encoded.
+                remote (str): Destination path on the host.
+
+            **Returns:**
+
+            ``None``.
+
+            Raises:
+                HostConnectionError: If the connection fails.
+                NotImplementedError: If ``connection`` carries no address.
+                CommandError: If the scp copy fails, with ``exit_status=None`` and
+                    command text ``scp <source> -> <remote>``.
+
+            Examples:
+                ::: examples.core.waves.checkpoint_handler.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_docker_host.test_upload_file_copies_bytes_and_cleans_up
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Because ``asyncssh.scp`` copies between paths, the stream bytes
+                are staged in a temporary local file removed in ``finally``.
         """
         conn = await self.connect()
         import asyncssh  # imported lazily: pytest never connects, so never imports it
@@ -1479,22 +2365,60 @@ class Host:
     async def download_file(self, remote: str, dest: IO[Any]) -> None:
         """Copy ``remote`` on this host into an IO-like destination via scp.
 
-        The mirror of ``upload_file`` and the non-shell transport seam
-        ``files.get`` rides: instead of running shell text, ``send_command``
-        dispatches a ``GetCommand`` here, and the copy goes over the cached
-        connection's scp protocol as the login user (no privilege escalation
-        applies to it).
+            Mirror of ``upload_file``: copies as the login user over the cached
+            connection with no privilege escalation.
 
-        ``dest`` is a seekable, writable IO-like object, never a path -- the
-        mirror of ``upload_file``'s source. Because asyncssh's ``scp`` copies
-        between *paths*, the remote file is first fetched into a temporary
-        local file, then its bytes are written into ``dest`` (decoded as UTF-8
-        for a text stream) and the stream rewound, and the temporary file is
-        removed. A connection failure still surfaces as ``HostConnectionError``
-        from ``connect``; a failed copy -- an absent or unreadable remote
-        source, a dropped transfer -- raises ``CommandError`` whose command
-        text is the ``scp <remote> -> <dest>`` rendering, with no exit status
-        (scp reports an exception, not a shell exit).
+            Args:
+                remote (str): Source path on the host.
+                dest (IO[Any]): Seekable, writable IO-like stream (never a path
+                    string). Truncated and written with bytes (or UTF-8 text on
+                    ``TypeError``), then rewound with ``seek(0)``.
+
+            **Returns:**
+
+            ``None``.
+
+            Raises:
+                HostConnectionError: If the connection fails.
+                NotImplementedError: If ``connection`` carries no address.
+                CommandError: If the scp copy or write fails, with
+                    ``exit_status=None`` and command text ``scp <remote> -> <dest>``.
+
+            Examples:
+                ::: examples.core.waves.control_fetch.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_docker_host.test_download_file_fills_bytes_and_text_destinations
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                The remote file is fetched into a temporary local file (removed
+                in ``finally``) and read off the event loop via
+                ``asyncio.to_thread``.
         """
         conn = await self.connect()
         import asyncssh  # imported lazily: pytest never connects, so never imports it
@@ -1560,7 +2484,56 @@ class Host:
         return path
 
     async def aclose(self) -> None:
-        """Close the cached connection, removing any askpass helpers first."""
+        """Close the cached connection, removing askpass helpers first.
+
+            Best-effort removal of cached sudo/su askpass helpers (errors
+            suppressed) precedes closing and awaiting the connection; cached
+            connection and helper paths are reset. Safe no-op when the host
+            never connected.
+
+            **Returns:**
+
+            ``None``.
+
+            Examples:
+                ::: examples.core.actions.deploy_action_deploy.main
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+                ::: tests.core.test_transport_stdin.test_aclose_cleanup_closes_channel_stdin
+                    options:
+                      show_root_heading: false
+                      show_root_toc_entry: false
+                      show_source: true
+                      show_signature: false
+                      show_docstring_description: false
+                      show_docstring_parameters: false
+                      show_docstring_other_parameters: false
+                      show_docstring_returns: false
+                      show_docstring_raises: false
+                      show_docstring_warns: false
+                      show_docstring_examples: false
+                      show_docstring_attributes: false
+
+            Note: Implementation details
+                Nulls ``_askpass_path`` and ``_su_askpass_path`` before attempting
+                remote cleanup so a failed removal cannot leave stale cached
+                paths behind. Each ``rm -f`` runs directly on ``conn.run`` (not
+                ``_run_shell``) with ``check=False`` and ``DEVNULL`` stdin inside
+                ``contextlib.suppress(Exception)``. ``_conn`` is set to ``None``
+                before ``conn.close()`` and ``await conn.wait_closed()``.
+        """
         conn = getattr(self, "_conn", None)
         helpers = (
             getattr(self, "_askpass_path", None),

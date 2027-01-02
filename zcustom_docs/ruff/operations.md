@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/ruff/ruff.py. -->
+<!-- Exported operation functions of src/reemote/modules/ruff/ruff.py. -->
 
 ::: reemote.modules.ruff.ruff
     options:

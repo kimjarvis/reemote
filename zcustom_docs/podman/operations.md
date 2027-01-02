@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/podman/podman.py. -->
+<!-- Exported operation functions of src/reemote/modules/podman/podman.py. -->
 
 ::: reemote.modules.podman.podman
     options:

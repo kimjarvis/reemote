@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of openrc. -->
+<!-- Exported fact classes of src/reemote/modules/openrc/openrc.py. -->
 
 ::: reemote.modules.openrc.openrc
     options:

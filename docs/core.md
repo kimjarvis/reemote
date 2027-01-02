@@ -112,15 +112,21 @@ see [Drivers](drivers.md#phase-awareness) and
       show_root_heading: false
       show_root_toc_entry: false
       members:
-        - OperationRequest
-        - OperationError
-        - UnhashableArgumentError
-        - DeployRequestError
-        - Privilege
         - WhenPredicate
-        - op
-        - sub_deploy
-        - compose
-        - OpContext
+        - DeployRequestError
         - FactCache
         - HostRuntime
+        - OpContext
+        - OperationError
+        - OperationRequest
+        - Privilege
+        - UnhashableArgumentError
+        - compose
+        - op
+        - sub_deploy
+      # The classes document their fields in the docstring Attributes tables;
+      # dataclass fields and helper methods are not rendered as separate
+      # sections. FactCache.get stays because other pages link to it.
+      filters:
+        - "!^_"
+        - "!^(?!get$).+$"

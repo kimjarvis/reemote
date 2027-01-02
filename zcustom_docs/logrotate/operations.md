@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/logrotate/logrotate.py. -->
+<!-- Exported operation functions of src/reemote/modules/logrotate/logrotate.py. -->
 
 ::: reemote.modules.logrotate.logrotate
     options:

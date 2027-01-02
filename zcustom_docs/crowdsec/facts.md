@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of crowdsec. -->
+<!-- Exported fact classes of src/reemote/modules/crowdsec/crowdsec.py. -->
 
 ::: reemote.modules.crowdsec.crowdsec
     options:

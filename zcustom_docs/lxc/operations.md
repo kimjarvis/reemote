@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/lxc/lxc.py. -->
+<!-- Exported operation functions of src/reemote/modules/lxc/lxc.py. -->
 
 ::: reemote.modules.lxc.lxc
     options:

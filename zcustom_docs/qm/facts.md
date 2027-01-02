@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of qm. -->
+<!-- Exported fact classes of src/reemote/modules/qm/qm.py. -->
 
 ::: reemote.modules.qm.qm
     options:

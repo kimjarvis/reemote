@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of gpg. -->
+<!-- Exported fact classes of src/reemote/modules/gpg/gpg.py. -->
 
 ::: reemote.modules.gpg.gpg
     options:

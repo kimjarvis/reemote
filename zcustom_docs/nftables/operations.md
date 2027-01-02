@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/nftables/nftables.py. -->
+<!-- Exported operation functions of src/reemote/modules/nftables/nftables.py. -->
 
 ::: reemote.modules.nftables.nftables
     options:

@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/rustup/rustup.py. -->
+<!-- Exported operation functions of src/reemote/modules/rustup/rustup.py. -->
 
 ::: reemote.modules.rustup.rustup
     options:

@@ -1,5 +1,4 @@
-<!-- The exported fact classes of src/reemote/modules/apk/apk.py. Keep this list
-     in sync with that module's ``__all__``. -->
+<!-- Exported fact classes of src/reemote/modules/apk/apk.py. -->
 
 ::: reemote.modules.apk.apk
     options:

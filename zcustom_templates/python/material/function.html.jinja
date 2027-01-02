@@ -1,0 +1,11 @@
+{% extends "_base/function.html.jinja" %}
+
+{#- Developer-only override: symbols with an Implementation: section render their
+    expandable source inside that section (marked by heading __dev_impl_source__)
+    instead of at the bottom of the docstring. -#}
+
+{% block source scoped %}
+  {% if config.heading == "__dev_impl_source__" or not function.extra.get("dev_impl_section") %}
+    {{ super() }}
+  {% endif %}
+{% endblock source %}

@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of lxc. -->
+<!-- Exported fact classes of src/reemote/modules/lxc/lxc.py. -->
 
 ::: reemote.modules.lxc.lxc
     options:

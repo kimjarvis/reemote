@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/zfs/zfs.py. -->
+<!-- Exported operation functions of src/reemote/modules/zfs/zfs.py. -->
 
 ::: reemote.modules.zfs.zfs
     options:

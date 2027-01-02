@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/cargo/cargo.py. -->
+<!-- Exported operation functions of src/reemote/modules/cargo/cargo.py. -->
 
 ::: reemote.modules.cargo.cargo
     options:

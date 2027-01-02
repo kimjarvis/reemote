@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of postgresql. -->
+<!-- Exported fact classes of src/reemote/modules/postgresql/postgresql.py. -->
 
 ::: reemote.modules.postgresql.postgresql
     options:

@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of git. -->
+<!-- Exported fact classes of src/reemote/modules/git/git.py. -->
 
 ::: reemote.modules.git.git
     options:

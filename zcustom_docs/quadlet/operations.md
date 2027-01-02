@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/quadlet/quadlet.py. -->
+<!-- Exported operation functions of src/reemote/modules/quadlet/quadlet.py. -->
 
 ::: reemote.modules.quadlet.quadlet
     options:

@@ -1,15 +1,14 @@
-
 ::: reemote.actions
     options:
       show_root_heading: false
+      show_root_toc_entry: false
       members:
         - Script
         - Shell
         - WaitForConnection
         - gather_action
-      # Render each action's signature and docstring only; the process and
-      # preview_result classmethods are implementation plumbing, not separate
-      # doc sections.
+      # process stays hidden as transport plumbing; preview_result is the
+      # public dry-preview hook rendered for custom-action authors.
       filters:
         - "!^_"
-        - "!^(process|preview_result)$"
+        - "!^process$"

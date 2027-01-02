@@ -1,4 +1,4 @@
-<!-- Fact classes (returning host state) of step_ca. -->
+<!-- Exported fact classes of src/reemote/modules/step_ca/step_ca.py. -->
 
 ::: reemote.modules.step_ca.step_ca
     options:

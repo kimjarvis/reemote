@@ -1,4 +1,4 @@
-<!-- The exported functions of src/reemote/modules/ufw/ufw.py. -->
+<!-- Exported operation functions of src/reemote/modules/ufw/ufw.py. -->
 
 ::: reemote.modules.ufw.ufw
     options:

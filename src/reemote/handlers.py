@@ -62,49 +62,88 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, avoids an import cycle
 def changed_hosts(report: "ApplyReport", names: Iterable[str]) -> frozenset[str]:
     """Freeze the hosts whose *named* operations reported a change.
 
-    The notification-read half of the handler idiom: pass it the apply report
-    of the notifying run and it returns the host names whose entries both
-    reported a change and carry one of ``names``. The frozen result is a
-    static input for a handler deploy built by
-    [`service_handler`][reemote.handlers.service_handler] (or its wrappers),
-    so both of that deploy's prepare and apply phases resolve the same hosts.
-    A skipped entry (a ``when`` guard failed) carries ``changed=False`` and
-    never queues the handler.
+        The notification-read half of the handler idiom: pass it the apply report
+        of the notifying run and it returns the host names whose entries both
+        reported a change and carry one of ``names``. The frozen result is a
+        static input for a handler deploy built by
+        [`service_handler`][reemote.handlers.service_handler] (or its wrappers),
+        so both of that deploy's prepare and apply phases resolve the same hosts.
 
-    Args:
-        report (ApplyReport): The apply report of the notifying run -- the
-            value ``run`` returns as its second element (never ``None`` for a
-            non-``dry`` run).
-        names (Iterable[str]): The request names that queue the handler. A
-            name matches an entry's ``name`` exactly; an unnamed request falls
-            back to its operation function's name in the log, so name your
-            notifying requests to select them here.
+        Args:
+            report (ApplyReport): The apply report of the notifying run -- the
+                value [`run`][reemote.drivers.run] returns as its second element (never ``None`` for a
+                non-``dry`` run).
+            names (Iterable[str]): The request names that queue the handler. A
+                name matches an entry's ``name`` exactly; an unnamed request falls
+                back to its operation function's name in the log, so name your
+                notifying requests to select them here.
 
-    **Returns:**
+        **Returns:**
 
-    ``frozenset[str]`` -- the names of the hosts to notify. Immutable, so it
-    can be closed over by a handler deploy and stay a stable, hashable input
-    across both of that deploy's phases. Empty when nothing changed.
+        ``frozenset[str]`` -- the names of the hosts to notify. Immutable, so it
+        can be closed over by a handler deploy and stay a stable, hashable input
+        across both of that deploy's phases. Empty when nothing changed.
 
-    Examples:
-        Examples can be found in
-        ``examples/core/composition/handler_restart.py`` and
-        ``examples/core/waves/checkpoint_handler.py``.
+        Examples:
+            <!-- user-examples:
+            Examples can be found in
+            ``examples/core/composition/handler_restart.py`` and
+            ``examples/core/waves/checkpoint_handler.py``.
+            user-examples -->
 
-    Note: Implementation details
-        The notification read is a single pass over ``report.log``, taken
-        between two runs. An entry qualifies when it is ``changed`` **and**
-        its ``name`` is one of ``names`` -- the analogue of a ``notify:``
-        list, where only the requests named for a handler queue it. Skipped
-        entries (a ``when`` guard failed) carry ``changed=False`` and never
-        queue the handler; a ``changed`` entry is trustworthy, because the
-        driver is fail-fast -- a non-zero command exit raises
-        ``CommandError``, so ``changed`` means the commands really ran and
-        succeeded.
+            ::: examples.core.composition.handler_restart.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
 
-        ``names`` is materialized once into a ``frozenset`` and membership is
-        tested per log entry, so any iterable works and duplicate names
-        collapse.
+            ::: examples.core.waves.checkpoint_handler.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_handlers.test_changed_hosts_selects_named_changed_entries
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            A single pass over ``report.log`` matches entries with
+            ``entry.changed and entry.name in notifying``, where
+            ``notifying = frozenset(names)``.
+            Skipped entries carry ``changed=False`` and never match. A
+            ``changed`` entry is trustworthy because the driver is fail-fast:
+            a non-zero command exit raises [`CommandError`][reemote.hosts.CommandError], so ``changed=True``
+            means the commands really ran and succeeded.
     """
 
     # This is the whole notification mechanism: a single pass over ``report``'s
@@ -149,100 +188,118 @@ def service_handler(
 ) -> Callable[[Host], Generator[OperationRequest]]:
     """Build a handler deploy that acts on ``services`` on ``hosts`` only.
 
-    The handler-factory half of the handler idiom: it closes over the frozen
-    host names returned by [`changed_hosts`][reemote.handlers.changed_hosts]
-    and returns a deploy-shaped callable yielding one
-    [`systemd.service`][reemote.modules.systemd.systemd.service] request per
-    service, for the notified hosts only. Its branch consults a snapshot taken
-    before the deploy's prepare phase, so both phases resolve it identically
-    and the determinism guard holds; an empty ``hosts`` set yields an empty
-    deploy -- the converged no-op. It composes with the other deploy helpers:
-    pass it to ``run``, ``compose`` or ``sub_deploy`` and it is accepted
-    anywhere a deploy function is.
-    [`restart_handler`][reemote.handlers.restart_handler] and
-    [`reload_handler`][reemote.handlers.reload_handler] are thin wrappers
-    pinning ``action`` to the two commonest verbs.
+        The handler-factory half of the handler idiom: it closes over the frozen
+        host names returned by [`changed_hosts`][reemote.handlers.changed_hosts]
+        and returns a deploy-shaped callable yielding one
+        [`systemd.service`][reemote.modules.systemd.systemd.service] request per
+        service, for the notified hosts only. Its branch consults a snapshot taken
+        before the deploy's prepare phase, so both phases resolve it identically
+        and the determinism guard holds; an empty ``hosts`` set yields an empty
+        deploy -- the converged no-op. It composes with the other deploy helpers:
+        pass it to [`run`][reemote.drivers.run], [`compose`][reemote.core.compose] or [`sub_deploy`][reemote.core.sub_deploy] and it is accepted
+        anywhere a deploy function is.
+        [`restart_handler`][reemote.handlers.restart_handler] and
+        [`reload_handler`][reemote.handlers.reload_handler] are thin wrappers
+        pinning ``action`` to the two commonest verbs.
 
-    Args:
-        hosts (Iterable[str]): The host names to visit -- typically the
-            frozenset ``changed_hosts`` returned. Any iterable is accepted and
-            frozen here, so the closure captures an immutable value.
-        services (str | Iterable[str]): One service name, or several. A bare
-            name gets ``.service`` appended by the operation; any other systemd
-            suffix (``.timer``, ...) is kept.
-        action (str, optional): Which ``systemd.service`` verb to issue --
-            ``"restarted"``, ``"reloaded"`` or ``"running"``. Defaults to
-            ``"restarted"``.
-        sleep (int | None, optional): Seconds to pause between the stop and the
-            start of a restart, forwarded to ``systemd.service(sleep=)`` --
-            Ansible's ``sleep:`` on a ``service`` task. ``None`` leaves the
-            operation's single ``systemctl restart`` alone, so the plan is
-            byte-identical to one built without this argument. Like the
-            operation, it is only honored on the restart path: with
-            ``action="reloaded"`` or ``"running"`` it is forwarded and ignored.
-            Defaults to None.
-        daemon_reload (bool, optional): Forward ``daemon_reload=True`` to each
-            ``systemd.service`` request, so a unit-file-bearing role's handler
-            reloads the daemon before restarting. The reload is state-gated:
-            it is issued only while the unit is reload-pending, either because
-            its loaded fragment changed or because a file the manager has
-            never seen now shadows it. With a unit file among the notifying
-            writes this is the whole handler; only a change no unit file is
-            involved in still needs a separate unconditional
-            [`systemd.daemon_reload`][reemote.modules.systemd.systemd.daemon_reload]
-            request. ``False`` omits the keyword entirely, so the plan is
-            byte-identical to one built without it. Defaults to False.
-        name (str | None, optional): A label template for each request's
-            plan/log ``name``, formatted with ``service=``. When ``None`` it is
-            built from ``action`` -- e.g. ``"Restart nginx (handler)"``,
-            ``"Reload nginx (handler)"`` or ``"Start nginx (handler)"``. A
-            template without ``{service}`` is used verbatim (and would repeat
-            across services on one host). Defaults to None.
-        sudo (Privilege | bool, optional): The escalation flag forwarded to
-            each request (``systemctl`` needs root, so it defaults to
-            ``True``). Accepts a ``Privilege`` value or a plain bool. Defaults
-            to True.
-        when (WhenPredicate | tuple[WhenPredicate, ...] | None, optional): An
-            optional eligibility guard over *static* inventory data, forwarded
-            to each request -- the same stable, module-level predicate rule
-            every ``when`` follows, so both phases reach the same skip
-            decision. Defaults to None.
+        Args:
+            hosts (Iterable[str]): The host names to visit -- typically the
+                frozenset [`changed_hosts`][reemote.handlers.changed_hosts] returned. Any iterable is accepted and
+                frozen here, so the closure captures an immutable value.
+            services (str | Iterable[str]): One service name, or several. A bare
+                name gets ``.service`` appended by the operation; any other systemd
+                suffix (``.timer``, ...) is kept.
+            action (str, optional): Which ``systemd.service`` verb to issue --
+                ``"restarted"``, ``"reloaded"`` or ``"running"``. Defaults to
+                ``"restarted"``.
+            sleep (int | None, optional): Seconds to pause between the stop and the
+                start of a restart, forwarded to ``systemd.service(sleep=)`` --
+                Ansible's ``sleep:`` on a ``service`` task. ``None`` leaves the
+                operation's single ``systemctl restart`` alone. Like the
+                operation, it is only honored on the restart path: with
+                ``action="reloaded"`` or ``"running"`` it is forwarded and
+                ignored. Defaults to ``None``.
+            daemon_reload (bool, optional): Forward ``daemon_reload=True`` to each
+                ``systemd.service`` request, so a unit-file-bearing role's handler
+                reloads the daemon before restarting. The reload is state-gated:
+                it is issued only while the unit is reload-pending, either because
+                its loaded fragment changed or because a file the manager has
+                never seen now shadows it. With a unit file among the notifying
+                writes this is the whole handler; only a change no unit file is
+                involved in still needs a separate unconditional
+                [`systemd.daemon_reload`][reemote.modules.systemd.systemd.daemon_reload]
+                request. ``False`` omits the keyword entirely. Defaults to
+                ``False``.
+            name (str | None, optional): A label template for each request's
+                plan/log ``name``, formatted with ``service=``. When ``None`` it is
+                built from ``action`` -- e.g. ``"Restart nginx (handler)"``,
+                ``"Reload nginx (handler)"`` or ``"Start nginx (handler)"``. A
+                template without ``{service}`` is used verbatim (and repeats
+                across services on one host). Defaults to ``None``.
+            sudo (Privilege | bool, optional): The escalation flag forwarded to
+                each request (``systemctl`` needs root, so it defaults to
+                ``True``). Accepts a [`Privilege`][reemote.core.Privilege] value or a plain bool.
+                Defaults to ``True``.
+            when (WhenPredicate | tuple[WhenPredicate, ...] | None, optional): An
+                optional eligibility guard over *static* inventory data, forwarded
+                to each request -- guards must be stable function objects so both
+                phases reach the same skip decision. Defaults to ``None``.
 
-    **Returns:**
+        **Returns:**
 
-    ``Callable[[Host], Generator[OperationRequest]]`` -- the handler deploy, a
-    deploy-shaped callable pure over the frozen ``hosts`` set: for each
-    notified host it yields one ``systemd.service`` request per service and
-    nothing for any other host.
+        `Callable[[`[`Host`][reemote.hosts.Host]`], Generator[`[`OperationRequest`][reemote.core.OperationRequest]`]]` -- the handler deploy, a
+        deploy-shaped callable pure over the frozen ``hosts`` set: for each
+        notified host it yields one ``systemd.service`` request per service and
+        nothing for any other host.
 
-    Raises:
-        ValueError: If ``action`` is not one of the three known verbs.
+        Raises:
+            ValueError: If ``action`` is not one of the three known verbs.
 
-    Examples:
-        Examples can be found in
-        ``examples/core/composition/handler_restart.py``.
+        Examples:
+            <!-- user-examples:
+            Examples can be found in
+            ``examples/core/composition/handler_restart.py``.
+            user-examples -->
 
-    Note: Implementation details
-        ``_ACTIONS`` maps each public action word to the verb used in the
-        default request name and the ``systemd.service`` keyword(s) it sets:
-        ``"restarted"`` -> ``Restart`` + ``restarted=True``; ``"reloaded"``
-        -> ``Reload`` + ``reloaded=True``; ``"running"`` -> ``Start`` + no
-        flag, relying on the operation's default ``running=True``. Every
-        action therefore starts a stopped unit before (or instead of) the
-        verb-specific action.
+            ::: examples.core.composition.handler_restart.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
 
-        The factory closes over the frozen ``frozenset(hosts)`` and returns a
-        deploy-shaped callable (``(host) -> generator of OperationRequest``),
-        accepted anywhere a deploy function is. The returned generator
-        branches on ``host.name in hosts``: an ordinary lookup on a snapshot
-        taken before this deploy's prepare phase, so both phases resolve the
-        branch identically and the determinism guard holds. Reading a live
-        fact or a run outcome instead would re-introduce the phase-dependent
-        branch the guard rejects. An empty ``hosts`` yields an empty deploy.
+            ::: tests.core.test_handlers.test_service_handler_honours_a_custom_name_template
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
 
-        ``sleep`` and ``daemon_reload`` are forwarded only when set (``sleep``
-        not ``None``; ``daemon_reload`` true), so a handler built without them
-        omits those keywords entirely and existing plans keep their hashes.
+        Note: Implementation details
+            ``_ACTIONS`` maps each action word to ``(verb, kwargs)``:
+            ``"restarted"`` to ``("Restart", {"restarted": True})``,
+            ``"reloaded"`` to ``("Reload", {"reloaded": True})`` and
+            ``"running"`` to ``("Start", {})`` (relying on the operation's
+            default ``running=True``). Each request is built with [`op`][reemote.core.op] using
+            ``label.format(service=service)``; ``sleep`` and ``daemon_reload``
+            are added to the kwargs only when set, leaving the request keywords
+            minimal when they are not set.
     """
 
     # ``action`` selects the ``systemd.service`` verb, and therefore which Ansible
@@ -321,52 +378,95 @@ def restart_handler(
 ) -> Callable[[Host], Generator[OperationRequest]]:
     """Build a handler deploy that restarts ``services`` on ``hosts`` only.
 
-    Convenience wrapper over
-    [`service_handler`][reemote.handlers.service_handler] pinning
-    ``action="restarted"``: for each notified host it yields one
-    ``systemd.service`` request per service with ``restarted=True``, starting
-    a stopped unit instead of restarting it. The deploy is pure over the
-    frozen ``hosts`` set, so both prepare and apply phases resolve the same
-    requests, and an empty ``hosts`` set yields nothing.
+        Thin wrapper over
+        [`service_handler`][reemote.handlers.service_handler] pinning
+        ``action="restarted"`` (request name defaults to
+        ``"Restart {service} (handler)"``). All other arguments and behavior --
+        the frozen ``hosts`` set, determinism and the converged no-op on an
+        empty ``hosts`` -- match [`service_handler`][reemote.handlers.service_handler].
 
-    Args:
-        hosts (Iterable[str]): The host names to visit -- typically the
-            frozenset ``changed_hosts`` returned.
-        services (str | Iterable[str]): One service name, or several.
-        sleep (int | None, optional): Seconds to pause between the stop and
-            the start of each restart (Ansible's ``sleep:``); ``None`` keeps
-            the single ``systemctl restart``. Defaults to None.
-        daemon_reload (bool, optional): Reload the daemon (state-gated) before
-            each restart -- for handlers notified by a unit-file write,
-            including one that overrides a packaged unit. Defaults to False.
-        name (str | None, optional): A label template formatted with
-            ``service=``; ``None`` builds ``"Restart {service} (handler)"``.
-            Defaults to None.
-        sudo (Privilege | bool, optional): The escalation flag forwarded to
-            each request. Defaults to True.
-        when (WhenPredicate | tuple[WhenPredicate, ...] | None, optional): An
-            optional static eligibility guard forwarded to each request.
-            Defaults to None.
+        Args:
+            hosts (Iterable[str]): Host names to visit, as for [`service_handler`][reemote.handlers.service_handler].
+            services (str | Iterable[str]): One service name, or several.
+            sleep (int | None, optional): Seconds to pause between the stop and
+                the start of each restart; ``None`` keeps the single
+                ``systemctl restart``. Defaults to ``None``.
+            daemon_reload (bool, optional): State-gated daemon reload before each
+                restart. Defaults to ``False``.
+            name (str | None, optional): Label template formatted with
+                ``service=``. Defaults to ``"Restart {service} (handler)"``.
+            sudo (Privilege | bool, optional): Escalation flag forwarded to each
+                request. Defaults to ``True``.
+            when (WhenPredicate | tuple[WhenPredicate, ...] | None, optional):
+                Static eligibility guard forwarded to each request. Defaults to
+                ``None``.
 
-    **Returns:**
+        **Returns:**
 
-    ``Callable[[Host], Generator[OperationRequest]]`` -- the handler deploy, a
-    deploy-shaped callable pure over the frozen ``hosts`` set: for each
-    notified host it yields one ``systemd.service(restarted=True)`` request per
-    service and nothing for any other host.
+        `Callable[[`[`Host`][reemote.hosts.Host]`], Generator[`[`OperationRequest`][reemote.core.OperationRequest]`]]` -- the handler deploy,
+        yielding ``systemd.service(restarted=True)`` requests for ``hosts`` only.
 
-    Examples:
-        Examples can be found in
-        ``examples/core/composition/handler_restart.py`` and
-        ``examples/core/waves/checkpoint_handler.py``.
+        Examples:
+            <!-- user-examples:
+            Examples can be found in
+            ``examples/core/composition/handler_restart.py`` and
+            ``examples/core/waves/checkpoint_handler.py``.
+            user-examples -->
 
-    Note: Implementation details
-        A thin wrapper over ``service_handler`` pinning
-        ``action="restarted"``: each notified host gets one
-        ``systemd.service(restarted=True)`` request per service, and the
-        default request name is ``"Restart {service} (handler)"``. ``sleep``,
-        ``daemon_reload``, ``name``, ``sudo`` and ``when`` are forwarded
-        verbatim.
+            ::: examples.core.composition.handler_restart.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: examples.core.waves.checkpoint_handler.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_handlers.test_restart_handler_yields_only_for_notified_hosts
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Pure pass-through call to ``service_handler`` with
+            ``action="restarted"`` (mapped by ``_ACTIONS`` to
+            ``("Restart", {"restarted": True})``). ``sleep`` special-casing lives
+            downstream: ``service_handler`` omits it from the operation kwargs
+            when ``None`` and turns ``name=None`` into the default label
+            ``"Restart {service} (handler)"``. The pinned ``restarted=True`` still
+            relies on the operation's default ``running=True`` to start a stopped
+            unit.
     """
 
     # A thin wrapper over :func:`service_handler` pinning ``action="restarted"``:
@@ -404,47 +504,75 @@ def reload_handler(
 ) -> Callable[[Host], Generator[OperationRequest]]:
     """Build a handler deploy that reloads ``services`` on ``hosts`` only.
 
-    Convenience wrapper over
-    [`service_handler`][reemote.handlers.service_handler] pinning
-    ``action="reloaded"``: for each notified host it yields one
-    ``systemd.service`` request per service with ``reloaded=True``, starting
-    a stopped unit instead of reloading it. The deploy is pure over the
-    frozen ``hosts`` set, so both prepare and apply phases resolve the same
-    requests, and an empty ``hosts`` set yields nothing.
+        Thin wrapper over
+        [`service_handler`][reemote.handlers.service_handler] pinning
+        ``action="reloaded"`` (request name defaults to
+        ``"Reload {service} (handler)"``). All other arguments and behavior --
+        the frozen ``hosts`` set, determinism and the converged no-op on an
+        empty ``hosts`` -- match [`service_handler`][reemote.handlers.service_handler].
 
-    Args:
-        hosts (Iterable[str]): The host names to visit -- typically the
-            frozenset ``changed_hosts`` returned.
-        services (str | Iterable[str]): One service name, or several.
-        daemon_reload (bool, optional): Reload the daemon (state-gated) before
-            each reload -- for handlers notified by a unit-file write. Defaults
-            to False.
-        name (str | None, optional): A label template formatted with
-            ``service=``; ``None`` builds ``"Reload {service} (handler)"``.
-            Defaults to None.
-        sudo (Privilege | bool, optional): The escalation flag forwarded to
-            each request. Defaults to True.
-        when (WhenPredicate | tuple[WhenPredicate, ...] | None, optional): An
-            optional static eligibility guard forwarded to each request.
-            Defaults to None.
+        Args:
+            hosts (Iterable[str]): Host names to visit, as for [`service_handler`][reemote.handlers.service_handler].
+            services (str | Iterable[str]): One service name, or several.
+            daemon_reload (bool, optional): State-gated daemon reload before each
+                reload. Defaults to ``False``.
+            name (str | None, optional): Label template formatted with
+                ``service=``. Defaults to ``"Reload {service} (handler)"``.
+            sudo (Privilege | bool, optional): Escalation flag forwarded to each
+                request. Defaults to ``True``.
+            when (WhenPredicate | tuple[WhenPredicate, ...] | None, optional):
+                Static eligibility guard forwarded to each request. Defaults to
+                ``None``.
 
-    **Returns:**
+        **Returns:**
 
-    ``Callable[[Host], Generator[OperationRequest]]`` -- the handler deploy, a
-    deploy-shaped callable pure over the frozen ``hosts`` set: for each
-    notified host it yields one ``systemd.service(reloaded=True)`` request per
-    service and nothing for any other host.
+        `Callable[[`[`Host`][reemote.hosts.Host]`], Generator[`[`OperationRequest`][reemote.core.OperationRequest]`]]` -- the handler deploy,
+        yielding ``systemd.service(reloaded=True)`` requests for ``hosts`` only.
 
-    Examples:
-        Examples can be found in
-        ``examples/core/composition/handler_restart.py``.
+        Examples:
+            <!-- user-examples:
+            Examples can be found in
+            ``examples/core/composition/handler_restart.py``.
+            user-examples -->
 
-    Note: Implementation details
-        A thin wrapper over ``service_handler`` pinning ``action="reloaded"``:
-        each notified host gets one ``systemd.service(reloaded=True)`` request
-        per service, and the default request name is
-        ``"Reload {service} (handler)"``. ``daemon_reload``, ``name``, ``sudo``
-        and ``when`` are forwarded verbatim.
+            ::: examples.core.composition.handler_restart.main
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+            ::: tests.core.test_handlers.test_reload_handler_yields_one_request_per_service
+                options:
+                  show_root_heading: false
+                  show_root_toc_entry: false
+                  show_source: true
+                  show_signature: false
+                  show_docstring_description: false
+                  show_docstring_parameters: false
+                  show_docstring_other_parameters: false
+                  show_docstring_returns: false
+                  show_docstring_raises: false
+                  show_docstring_warns: false
+                  show_docstring_examples: false
+                  show_docstring_attributes: false
+
+        Note: Implementation details
+            Pure pass-through call to ``service_handler`` with
+            ``action="reloaded"`` (mapped by ``_ACTIONS`` to
+            ``("Reload", {"reloaded": True})``); it has no ``sleep`` parameter to
+            forward and leaves ``name=None`` for ``service_handler`` to turn into
+            ``"Reload {service} (handler)"``. The pinned ``reloaded=True`` still
+            relies on the operation's default ``running=True`` to start a stopped
+            unit.
     """
 
     # A thin wrapper over :func:`service_handler` pinning ``action="reloaded"``:
